@@ -37,7 +37,7 @@ public struct LotArea: Codable, Equatable, Hashable, Sendable {
 }
 
 /// The lot's fixed layout, which the server and the front ends share: how
-/// big it is, and the house the characters work in, with the lawn in front
+/// big it is, and the office the characters work in, with the lawn in front
 /// of it where they wait. Nothing can be built or planted on `reserved`.
 public enum LotPlan {
     /// Tiles along x.
@@ -53,18 +53,29 @@ public enum LotPlan {
     /// The whole lot.
     public static let bounds = LotArea(x: 0, y: 0, width: width, depth: depth)
 
-    /// The house's walls go round the edge of this, in the middle of the lot.
-    public static let house = LotArea(x: 29, y: 26, width: 6, depth: 6)
-    /// The gap in the house's front wall, the side towards larger y.
+    /// The office the characters work in, in the middle of the lot, with its
+    /// walls round the edge of these tiles.
+    public static let office = LotArea(x: 29, y: 26, width: 6, depth: 6)
+    /// The gap in the office's front wall, the side towards larger y.
     public static let doorway: [(x: Int, y: Int)] = [(x: 31, y: 31), (x: 32, y: 31)]
-    /// Where the characters wait in front of the house when they aren't working.
+    /// Where the characters wait in front of the office when they aren't working.
     public static let lawn = LotArea(x: 29, y: 33, width: 6, depth: 3)
     /// Two bushes either side of the path from the door to the lawn.
     public static let bushes: [(x: Int, y: Int)] = [(x: 29, y: 32), (x: 34, y: 32)]
 
-    /// The house, the lawn and the bushes, with a path all the way round
+    /// The office, the lawn and the bushes, with a path all the way round
     /// them, so the characters can always get in and out.
     public static let reserved = LotArea(x: 28, y: 25, width: 8, depth: 12)
+
+    /// What is part of the lot from the start, rather than built or planted
+    /// by a character: the office and the lawn in front of it, as things on
+    /// the lot, so that they can be named and found like the rest, and
+    /// something put next to them. They aren't among a `Lot`'s items: a
+    /// front end draws them from this plan.
+    public static let landmarks: [LotItem] = [
+        LotItem(id: "office", category: .building, kind: "office", name: "The office", area: office),
+        LotItem(id: "lawn", category: .plant, kind: "grass", name: "The lawn", area: lawn),
+    ]
 }
 
 /// Something on the lot: a building the Builder built, or a bed the
