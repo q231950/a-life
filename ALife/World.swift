@@ -59,6 +59,7 @@ final class World {
         character.position = lot.position(of: start)
         character.components.set(WalkComponent())
         Self.setLabel("You", on: character)
+        character.addChild(Self.makeNightBulb())
         root.addChild(character)
 
         marker.orientation = simd_quatf(angle: .pi / 4, axis: [0, 1, 0])
@@ -352,6 +353,58 @@ final class World {
         label.components.set(BillboardComponent())
         label.addChild(text)
         character.addChild(label)
+    }
+
+    /// A glowing neon bulb lying on its side over your character's head,
+    /// above its label, with a light in it that lights the lot round you as
+    /// you walk. `DaySystem` switches it on from 7pm until 6am on the lot's
+    /// clock; it starts off, so it doesn't flash on by day.
+    private static func makeNightBulb() -> Entity {
+        let neon = SIMD3<Float>(1, 0.9, 0.4)
+        var glassMaterial = UnlitMaterial(applyPostProcessToneMap: false)
+        glassMaterial.color = .init(tint: PlatformColor(neon))
+        var glowMaterial = UnlitMaterial(applyPostProcessToneMap: false)
+        glowMaterial.color = .init(tint: PlatformColor(neon))
+        glowMaterial.blending = .transparent(opacity: .init(floatLiteral: 0.3))
+        let base = SimpleMaterial(color: PlatformColor(white: 0.75, alpha: 1), roughness: 0.3, isMetallic: true)
+
+        // Lying along x: the round glass, its neck, then the screw base.
+        let lying = simd_quatf(angle: .pi / 2, axis: [0, 0, 1])
+        let glass = ModelEntity(mesh: .generateSphere(radius: 0.07), materials: [glassMaterial])
+        glass.position = [0.03, 0, 0]
+        glass.scale = [1.15, 1, 1]
+        let neck = ModelEntity(mesh: .generateCylinder(height: 0.06, radius: 0.04), materials: [glassMaterial])
+        neck.orientation = lying
+        neck.position = [-0.05, 0, 0]
+        let screw = ModelEntity(mesh: .generateCylinder(height: 0.06, radius: 0.035), materials: [base])
+        screw.orientation = lying
+        screw.position = [-0.1, 0, 0]
+
+        let lit = Entity()
+        lit.addChild(glass)
+        lit.addChild(neck)
+        lit.addChild(screw)
+
+        // A soft halo round the glass.
+        let glow = ModelEntity(mesh: .generateSphere(radius: 0.13), materials: [glowMaterial])
+        glow.position = [0.02, 0, 0]
+        glow.scale = [1.2, 1, 1]
+
+        let light = PointLight()
+        light.light.color = PlatformColor(SIMD3<Float>(1, 0.85, 0.55))
+        light.light.intensity = 8000
+        light.light.attenuationRadius = 4.5
+
+        let bulb = Entity()
+        bulb.name = "Bulb"
+        bulb.position = [0, 1.45, 0]
+        for part: Entity in [lit, glow, light] {
+            part.isEnabled = false
+            bulb.addChild(part)
+        }
+        bulb.visit { $0.components.set(DynamicLightShadowComponent(castsShadow: false)) }
+        bulb.components.set(NightBulbComponent())
+        return bulb
     }
 
     // MARK: What's built and planted
