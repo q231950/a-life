@@ -40,6 +40,25 @@ final class ServerConnectionTests: XCTestCase {
         }
     }
 
+    func testWaitsForYouOnlyWithoutAutoApprove() async {
+        let approval = Approval(id: "p1", toolName: "bash", input: "ls")
+        let asking = AgentSession(SessionState(id: "builder", name: "Builder"))
+        asking.apply(EventEnvelope(seq: 1, event: .conversationStarted(conversationID: "b1")))
+        asking.apply(EventEnvelope(seq: 2, event: .approvalRequested(approval)))
+        XCTAssertTrue(asking.isWaitingForYou)
+
+        // With auto approve on, the call is allowed for you straight after
+        // it asks, so it never waits for you, even in between.
+        let allowing = AgentSession(SessionState(id: "builder", name: "Builder"))
+        allowing.apply(EventEnvelope(seq: 1, event: .conversationStarted(conversationID: "b1")))
+        allowing.apply(EventEnvelope(seq: 2, event: .autoApproveChanged(true)))
+        allowing.apply(EventEnvelope(seq: 3, event: .approvalRequested(approval)))
+        XCTAssertEqual(allowing.pendingApprovals, [approval])
+        XCTAssertFalse(allowing.isWaitingForYou)
+        allowing.apply(EventEnvelope(seq: 4, event: .approvalResolved(approvalID: "p1", outcome: .autoApproved)))
+        XCTAssertFalse(allowing.isWaitingForYou)
+    }
+
     func testWithoutAServerAddressAsksForOne() async {
         let (server, _) = makeConnection(url: nil)
         server.connect()

@@ -162,6 +162,7 @@ final class ALifeServerTests: XCTestCase {
         await wait(for: "auto approve off") { !builder.autoApprove && !lateBuilder.autoApprove }
         await builder.send("Tidy the lot")
         await wait(for: "the approval") { builder.stopReason == .requiresAction }
+        XCTAssertTrue(builder.isWaitingForYou)
 
         server.disconnect()
         latecomer.disconnect()
