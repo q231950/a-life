@@ -116,6 +116,10 @@ actor ClaudeCharacter: SessionBackend {
     private var context = SessionContext()
     /// What was last said about it, so the same isn't said twice.
     private var contextSaid: SessionContext?
+    /// The last call to the model whose tokens were counted in the session's
+    /// `spentTokens`, by who made it: "" for the character, or the id of the
+    /// tool call that sent a helper off. Its message's id, and its tokens.
+    private var lastCalls: [String: (id: String?, tokens: Int)] = [:]
     /// The window the last turn reported, for when Claude Code won't say
     /// where it compacts.
     private var turnWindow: Int?
@@ -293,6 +297,7 @@ actor ClaudeCharacter: SessionBackend {
         forgetContextQuestion()
         context = SessionContext()
         contextSaid = nil
+        lastCalls = [:]
         turnWindow = nil
         compactionWindow = nil
         await callEveryoneBack()
@@ -426,9 +431,7 @@ actor ClaudeCharacter: SessionBackend {
             turnActive = true
             await hub.emit(.statusChanged(.running, stopReason: nil))
         }
-        if !fromHelper {
-            await noteContext(of: message)
-        }
+        await noteContext(of: message, fromHelper: fromHelper)
         for block in message["message"]?["content"]?.array ?? [] {
             switch block["type"]?.string {
             case "text" where !fromHelper:
@@ -738,19 +741,41 @@ actor ClaudeCharacter: SessionBackend {
         await hub.emit(.message(Message(kind: .error, speaker: character.name, text: "Couldn't switch \(character.name) to \(wanted): \(reason)")))
     }
 
-    /// The tokens and the model of one of the character's own replies.
-    private func noteContext(of message: JSONValue) async {
+    /// The tokens of a reply, which count towards those the session has gone
+    /// through, and, for one of the character's own, its model and how full
+    /// its context is. A helper's context is its own.
+    private func noteContext(of message: JSONValue, fromHelper: Bool) async {
         let model = message["message"]?["model"]?.string
         // Claude Code's own notices, such as running into a limit, weren't
         // a call to the model, and say nothing about the context.
         guard model != "<synthetic>" else { return }
-        if let model, !model.isEmpty {
-            context.model = model
+        let used = Self.usedTokens(message["message"]?["usage"])
+        if let used {
+            countSpent(used, by: message["parent_tool_use_id"]?.string ?? "", call: message["message"]?["id"]?.string)
         }
-        if let used = Self.usedTokens(message["message"]?["usage"]) {
-            context.usedTokens = used
+        if !fromHelper {
+            if let model, !model.isEmpty {
+                context.model = model
+            }
+            if let used {
+                context.usedTokens = used
+            }
         }
         await sayContext()
+    }
+
+    /// Adds a call's tokens to those the session has gone through. Claude
+    /// Code writes a line for each part of a reply, each with the whole
+    /// call's tokens, so a line from the same call as `caller`'s last one
+    /// (by its message's id, or, without ids, any) takes the place of what
+    /// that one counted rather than adding to it.
+    private func countSpent(_ tokens: Int, by caller: String, call: String?) {
+        var spent = context.spentTokens ?? 0
+        if let last = lastCalls[caller], last.id == call {
+            spent -= last.tokens
+        }
+        lastCalls[caller] = (call, tokens)
+        context.spentTokens = spent + tokens
     }
 
     /// Says how full the context is, if that has changed and anything is known.

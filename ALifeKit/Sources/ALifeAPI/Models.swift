@@ -218,13 +218,26 @@ public struct SessionContext: Codable, Equatable, Sendable {
     /// Whether Claude Code compacts the context by itself as it gets full.
     /// `nil` if it hasn't said.
     public var autoCompact: Bool?
+    /// How many tokens the session has gone through in all, since it
+    /// started or the server picked it up again: what went into each call
+    /// to the model, cache included, and what came out, the character's
+    /// calls and its helpers' alike. `nil` until its first call.
+    public var spentTokens: Int?
 
-    public init(model: String? = nil, usedTokens: Int? = nil, compactsAt: Int? = nil, contextWindow: Int? = nil, autoCompact: Bool? = nil) {
+    public init(
+        model: String? = nil,
+        usedTokens: Int? = nil,
+        compactsAt: Int? = nil,
+        contextWindow: Int? = nil,
+        autoCompact: Bool? = nil,
+        spentTokens: Int? = nil
+    ) {
         self.model = model
         self.usedTokens = usedTokens
         self.compactsAt = compactsAt
         self.contextWindow = contextWindow
         self.autoCompact = autoCompact
+        self.spentTokens = spentTokens
     }
 
     enum CodingKeys: String, CodingKey {
@@ -233,6 +246,7 @@ public struct SessionContext: Codable, Equatable, Sendable {
         case compactsAt = "compacts_at"
         case contextWindow = "context_window"
         case autoCompact = "auto_compact"
+        case spentTokens = "spent_tokens"
     }
 
     public init(from decoder: Decoder) throws {
@@ -243,6 +257,7 @@ public struct SessionContext: Codable, Equatable, Sendable {
         compactsAt = (try? container.decodeIfPresent(Int.self, forKey: .compactsAt)) ?? nil
         contextWindow = (try? container.decodeIfPresent(Int.self, forKey: .contextWindow)) ?? nil
         autoCompact = (try? container.decodeIfPresent(Bool.self, forKey: .autoCompact)) ?? nil
+        spentTokens = (try? container.decodeIfPresent(Int.self, forKey: .spentTokens)) ?? nil
     }
 }
 

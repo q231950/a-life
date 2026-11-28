@@ -69,9 +69,10 @@ final class ContextTests: XCTestCase {
 
     private let started = #"{"type":"system","subtype":"init","session_id":"session-1","model":"claude-opus-4-7","tools":["Agent","Bash","Read","Write"]}"#
 
-    private func replies(_ text: String, input: Int, cacheRead: Int, cacheWrite: Int, output: Int, parent: String? = nil) -> String {
+    private func replies(_ text: String, input: Int, cacheRead: Int, cacheWrite: Int, output: Int, parent: String? = nil, id: String? = nil) -> String {
         let parent = parent.map { #""\#($0)""# } ?? "null"
-        return #"{"type":"assistant","message":{"role":"assistant","model":"claude-opus-4-7","content":[{"type":"text","text":"\#(text)"}],"usage":{"input_tokens":\#(input),"cache_creation_input_tokens":\#(cacheWrite),"cache_read_input_tokens":\#(cacheRead),"output_tokens":\#(output)}},"parent_tool_use_id":\#(parent),"session_id":"session-1"}"#
+        let id = id.map { #""id":"\#($0)","# } ?? ""
+        return #"{"type":"assistant","message":{\#(id)"role":"assistant","model":"claude-opus-4-7","content":[{"type":"text","text":"\#(text)"}],"usage":{"input_tokens":\#(input),"cache_creation_input_tokens":\#(cacheWrite),"cache_read_input_tokens":\#(cacheRead),"output_tokens":\#(output)}},"parent_tool_use_id":\#(parent),"session_id":"session-1"}"#
     }
 
     private let turnEnds = #"{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"session-1","modelUsage":{"claude-opus-4-7":{"inputTokens":10,"outputTokens":500,"cacheReadInputTokens":40000,"cacheCreationInputTokens":3000,"webSearchRequests":0,"costUSD":0.1,"contextWindow":200000,"maxOutputTokens":32000},"claude-haiku-4-5":{"inputTokens":300,"outputTokens":20,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"webSearchRequests":0,"costUSD":0.001,"contextWindow":100000,"maxOutputTokens":8000}}}"#
@@ -162,7 +163,7 @@ final class ContextTests: XCTestCase {
         cli.say(turnEnds)
         let state = await until(hub, "the turn's window") { $0.context?.contextWindow != nil }
         // The main model's window, not the one for small jobs on the side.
-        XCTAssertEqual(state.context, SessionContext(model: "claude-opus-4-7", usedTokens: 43_510, contextWindow: 200_000))
+        XCTAssertEqual(state.context, SessionContext(model: "claude-opus-4-7", usedTokens: 43_510, contextWindow: 200_000, spentTokens: 43_510))
         XCTAssertEqual(state.context?.measure, .window(of: 200_000))
         XCTAssertEqual(state.context?.percent, 22)
         // And it isn't asked again in this run.
@@ -180,6 +181,28 @@ final class ContextTests: XCTestCase {
         cli.say(replies("Still here.", input: 10, cacheRead: 31_000, cacheWrite: 0, output: 100))
         let state = await until(hub, "the next reply") { $0.messages.last?.text == "Still here." }
         XCTAssertEqual(state.context?.usedTokens, 31_110)
+    }
+
+    func testTheTokensSpentAddUpEveryCallTheCharactersAndItsHelpersOnce() async throws {
+        let (builder, hub, claudeCode) = await make()
+        try await builder.handleMessage("Build me an office")
+        let cli = try XCTUnwrap(claudeCode.clis.first)
+        // Two lines of one call, each with the whole call's tokens.
+        cli.say(replies("Sending my construction worker.", input: 10, cacheRead: 30_000, cacheWrite: 0, output: 100, id: "msg_1"))
+        cli.say(replies("Here goes.", input: 10, cacheRead: 30_000, cacheWrite: 0, output: 150, id: "msg_1"))
+        var state = await until(hub, "the first call") { $0.context?.spentTokens == 30_160 }
+        // A helper's call counts too, but isn't the character's context.
+        cli.say(replies("Measuring.", input: 5, cacheRead: 9_000, cacheWrite: 0, output: 50, parent: "toolu_agent", id: "msg_2"))
+        state = await until(hub, "the helper's call") { $0.context?.spentTokens == 39_215 }
+        XCTAssertEqual(state.context?.usedTokens, 30_160)
+        cli.say(replies("Still here.", input: 10, cacheRead: 31_000, cacheWrite: 0, output: 100, id: "msg_3"))
+        state = await until(hub, "the next call") { $0.context?.spentTokens == 70_325 }
+        XCTAssertEqual(state.context?.usedTokens, 31_110)
+        XCTAssertEqual(state.context?.spentText, "70k")
+
+        await builder.reset()
+        state = await hub.state
+        XCTAssertNil(state.context)
     }
 
     func testTheSameReadingIsntSaidTwice() async throws {
@@ -257,6 +280,8 @@ final class ContextTests: XCTestCase {
         state = await until(hub, "the job, with its approval") { !$0.approvals.isEmpty }
         let filled = try XCTUnwrap(state.context?.usedTokens)
         XCTAssertGreaterThan(filled, DummyCharacter.startingTokens)
+        // What it has gone through is at least what it holds.
+        XCTAssertGreaterThan(try XCTUnwrap(state.context?.spentTokens), filled)
 
         await builder.reset()
         state = await hub.state

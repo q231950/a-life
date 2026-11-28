@@ -98,6 +98,54 @@ final class OfficePlanTests: XCTestCase {
         }
     }
 
+    func testEachRoomHasAWhiteboardStandingOrOnTheWallInTurn() {
+        let boards = (0..<4).map { OfficePlan.whiteboard(in: OfficePlan.room(forSlot: $0)) }
+        XCTAssertEqual(boards.map(\.style), [.standing, .onTheWall, .onTheWall, .standing])
+        for slot in 0..<8 {
+            let room = OfficePlan.room(forSlot: slot)
+            let board = OfficePlan.whiteboard(in: room)
+            XCTAssertEqual(board, OfficePlan.whiteboard(in: room)) // the same each time
+            XCTAssertTrue(room.contains(board.spot), "\(board)")
+            // At the back, well away from the desk.
+            XCTAssertLessThan(board.spot.y, room.desk.y - 2)
+            XCTAssertTrue(board.spot.x - board.width / 2 >= room.minX && board.spot.x + board.width / 2 <= room.maxX, "\(board)")
+            if board.style == .onTheWall {
+                XCTAssertEqual(board.spot.y, room.minY)
+                XCTAssertFalse(board.isInTheWay(of: OfficePlan.Spot(x: board.spot.x, y: board.spot.y + 0.4)))
+            } else {
+                // In the corner by the partition, which is on the right of
+                // the room on the left, and the other way round.
+                XCTAssertEqual(board.spot.x > (room.minX + room.maxX) / 2, room.side == 0)
+                XCTAssertTrue(board.isInTheWay(of: board.spot))
+            }
+        }
+    }
+
+    func testSheepKeepClearOfAStandingWhiteboard() {
+        let room = OfficePlan.room(forSlot: 0)
+        let board = OfficePlan.whiteboard(in: room)
+        XCTAssertEqual(board.style, .standing)
+        XCTAssertFalse(OfficePlan.isFree(board.spot, in: room))
+        XCTAssertTrue(OfficePlan.sheepSpots(in: room).allSatisfy { !board.isInTheWay(of: $0) })
+        var generator = SystemRandomNumberGenerator()
+        var spot = OfficePlan.sheepSpot(in: room, place: 0)
+        for _ in 0..<500 {
+            guard let next = OfficePlan.strollSpot(from: spot, in: room, using: &generator) else { continue }
+            XCTAssertFalse(board.isInTheWay(of: next), "\(next)")
+            spot = next
+        }
+    }
+
+    func testTheWhiteboardSaysWhatWasLastSaidOnOneLineAndCutShort() {
+        XCTAssertEqual(OfficePlan.whiteboardText("## Done\n\n- Built the **shed**\n- Planted `roses`"), "Done Built the shed Planted roses")
+        XCTAssertEqual(OfficePlan.whiteboardText("Fixed #12."), "Fixed #12.")
+        let long = Array(repeating: "words", count: 100).joined(separator: " ")
+        let cut = OfficePlan.whiteboardText(long, letters: 40)
+        XCTAssertLessThanOrEqual(cut.count, 40)
+        XCTAssertTrue(cut.hasSuffix("words…"), cut)
+        XCTAssertEqual(OfficePlan.whiteboardText("Short.", letters: 40), "Short.")
+    }
+
     func testSheepCannotStandAtTheDeskOrOutsideTheRoom() {
         let room = OfficePlan.room(forSlot: 1)
         XCTAssertFalse(OfficePlan.isFree(room.desk, in: room))

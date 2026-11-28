@@ -8,8 +8,8 @@ import RealityKit
 /// at the back, and a storey for every two characters over it. Each
 /// character has a room of its own, lit in the colour of its shirt, with a
 /// desk by the front window where you can see it through the glass while it
-/// works. The walls the characters walk round are on the lot's floor plan;
-/// this is only what you see.
+/// works, and a whiteboard. The walls the characters walk round are on the
+/// lot's floor plan; this is only what you see.
 @MainActor
 enum OfficeBuilding {
     /// The office with a room for each slot in `shirts`, up to the highest,
@@ -176,9 +176,10 @@ enum OfficeBuilding {
     }()
 
     /// A character's room: a carpet and a wall at the back in its shirt's
-    /// colour, a desk by the window with a glowing screen, a strip of neon
-    /// along the window and the slab's edge, and a light in its colour. A
-    /// room nobody has is grey, with its light off.
+    /// colour, a desk by the window with a glowing screen, a whiteboard
+    /// (see `Whiteboard`), a strip of neon along the window and the slab's
+    /// edge, and a light in its colour. A room nobody has is grey, with its
+    /// light off.
     private static func addRoom(_ room: OfficePlan.Room, shirt: PlatformColor?, to office: Entity, on lot: LotComponent) {
         let corner = lot.position(x: room.minX, y: room.minY)
         let far = lot.position(x: room.maxX, y: room.maxY)
@@ -226,18 +227,36 @@ enum OfficeBuilding {
             leg.position = desk + [side * 0.46, 0.215, 0.42]
             office.addChild(leg)
         }
+        // The screen is a see-through one, which glows on both sides, so
+        // what it shows while its character works (see `World`) can be read
+        // through the window too.
         let monitor = Entity()
+        monitor.name = Whiteboard.screenName(slot: room.slot)
         monitor.position = desk + [0.3, 0.62, 0.5]
         monitor.orientation = simd_quatf(angle: 0.4, axis: [0, 1, 0]) // turned towards its character
         let casing = ModelEntity(mesh: .generateBox(width: 0.36, height: 0.24, depth: 0.025), materials: [Buildings.material(steel, roughness: 0.3)])
         monitor.addChild(casing)
-        let screen = ModelEntity(
-            mesh: .generateBox(width: 0.32, height: 0.2, depth: 0.005),
-            materials: [UnlitMaterial(color: shirt.map { $0.mixed(with: .white, by: 0.5) } ?? PlatformColor(white: 0.1, alpha: 1))]
-        )
-        screen.position = [0, 0, -0.015] // on the side facing the character
-        monitor.addChild(screen)
+        let glow = UnlitMaterial(color: shirt.map { $0.mixed(with: .white, by: 0.5) } ?? PlatformColor(white: 0.1, alpha: 1))
+        for facesCharacter in [true, false] {
+            let side: Float = facesCharacter ? -1 : 1
+            let screen = ModelEntity(mesh: .generateBox(width: 0.32, height: 0.2, depth: 0.005), materials: [glow])
+            screen.position = [0, 0, side * 0.015]
+            monitor.addChild(screen)
+            let writing = Entity()
+            writing.position = [0, 0, side * 0.018]
+            // Text faces +z, so the side facing the character is turned round.
+            if facesCharacter { writing.orientation = simd_quatf(angle: .pi, axis: [0, 1, 0]) }
+            writing.components.set(WritingComponent(
+                width: 0.29, height: 0.17, fontSize: 0.03, fontName: nil,
+                ink: PlatformColor(white: 0.08, alpha: 1), isCentred: true
+            ))
+            monitor.addChild(writing)
+        }
         office.addChild(monitor)
+
+        // A whiteboard, standing or on the wall, for what its character
+        // last said.
+        office.addChild(Whiteboard.make(OfficePlan.whiteboard(in: room), in: room, shirt: shirt, on: lot))
 
         // A plant in the back corner, away from the partition.
         let plantX = room.side == 0 ? left + 0.35 : right - 0.35

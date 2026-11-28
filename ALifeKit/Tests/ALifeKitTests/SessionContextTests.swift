@@ -5,7 +5,7 @@ import XCTest
 /// How full a character's session is: on the wire, in the session's state,
 /// and as the context panel reads it.
 final class SessionContextTests: XCTestCase {
-    private let full = SessionContext(model: "claude-opus-4-7", usedTokens: 84_213, compactsAt: 167_000, contextWindow: 200_000, autoCompact: true)
+    private let full = SessionContext(model: "claude-opus-4-7", usedTokens: 84_213, compactsAt: 167_000, contextWindow: 200_000, autoCompact: true, spentTokens: 1_234_567)
 
     // MARK: The wire
 
@@ -20,6 +20,7 @@ final class SessionContextTests: XCTestCase {
         XCTAssertEqual(context?["compacts_at"] as? Int, 167_000)
         XCTAssertEqual(context?["context_window"] as? Int, 200_000)
         XCTAssertEqual(context?["auto_compact"] as? Bool, true)
+        XCTAssertEqual(context?["spent_tokens"] as? Int, 1_234_567)
         XCTAssertEqual(try JSONDecoder().decode(EventEnvelope.self, from: JSONEncoder().encode(envelope)), envelope)
     }
 
@@ -62,6 +63,14 @@ final class SessionContextTests: XCTestCase {
         XCTAssertEqual(full.band, .plenty)
         XCTAssertEqual(full.tokensText, "84k of 167k")
         XCTAssertEqual(full.spokenTokens, "84 thousand of 167 thousand tokens")
+    }
+
+    func testAWorkingCharactersScreenShowsItsTokensAndItsContext() {
+        XCTAssertEqual(full.spentText, "1.2M")
+        XCTAssertEqual(full.screenLines, ["Tokens: 1.2M", "Context: 84k of 167k (50%)"])
+        XCTAssertEqual(SessionContext(usedTokens: 12_400).screenLines, ["Context: 12k"])
+        XCTAssertEqual(SessionContext(spentTokens: 950).screenLines, ["Tokens: 950"])
+        XCTAssertEqual(SessionContext(model: "claude-opus-4-7").screenLines, [])
     }
 
     func testWithoutAutoCompactOrACompactionPointItIsMeasuredAgainstTheWindow() {
