@@ -18,6 +18,15 @@ struct NightLightsComponent: Component {
     }
 }
 
+/// The neon bulb over your character's head, which lights the lot round
+/// you from 7pm until 6am on the lot's clock (`Sky.isBulbLit`). It sits on
+/// a holder that stays enabled, so the day can switch the bulb under it on
+/// and off.
+struct NightBulbComponent: Component {
+    /// Whether it was lit when last shown.
+    var isLit: Bool?
+}
+
 /// The world painted on the walls (see `Horizon`): a mesh whose parts are
 /// painted in these colours by day, and dimmer, warmer or bluer as the
 /// light changes.
@@ -36,7 +45,8 @@ struct PaintComponent: Component {
 /// crossing the sky from east to west, warm at dawn and dusk, the moon and
 /// the stars coming out at night with a dim blue moonlight, the sky's
 /// colours, the clouds' light, the light on the world painted on the walls
-/// and on the box's edges, and the city's windows lighting up. The clouds
+/// and on the box's edges, the city's windows lighting up, and the bulb over
+/// your head coming on from 7pm until 6am. The clouds
 /// drift every frame, so they glide rather than step. While the sky eases
 /// over to a new usage window, it is brought up to date every frame, so the
 /// sun sweeps rather than steps.
@@ -45,6 +55,7 @@ struct DaySystem: System {
     private static let paintings = EntityQuery(where: .has(PaintComponent.self))
     private static let nightLights = EntityQuery(where: .has(NightLightsComponent.self))
     private static let edges = EntityQuery(where: .has(BoxEdgesComponent.self))
+    private static let bulbs = EntityQuery(where: .has(NightBulbComponent.self))
     /// How often the day is brought up to date, in seconds. A day lasts five
     /// hours, so the sun moves only a little in between.
     private static let interval: TimeInterval = 0.5
@@ -100,6 +111,14 @@ struct DaySystem: System {
             let lit = SkyBox.mix(lights.off, lights.on, SkyBox.smoothstep(0.2, 0.9, night))
             model.model?.materials = [UnlitMaterial(color: PlatformColor(lights.off)), UnlitMaterial(color: PlatformColor(lit))]
             entity.components.set(lights)
+        }
+
+        let isBulbLit = current.isBulbLit
+        for entity in context.entities(matching: Self.bulbs, updatingSystemWhen: .rendering) {
+            guard var bulb = entity.components[NightBulbComponent.self], bulb.isLit != isBulbLit else { continue }
+            bulb.isLit = isBulbLit
+            for part in entity.children { part.isEnabled = isBulbLit } // the glass, the glow and the light
+            entity.components.set(bulb)
         }
     }
 
