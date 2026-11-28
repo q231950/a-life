@@ -42,6 +42,7 @@ struct ALifeApp: App {
         RingComponent.registerComponent()
         SkyComponent.registerComponent()
         NightLightsComponent.registerComponent()
+        NightBulbComponent.registerComponent()
         PaintComponent.registerComponent()
         BoxEdgesComponent.registerComponent()
         CameraRigComponent.registerComponent()
