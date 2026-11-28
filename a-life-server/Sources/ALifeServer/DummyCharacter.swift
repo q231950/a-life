@@ -56,6 +56,10 @@ actor DummyCharacter: SessionBackend {
     /// How many tokens the made-up context holds, once the session has
     /// started.
     private var usedTokens: Int?
+    /// How many tokens the made-up session has gone through: what the
+    /// context holds after each step, as if each were a call to a model
+    /// that read the lot.
+    private var spentTokens = 0
 
     init(_ profile: Character, hub: SessionHub, step: Duration, usage: UsageHub? = nil) {
         self.profile = profile
@@ -108,6 +112,7 @@ actor DummyCharacter: SessionBackend {
     func reset() async {
         await stopWorking()
         usedTokens = nil
+        spentTokens = 0
         await hub.startConversation()
     }
 
@@ -255,12 +260,21 @@ actor DummyCharacter: SessionBackend {
         var used = (usedTokens ?? 0) + tokens
         if used > Self.compactsAt { used = Self.compactedTokens }
         usedTokens = used
-        await hub.emit(.contextChanged(Self.context(holding: used)))
+        spentTokens += used
+        await hub.emit(.contextChanged(Self.context(holding: used, spent: spentTokens)))
     }
 
-    /// The made-up context, holding `usedTokens`.
-    static func context(holding usedTokens: Int) -> SessionContext {
-        SessionContext(model: "dummy", usedTokens: usedTokens, compactsAt: compactsAt, contextWindow: contextWindow, autoCompact: true)
+    /// The made-up context, holding `usedTokens`, in a session that has gone
+    /// through `spentTokens`, which is as many at first.
+    static func context(holding usedTokens: Int, spent spentTokens: Int? = nil) -> SessionContext {
+        SessionContext(
+            model: "dummy",
+            usedTokens: usedTokens,
+            compactsAt: compactsAt,
+            contextWindow: contextWindow,
+            autoCompact: true,
+            spentTokens: spentTokens ?? usedTokens
+        )
     }
 
     /// Emits an event, unless the script was cancelled in the meantime.

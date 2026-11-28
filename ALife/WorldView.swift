@@ -184,7 +184,10 @@ struct WorldView: View {
                 isAtWork: session.isOnTheJob || narrator?.hasSomethingToSay(session.id) == true,
                 isWaitingForYou: session.isWaitingForYou,
                 isCalling: narrator?.isCalling(session.id) == true,
-                subagents: session.subagents.map(\.id)
+                subagents: session.subagents.map(\.id),
+                lastSaid: session.transcript.last(where: { $0.kind == .agent }).map { OfficePlan.whiteboardText($0.text) },
+                // Only while it works; otherwise the screen just glows.
+                screen: session.isOnTheJob ? session.context.map(\.screenLines).flatMap { $0.isEmpty ? nil : $0 } : nil
             )
         }
     }

@@ -12,7 +12,8 @@ typealias PlatformColor = UIColor
 /// character) with the land, the sea and the sky round it, turns taps on
 /// tiles into walks, shows one character per session on the server, with a
 /// room of its own in the office and a little sheep for each helper it has
-/// sent off, and shows what the characters have built and planted.
+/// sent off, the last thing it said on its whiteboard and how it is getting
+/// on on its screen, and shows what the characters have built and planted.
 @MainActor
 final class World {
     let root = Entity()
@@ -39,6 +40,9 @@ final class World {
     /// The sky, whose clock follows the usage window.
     private var sky: Entity?
     private var officeShirts: [Int: PlatformColor]?
+    /// What is written in each room, by slot, so it is only written again
+    /// when it changes. Forgotten when the office is built again.
+    private var written: [Int: Writing] = [:]
 
     init() {
         character = Self.makeCharacter(shirt: PlatformColor(red: 0.25, green: 0.45, blue: 0.85, alpha: 1))
@@ -126,6 +130,19 @@ final class World {
         let isCalling: Bool
         /// The ids of the helpers (subagents) it has out working right now.
         let subagents: [String]
+        /// The last thing it said, as it goes on the whiteboard in its room,
+        /// or `nil` if it hasn't said anything yet.
+        var lastSaid: String? = nil
+        /// What the screen on its desk shows while it works, a line each:
+        /// the tokens it has gone through and how full its context is.
+        /// `nil` while it isn't working, or nothing is known.
+        var screen: [String]? = nil
+    }
+
+    /// What is written in a room: on its whiteboard, and on its screen.
+    private struct Writing: Equatable {
+        var board: String?
+        var screen: [String]?
     }
 
     private struct AgentCharacter {
@@ -178,6 +195,7 @@ final class World {
             agentCharacters[resident.id] = shown
         }
         showOffice()
+        showWriting(for: residents)
         showSheep(for: residents)
     }
 
@@ -190,6 +208,26 @@ final class World {
         office.removeFromParent()
         office = OfficeBuilding.make(rooms: shirts, on: lot)
         root.addChild(office)
+        written = [:] // the new office's boards are clean
+    }
+
+    /// Writes up on each character's whiteboard the last thing it said, and
+    /// on its screen how it is getting on while it works, where they have
+    /// changed.
+    private func showWriting(for residents: [Resident]) {
+        for resident in residents {
+            guard let slot = agentCharacters[resident.id]?.slot else { continue }
+            let writing = Writing(board: resident.lastSaid, screen: resident.screen)
+            let was = written[slot]
+            guard writing != was else { continue }
+            if writing.board != was?.board, let board = office.findEntity(named: Whiteboard.boardName(slot: slot)) {
+                Whiteboard.write(writing.board, on: board)
+            }
+            if writing.screen != was?.screen, let screen = office.findEntity(named: Whiteboard.screenName(slot: slot)) {
+                Whiteboard.write(writing.screen?.joined(separator: "\n"), on: screen)
+            }
+            written[slot] = writing
+        }
     }
 
     /// Puts a sheep in its agent's room for each helper that has just been

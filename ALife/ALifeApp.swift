@@ -46,6 +46,7 @@ struct ALifeApp: App {
         PaintComponent.registerComponent()
         BoxEdgesComponent.registerComponent()
         CameraRigComponent.registerComponent()
+        WritingComponent.registerComponent()
         WalkSystem.registerSystem()
         SheepSystem.registerSystem()
         CommuteSystem.registerSystem()

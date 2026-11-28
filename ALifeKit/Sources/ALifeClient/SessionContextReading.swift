@@ -63,6 +63,21 @@ extension SessionContext {
         return "\(Self.short(usedTokens)) of \(Self.short(measure.tokens))"
     }
 
+    /// The tokens the session has gone through in all, to show: "1.2M".
+    /// `nil` if it hasn't said.
+    public var spentText: String? {
+        spentTokens.map(Self.short)
+    }
+
+    /// What the screen on a working character's desk shows: the tokens it
+    /// has gone through, and how full its context is, a line each, such as
+    /// "Tokens: 1.2M" and "Context: 84k of 167k (50%)". Only what is known;
+    /// empty if nothing is.
+    public var screenLines: [String] {
+        let context = tokensText.map { tokens in "Context: \(tokens)" + (percent.map { " (\($0)%)" } ?? "") }
+        return [spentText.map { "Tokens: \($0)" }, context].compactMap { $0 }
+    }
+
     /// The same, to be read out: "84 thousand of 167 thousand tokens".
     public var spokenTokens: String? {
         guard let usedTokens else { return nil }

@@ -55,6 +55,37 @@ public enum OfficePlan {
         }
     }
 
+    /// The whiteboard in a character's room, where it writes up the last
+    /// thing it said.
+    public struct Whiteboard: Equatable, Sendable {
+        /// How it is put up.
+        public enum Style: Equatable, Sendable {
+            /// On legs of its own, in the back corner by the partition.
+            case standing
+            /// Hung on the back wall, over the sheep's heads.
+            case onTheWall
+        }
+
+        public let style: Style
+        /// The middle of the board on the plan.
+        public let spot: Spot
+        /// How wide its board is, in metres.
+        public let width: Float
+        /// How far it is turned about the vertical, in radians: 0 faces the
+        /// front window, more turns it towards larger x, and less towards
+        /// smaller.
+        public let turn: Float
+
+        /// Whether it stands in the way of a sheep at `spot`: a standing
+        /// one, with the corner behind it, while one on the wall is over
+        /// the sheep's heads.
+        public func isInTheWay(of spot: Spot) -> Bool {
+            guard style == .standing else { return false }
+            return abs(spot.x - self.spot.x) < width / 2 + OfficePlan.sheepMargin
+                && spot.y < self.spot.y + OfficePlan.whiteboardStandDepth / 2 + OfficePlan.sheepMargin
+        }
+    }
+
     /// The tiles the office stands on.
     public static let footprint = LotPlan.office
     /// How tall each storey is, from floor to floor: room for a character,
@@ -72,6 +103,10 @@ public enum OfficePlan {
     /// comes to the desk and the character at it, in tiles.
     static let sheepStroll: Float = 2
     static let deskReach: Float = 0.5
+    /// How deep a standing whiteboard's feet are, front to back, in tiles.
+    public static let whiteboardStandDepth: Float = 0.4
+    /// About how many letters fit on a whiteboard.
+    public static let whiteboardLetters = 240
 
     /// The storeys for `rooms` rooms: the lobby, and as many floors of rooms
     /// over it as they need, one at least.
@@ -110,6 +145,49 @@ public enum OfficePlan {
         return (x: middle - 1 + max(slot, 0) % 2, y: footprint.y + 1)
     }
 
+    /// The whiteboard in `room`: standing in the back corner by the
+    /// partition in every other room, and on the back wall in the rest,
+    /// so that the rooms on a storey, and the rooms over each other, have
+    /// one of each.
+    public static func whiteboard(in room: Room) -> Whiteboard {
+        if (room.storey + room.side) % 2 == 1 {
+            // In the corner away from the plant, turned a little towards the room.
+            let inward: Float = room.side == 0 ? 1 : -1
+            return Whiteboard(
+                style: .standing,
+                spot: Spot(x: (room.side == 0 ? room.maxX : room.minX) - inward * 0.8, y: room.minY + 0.6),
+                width: 0.9,
+                turn: -inward * 0.35
+            )
+        }
+        return Whiteboard(style: .onTheWall, spot: Spot(x: (room.minX + room.maxX) / 2, y: room.minY), width: 1.1, turn: 0)
+    }
+
+    /// What goes on a whiteboard of what its character last said: on one
+    /// line, without Markdown's marks, and cut short with "…" past
+    /// `letters`.
+    public static func whiteboardText(_ said: String, letters: Int = whiteboardLetters) -> String {
+        var text = said
+        for mark in ["**", "__", "`"] {
+            text = text.replacingOccurrences(of: mark, with: "")
+        }
+        // A heading's hashes, and a list's dashes, at the start of a line.
+        let lines = text.split(whereSeparator: \.isNewline).map { line in
+            line.drop(while: { $0 == " " }).drop(while: { $0 == "#" || $0 == "-" || $0 == "*" })
+        }
+        text = lines.flatMap { $0.split(whereSeparator: \.isWhitespace) }.joined(separator: " ")
+        guard text.count > letters, letters > 1 else { return text }
+        var cut = String(text.prefix(letters - 1))
+        // At the end of a word, if there is one not too far back.
+        if let space = cut.lastIndex(of: " "), cut.distance(from: space, to: cut.endIndex) < 20 {
+            cut = String(cut[..<space])
+        }
+        while let last = cut.last, last.isWhitespace || [",", ";", ":", "."].contains(last) {
+            cut.removeLast()
+        }
+        return cut + "…"
+    }
+
     /// Where the `place`th of a character's helpers' sheep stands in its
     /// room: round the desk, nearest first, inside the walls and out of the
     /// character's way. Past the last free spot, they start again.
@@ -126,9 +204,10 @@ public enum OfficePlan {
             Spot(x: desk.x + Float(step.column) * sheepRoom, y: desk.y + Float(step.row) * sheepRoom)
         }
         // Beside the character and behind it, but not on it, nor at the
-        // desk between it and the window.
+        // desk between it and the window, nor by a standing whiteboard.
+        let board = whiteboard(in: room)
         let steps = (-12...0).flatMap { row in (-8...8).map { (column: $0, row: row) } }.filter {
-            ($0.row < 0 || $0.column != 0) && room.contains(spot($0), margin: sheepMargin)
+            ($0.row < 0 || $0.column != 0) && room.contains(spot($0), margin: sheepMargin) && !board.isInTheWay(of: spot($0))
         }
         // Nearest first; of two as near, the one further forward, then the left.
         return steps.sorted {
@@ -140,11 +219,12 @@ public enum OfficePlan {
     }
 
     /// Whether a sheep can stand on `spot` in `room`: inside its walls, and
-    /// not at the desk, nor on the character at it.
+    /// not at the desk, nor on the character at it, nor by a standing
+    /// whiteboard.
     public static func isFree(_ spot: Spot, in room: Room) -> Bool {
         let desk = room.desk
         let atDesk = abs(spot.x - desk.x) < deskReach && spot.y > desk.y - deskReach
-        return room.contains(spot, margin: sheepMargin) && !atDesk
+        return room.contains(spot, margin: sheepMargin) && !atDesk && !whiteboard(in: room).isInTheWay(of: spot)
     }
 
     /// Whether a sheep can walk straight from `start` to `end` in `room`
