@@ -73,7 +73,7 @@ final class World {
         root.addChild(sky)
         root.addChild(BoxEdges.make())
         root.addChild(camera.root)
-        camera.focus(on: lot.position(of: Tile(x: LotPlan.house.x + LotPlan.house.width / 2, z: LotPlan.house.y + LotPlan.house.depth)))
+        camera.focus(on: lot.position(of: Tile(x: LotPlan.office.x + LotPlan.office.width / 2, z: LotPlan.office.y + LotPlan.office.depth)))
     }
 
     // MARK: The day
@@ -474,10 +474,10 @@ final class World {
     /// its two-tile doorway, so paths visibly route around them. The office
     /// itself is drawn by `showOffice()`, once the lot is built.
     private func placeOffice() {
-        let house = LotPlan.house
+        let office = LotPlan.office
         let doorway = Set(LotPlan.doorway.map { Tile(x: $0.x, z: $0.y) })
 
-        for spot in house.tiles where spot.x == house.xs.first || spot.x == house.xs.last || spot.y == house.ys.first || spot.y == house.ys.last {
+        for spot in office.tiles where spot.x == office.xs.first || spot.x == office.xs.last || spot.y == office.ys.first || spot.y == office.ys.last {
             let tile = Tile(x: spot.x, z: spot.y)
             guard !doorway.contains(tile) else { continue }
             lot.grid.block(tile)

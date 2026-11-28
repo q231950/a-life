@@ -24,9 +24,9 @@ final class OfficePlanTests: XCTestCase {
             XCTAssertEqual(room.side, slot % 2)
             XCTAssertEqual(room.floor, Float(room.storey) * OfficePlan.storeyHeight)
             XCTAssertLessThan(room.storey, OfficePlan.storeys(forRooms: slot + 1))
-            // On the house's tiles, and the two on a storey side by side.
-            XCTAssertTrue(room.area.tiles.allSatisfy { LotPlan.house.contains(x: $0.x, y: $0.y) })
-            XCTAssertEqual(room.area.depth, LotPlan.house.depth)
+            // On the office's tiles, and the two on a storey side by side.
+            XCTAssertTrue(room.area.tiles.allSatisfy { LotPlan.office.contains(x: $0.x, y: $0.y) })
+            XCTAssertEqual(room.area.depth, LotPlan.office.depth)
         }
         XCTAssertFalse(rooms[0].area.overlaps(rooms[1].area))
         XCTAssertEqual(rooms[0].area.xs.upperBound, rooms[1].area.x)
@@ -38,7 +38,7 @@ final class OfficePlanTests: XCTestCase {
         let desk = room.desk
         XCTAssertTrue(room.contains(desk, margin: 0.5))
         XCTAssertEqual(desk.x, (room.minX + room.maxX) / 2)
-        XCTAssertEqual(room.maxY, Float(LotPlan.house.ys.upperBound) - 0.5) // the front of the house
+        XCTAssertEqual(room.maxY, Float(LotPlan.office.ys.upperBound) - 0.5) // the front of the office
         XCTAssertLessThan(room.maxY - desk.y, 1)
     }
 
@@ -54,8 +54,8 @@ final class OfficePlanTests: XCTestCase {
     func testTheLiftIsAtTheBackOfTheLobby() {
         for slot in 0..<4 {
             let lift = OfficePlan.lift(forSlot: slot)
-            XCTAssertEqual(lift.y, LotPlan.house.y + 1) // just inside the back wall
-            XCTAssertTrue(LotPlan.house.contains(x: lift.x, y: lift.y))
+            XCTAssertEqual(lift.y, LotPlan.office.y + 1) // just inside the back wall
+            XCTAssertTrue(LotPlan.office.contains(x: lift.x, y: lift.y))
             XCTAssertTrue(LotPlan.doorway.contains { $0.x == lift.x }) // straight in from the door
         }
         XCTAssertNotEqual(OfficePlan.lift(forSlot: 0).x, OfficePlan.lift(forSlot: 1).x)

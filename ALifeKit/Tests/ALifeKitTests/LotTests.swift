@@ -18,18 +18,28 @@ final class LotTests: XCTestCase {
         XCTAssertFalse(area.overlaps(LotArea(x: 2, y: 5, width: 3)))
     }
 
-    func testTheHouseAndTheLawnAreReservedInTheMiddleOfTheLot() {
+    func testTheOfficeAndTheLawnAreReservedInTheMiddleOfTheLot() {
         XCTAssertEqual(LotPlan.width, 64)
         XCTAssertEqual(LotPlan.depth, 64)
         let reserved = LotPlan.reserved
-        for area in [LotPlan.house, LotPlan.lawn] {
+        for area in [LotPlan.office, LotPlan.lawn] {
             XCTAssertTrue(area.tiles.allSatisfy { reserved.contains(x: $0.x, y: $0.y) })
         }
         XCTAssertTrue((LotPlan.doorway + LotPlan.bushes).allSatisfy { reserved.contains(x: $0.x, y: $0.y) })
         // There is a path all the way round.
-        XCTAssertEqual(reserved.x, LotPlan.house.x - 1)
-        XCTAssertEqual(reserved.xs.upperBound, LotPlan.house.xs.upperBound + 1)
+        XCTAssertEqual(reserved.x, LotPlan.office.x - 1)
+        XCTAssertEqual(reserved.xs.upperBound, LotPlan.office.xs.upperBound + 1)
         XCTAssertTrue(LotPlan.reserved.tiles.allSatisfy { LotPlan.bounds.contains(x: $0.x, y: $0.y) })
+    }
+
+    func testTheOfficeAndTheLawnArePartOfTheLot() {
+        XCTAssertEqual(LotPlan.landmarks.map(\.id), ["office", "lawn"])
+        XCTAssertEqual(LotPlan.landmarks.map(\.name), ["The office", "The lawn"])
+        XCTAssertEqual(LotPlan.landmarks.map(\.area), [LotPlan.office, LotPlan.lawn])
+        XCTAssertEqual(LotPlan.landmarks.first?.category, .building)
+        // Where nothing else can go, and not on each other.
+        XCTAssertTrue(LotPlan.landmarks.allSatisfy { $0.area.tiles.allSatisfy { LotPlan.reserved.contains(x: $0.x, y: $0.y) } })
+        XCTAssertFalse(LotPlan.office.overlaps(LotPlan.lawn))
     }
 
     func testItemsTravelAsPlainFields() throws {

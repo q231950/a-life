@@ -80,7 +80,7 @@ enum LotSurvey {
     }
 
     /// The building or bed `entry` describes, checked against the lot's
-    /// edges and the house, but not against anything else on it.
+    /// edges and the office, but not against anything else on it.
     static func item(from entry: Entry) throws -> LotItem {
         guard let (yaml, body) = frontMatter(of: entry.text) else {
             throw Problem("it isn't on the lot: it doesn't start with the lines that say its kind and where it stands. See \(reportName).")
@@ -117,7 +117,7 @@ enum LotSurvey {
             throw Problem("at \(describe(area)) it runs off the lot, where x and y each go from 0 to \(LotPlan.width - 1).")
         }
         guard !area.overlaps(LotPlan.reserved) else {
-            throw Problem("at \(describe(area)) it is on the house or the lawn in front of it, \(describe(LotPlan.reserved)), where nothing can go.")
+            throw Problem("at \(describe(area)) it is on the office, the lawn in front of it or the path round them, \(describe(LotPlan.reserved)), where nothing can go. See \(reportName) for the free tiles next to them.")
         }
 
         if let animal = LotItem(id: entry.id, category: entry.category, kind: kind, name: "", area: area).animal,
@@ -153,7 +153,7 @@ enum LotSurvey {
 
             a-life-server keeps this file up to date from buildings/ and garden/. Don't edit it: change those instead.
 
-            The lot is \(LotPlan.width) by \(LotPlan.depth) tiles. x is the column, from 0 on the left to \(LotPlan.width - 1) on the right, and y the row, from 0 at the top to \(LotPlan.depth - 1) at the bottom. The house the characters work in, and the lawn in front of it, take up \(describe(LotPlan.reserved)), and nothing can go there.
+            The lot is \(LotPlan.width) by \(LotPlan.depth) tiles. x is the column, from 0 on the left to \(LotPlan.width - 1) on the right, and y the row, from 0 at the top to \(LotPlan.depth - 1) at the bottom. The office the characters work in, the lawn in front of it and the path round them take up \(describe(LotPlan.reserved)), and nothing can go there. The office and the lawn are part of the lot, so they are listed with what is on it, under Part of the lot.
 
             A file in buildings/ or garden/ stands on the lot once it starts like this, with x and y its top left tile:
 
@@ -178,6 +178,17 @@ enum LotSurvey {
         for animal in LotItem.Animal.allCases {
             text += "- kind: \(animal.kind). \(about(animal))\n"
         }
+        text += "\n## Part of the lot\n\n"
+        for landmark in LotPlan.landmarks {
+            let shown = mark(of: landmark)
+            text += "- \(shown.symbol): \(landmark.name), \(shown.about), at \(describe(landmark.area))\n"
+        }
+        let reserved = LotPlan.reserved
+        text += """
+
+            Nothing can go on the path round them either, so to put something next to the office, put it just outside \(describe(reserved)): to its left, ending at x \(reserved.x - 1); to its right, from x \(reserved.xs.upperBound); behind it, ending at y \(reserved.y - 1); or in front of it, past the lawn, from y \(reserved.ys.upperBound).
+
+            """
         text += "\n## On the lot\n\n"
         if lot.items.isEmpty {
             text += "Nothing yet.\n"
@@ -193,10 +204,16 @@ enum LotSurvey {
             }
         }
 
-        text += "\n## Map\n\n. is free, # is the house and its lawn, and each letter is one of the things above.\n\n```\n"
+        let marks = LotPlan.landmarks.map { "\(mark(of: $0).symbol) is \($0.name.lowercased())" }.joined(separator: ", ")
+        text += "\n## Map\n\n. is free, \(marks), # is the path round them, and each letter is one of the things above.\n\n```\n"
         var rows: [[Letter]] = Array(repeating: Array(repeating: ".", count: LotPlan.width), count: LotPlan.depth)
         for tile in LotPlan.reserved.tiles {
             rows[tile.y][tile.x] = "#"
+        }
+        for landmark in LotPlan.landmarks {
+            for tile in landmark.area.tiles {
+                rows[tile.y][tile.x] = mark(of: landmark).symbol
+            }
         }
         for (index, item) in lot.items.enumerated() {
             for tile in item.area.tiles {
@@ -214,6 +231,20 @@ enum LotSurvey {
         }
         text += "```\n"
         return text
+    }
+
+    /// How the report shows one of the lot's landmarks, the office or the
+    /// lawn: its mark on the map, which isn't a letter, so it can't be
+    /// mistaken for something a character built, and what it is.
+    static func mark(of landmark: LotItem) -> (symbol: Swift.Character, about: String) {
+        switch landmark.id {
+        case "office":
+            return ("@", "where the characters work, with its door in the middle of its front, the side towards larger y, facing the lawn")
+        case "lawn":
+            return ("~", "where the characters wait, in front of the office")
+        default:
+            return ("#", "a \(landmark.kind)")
+        }
     }
 
     /// What a bed of `animal` looks like on the lot, and the colours it
