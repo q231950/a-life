@@ -670,6 +670,8 @@ private struct ConversationHistory: View {
 
     @State private var contentHeight: CGFloat = 0
     @State private var isAtBottom = true
+    /// The tool call or request being seen in full, once it's tapped.
+    @State private var shownStep: ShownStep?
     /// Where a tapped notification leads, on the iPhone and iPad.
     @Environment(NotificationRouter.self) private var router: NotificationRouter?
 
@@ -691,9 +693,11 @@ private struct ConversationHistory: View {
                             case .message(let message):
                                 MessageRow(message: message)
                             case .toolUse(let toolUse):
-                                ToolUseRow(toolUse: toolUse)
+                                ToolUseRow(toolUse: toolUse) { shownStep = ShownStep(id: entry.id) }
                             case .approval(let approval, let outcome):
-                                ApprovalRow(session: session, approval: approval, outcome: outcome, canAnswer: server.phase == .live)
+                                ApprovalRow(session: session, approval: approval, outcome: outcome, canAnswer: server.phase == .live) {
+                                    shownStep = ShownStep(id: entry.id)
+                                }
                             }
                         }
                         .id(entry.id)
@@ -748,6 +752,9 @@ private struct ConversationHistory: View {
                 }
             }
         }
+        .sheet(item: $shownStep) { step in
+            StepDetailView(session: session, entryID: step.id, canAnswer: server.phase == .live)
+        }
     }
 }
 
@@ -760,7 +767,7 @@ private struct MessageRow: View {
             Text(message.speaker)
                 .font(.caption.bold())
                 .foregroundStyle(message.kind == .user ? Color.accentColor : Color.secondary)
-            Text(Self.styled(message.text))
+            Text(ShownText.from(message.text))
                 .font(.footnote)
                 .foregroundStyle(message.kind == .error ? Color.red : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -768,44 +775,45 @@ private struct MessageRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-
-    /// The characters write in Markdown. Its bold, italics, code and links
-    /// are shown as such; the rest is left as written.
-    private static func styled(_ text: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
-    }
 }
 
 /// A tool the character used, in one line. Tap it to see all of it.
 private struct ToolUseRow: View {
     let toolUse: ToolUse
-    @State private var showsAll = false
+    /// Shows the tool call in full.
+    let showDetails: () -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "wrench.and.screwdriver")
             Text(toolUse.toolName).bold()
-            Text(toolUse.input)
+            Text(ShownText.from(toolUse.input))
                 .font(.caption.monospaced())
-                .lineLimit(showsAll ? nil : 1)
+                .lineLimit(1)
                 .truncationMode(.middle)
         }
         .font(.caption)
         .foregroundStyle(.secondary)
         .contentShape(Rectangle())
-        .onTapGesture { showsAll.toggle() }
+        .onTapGesture(perform: showDetails)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Shows all of it")
+        .accessibilityAction { showDetails() }
     }
 }
 
 /// A tool call that asked for a yes or no: with the buttons to answer while
-/// it waits, and what became of it once it was settled.
+/// it waits, and what became of it once it was settled. A long request is
+/// cut short; tap it to see all of it.
 private struct ApprovalRow: View {
     let session: AgentSession
     let approval: Approval
     /// `nil` while it waits for an answer.
     let outcome: ApprovalOutcome?
     let canAnswer: Bool
+    /// Shows the request in full.
+    let showDetails: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -813,10 +821,9 @@ private struct ApprovalRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(outcome == nil ? "\(session.name) wants to use \(approval.toolName)" : "\(session.name) asked to use \(approval.toolName)")
                         .font(.footnote.bold())
-                    Text(approval.input)
+                    Text(ShownText.from(approval.input))
                         .font(.caption.monospaced())
                         .lineLimit(outcome == nil ? 6 : 2)
-                        .textSelection(.enabled)
                 }
                 Spacer()
                 if let outcome {
@@ -825,17 +832,15 @@ private struct ApprovalRow: View {
                         .foregroundStyle(outcome.color)
                 }
             }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: showDetails)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Shows all of it")
+            .accessibilityAction { showDetails() }
             if outcome == nil {
-                // Under the request, so a long one doesn't squeeze them: Allow first, then Deny.
-                HStack {
-                    Button("Allow") {
-                        Task { await session.respond(to: approval, allow: true) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Button("Deny") {
-                        Task { await session.respond(to: approval, allow: false) }
-                    }
-                }
+                ApprovalButtons(session: session, approval: approval)
+                    .disabled(!canAnswer)
             }
         }
         .padding(8)
@@ -843,7 +848,134 @@ private struct ApprovalRow: View {
             (outcome == nil ? Color.orange.opacity(0.15) : Color.secondary.opacity(0.08)),
             in: RoundedRectangle(cornerRadius: 8)
         )
-        .disabled(outcome == nil && !canAnswer)
+    }
+}
+
+/// The answers to a request for a yes or no, Allow first, then Deny. They
+/// sit under the request, so a long one doesn't squeeze them.
+private struct ApprovalButtons: View {
+    let session: AgentSession
+    let approval: Approval
+    /// Called once an answer is on its way.
+    var answered: () -> Void = {}
+
+    var body: some View {
+        HStack {
+            Button("Allow") {
+                Task { await session.respond(to: approval, allow: true) }
+                answered()
+            }
+            .buttonStyle(.borderedProminent)
+            Button("Deny") {
+                Task { await session.respond(to: approval, allow: false) }
+                answered()
+            }
+        }
+    }
+}
+
+/// A step in the conversation picked to be seen in full, by its entry's id.
+private struct ShownStep: Identifiable {
+    let id: String
+}
+
+/// A step the character took, in full: a tool it used, or a request for a
+/// yes or no and what became of it, which can be answered here too while it
+/// waits. It follows the conversation, so an answer given elsewhere shows.
+private struct StepDetailView: View {
+    @Environment(\.dismiss) private var dismiss
+    let session: AgentSession
+    /// The step's entry in the conversation.
+    let entryID: String
+    let canAnswer: Bool
+
+    private var entry: ConversationEntry? {
+        session.conversation.first { $0.id == entryID }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if case .toolUse(let toolUse)? = entry {
+                        StepInput(title: "\(session.name) used \(toolUse.toolName)", input: toolUse.input)
+                    } else if case .approval(let approval, let outcome)? = entry {
+                        StepInput(
+                            title: outcome == nil ? "\(session.name) wants to use \(approval.toolName)" : "\(session.name) asked to use \(approval.toolName)",
+                            input: approval.input
+                        )
+                        if let outcome {
+                            Label(outcome.label, systemImage: outcome.systemImage)
+                                .font(.footnote.bold())
+                                .foregroundStyle(outcome.color)
+                        } else {
+                            ApprovalButtons(session: session, approval: approval) { dismiss() }
+                                .disabled(!canAnswer)
+                        }
+                    } else {
+                        // Messages are shown in full already; this is one
+                        // that went when the character started over.
+                        Text("This is no longer in the conversation.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .navigationTitle(session.name)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 320)
+        #endif
+    }
+}
+
+/// What a step was, and its input in full, with a button to copy it as
+/// written, Markdown's marks and all.
+private struct StepInput: View {
+    let title: String
+    let input: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.headline)
+            if input.isEmpty {
+                Text("Nothing more to show.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(ShownText.from(input))
+                    .font(.callout.monospaced())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                Button("Copy", systemImage: "doc.on.doc") { copy(input) }
+                    .font(.footnote)
+                    .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
     }
 }
 
