@@ -51,6 +51,7 @@ enum OfficeBuilding {
         }
         addFrame(to: office, shell: shell, height: top)
         addRoof(to: office, shell: shell, on: top)
+        addRoofGarden(to: office, shell: shell, on: top)
         return office
     }
 
@@ -352,6 +353,106 @@ enum OfficeBuilding {
         let sign = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: magenta)])
         sign.position = [shell.centreX - mesh.bounds.center.x, height + 0.05, shell.front - 0.3]
         office.addChild(sign)
+    }
+
+    /// A garden on the roof, on the part of it the plant room and the sign
+    /// leave free: a palm in a tub in the back left corner, a bench against
+    /// the back with a shrub beside it, and planters of shrubs and flowers
+    /// along the sides. It all stands on the roof's surface, outside the
+    /// rooms, so it is clear of the sheep strolling about in them.
+    private static func addRoofGarden(to office: Entity, shell: Shell, on height: Float) {
+        let ground = height + 0.04 // the roof's surface
+        let wood = Buildings.material(PlatformColor(red: 0.55, green: 0.38, blue: 0.22, alpha: 1), roughness: 0.8)
+        let tub = Buildings.material(PlatformColor(red: 0.72, green: 0.4, blue: 0.28, alpha: 1), roughness: 0.7)
+        let soil = Buildings.material(PlatformColor(red: 0.3, green: 0.2, blue: 0.14, alpha: 1), roughness: 1)
+        let green = Buildings.material(PlatformColor(red: 0.2, green: 0.5, blue: 0.25, alpha: 1), roughness: 0.9)
+        let fronds = Buildings.material(PlatformColor(red: 0.25, green: 0.62, blue: 0.25, alpha: 1), roughness: 0.9)
+        let bark = Buildings.material(PlatformColor(red: 0.6, green: 0.45, blue: 0.3, alpha: 1), roughness: 0.9)
+
+        // The palm, as the Conservationist's: a trunk leaning a little, in
+        // three pieces, and six fronds, here in a round tub.
+        let palm = Entity()
+        palm.name = "RoofPalm"
+        palm.position = [shell.left + 0.7, ground, shell.back + 0.7]
+        let pot = ModelEntity(mesh: .generateCylinder(height: 0.3, radius: 0.32), materials: [tub])
+        pot.position = [0, 0.15, 0]
+        palm.addChild(pot)
+        let earth = ModelEntity(mesh: .generateCylinder(height: 0.02, radius: 0.28), materials: [soil])
+        earth.position = [0, 0.3, 0]
+        palm.addChild(earth)
+        for piece in 0..<3 {
+            let trunk = ModelEntity(mesh: .generateCylinder(height: 0.55, radius: 0.08 - Float(piece) * 0.01), materials: [bark])
+            trunk.position = [Float(piece) * 0.05, 0.58 + Float(piece) * 0.52, 0]
+            palm.addChild(trunk)
+        }
+        for index in 0..<6 {
+            let angle = Float(index) * .pi / 3
+            let frond = ModelEntity(mesh: .generateBox(width: 0.7, height: 0.03, depth: 0.16, cornerRadius: 0.015), materials: [fronds])
+            frond.orientation = simd_quatf(angle: angle, axis: [0, 1, 0]) * simd_quatf(angle: -0.35, axis: [0, 0, 1])
+            frond.position = [0.1 + cos(angle) * 0.3, 1.85, -sin(angle) * 0.3]
+            palm.addChild(frond)
+        }
+        let coconuts = ModelEntity(mesh: .generateSphere(radius: 0.08), materials: [bark])
+        coconuts.position = [0.12, 1.8, 0]
+        palm.addChild(coconuts)
+        office.addChild(palm)
+
+        // A bench against the back, facing the front, with a shrub by it.
+        let bench = Entity()
+        bench.name = "RoofBench"
+        bench.position = [shell.centreX - 1.0, ground, shell.back + 0.5]
+        let seat = ModelEntity(mesh: .generateBox(width: 0.9, height: 0.05, depth: 0.28, cornerRadius: 0.01), materials: [wood])
+        seat.position = [0, 0.26, 0]
+        bench.addChild(seat)
+        let backrest = ModelEntity(mesh: .generateBox(width: 0.9, height: 0.22, depth: 0.04, cornerRadius: 0.01), materials: [wood])
+        backrest.position = [0, 0.45, -0.12]
+        bench.addChild(backrest)
+        for side: Float in [-1, 1] {
+            let leg = ModelEntity(mesh: .generateBox(width: 0.05, height: 0.24, depth: 0.24), materials: [Buildings.material(steel, roughness: 0.4)])
+            leg.position = [side * 0.38, 0.12, 0]
+            bench.addChild(leg)
+        }
+        office.addChild(bench)
+        let shrub = ModelEntity(mesh: .generateSphere(radius: 0.22), materials: [green])
+        shrub.position = [shell.centreX - 1.0 + 0.7, ground + 0.2, shell.back + 0.5]
+        office.addChild(shrub)
+
+        // Planters along the left and right edges, with shrubs and flowers.
+        // The left one is in front of the palm, the right one in front of
+        // the plant room, and neither reaches the sign at the front.
+        let blooms: [PlatformColor] = [
+            PlatformColor(red: 0.95, green: 0.35, blue: 0.45, alpha: 1),
+            PlatformColor(red: 1, green: 0.8, blue: 0.2, alpha: 1),
+            PlatformColor(red: 0.7, green: 0.45, blue: 0.9, alpha: 1),
+            PlatformColor(red: 1, green: 0.55, blue: 0.2, alpha: 1),
+        ]
+        let planters: [(x: Float, z: Float, shrubs: Bool)] = [
+            (shell.left + 0.35, shell.centreZ + 0.1, true),
+            (shell.right - 0.35, shell.centreZ + 0.5, false),
+        ]
+        for (index, planter) in planters.enumerated() {
+            let box = ModelEntity(mesh: .generateBox(width: 0.4, height: 0.25, depth: 1.4, cornerRadius: 0.03), materials: [Buildings.material(steel, roughness: 0.4)])
+            box.position = [planter.x, ground + 0.125, planter.z]
+            office.addChild(box)
+            let bed = ModelEntity(mesh: .generateBox(width: 0.34, height: 0.02, depth: 1.34), materials: [soil])
+            bed.position = [planter.x, ground + 0.255, planter.z]
+            office.addChild(bed)
+            for step in 0..<4 {
+                let z = planter.z - 0.5 + Float(step) / 3
+                if planter.shrubs && step % 2 == 0 {
+                    let bush = ModelEntity(mesh: .generateSphere(radius: 0.17), materials: [green])
+                    bush.position = [planter.x, ground + 0.4, z]
+                    office.addChild(bush)
+                } else {
+                    let stem = ModelEntity(mesh: .generateBox(width: 0.03, height: 0.2, depth: 0.03), materials: [green])
+                    stem.position = [planter.x, ground + 0.36, z]
+                    office.addChild(stem)
+                    let bloom = ModelEntity(mesh: .generateSphere(radius: 0.08), materials: [Buildings.material(blooms[(index * 2 + step) % blooms.count], roughness: 0.5)])
+                    bloom.position = [planter.x, ground + 0.5, z]
+                    office.addChild(bloom)
+                }
+            }
+        }
     }
 
     /// A straight bar from `start` to `end`, which only differ along one
