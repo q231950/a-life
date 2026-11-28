@@ -40,8 +40,10 @@ public final class AgentSession {
     /// the list once it has reported back.
     public var subagents: [Subagent] { state.subagents }
     /// A tool call is waiting for your yes or no. Until it has one, the
-    /// character can't be told anything else.
-    public var isWaitingForYou: Bool { !state.approvals.isEmpty }
+    /// character can't be told anything else. Never with auto approve on:
+    /// the server says yes for you, straight after the call asks, so it
+    /// would only flash up for the moment in between.
+    public var isWaitingForYou: Bool { !state.autoApprove && !state.approvals.isEmpty }
     /// Whether the character's tool calls are allowed without asking you.
     /// Only this session's: each character has its own.
     public var autoApprove: Bool { state.autoApprove }
