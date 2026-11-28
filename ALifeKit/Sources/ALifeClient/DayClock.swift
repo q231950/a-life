@@ -210,6 +210,20 @@ public struct Sky: Equatable, Sendable {
     /// Whether the sun is up.
     public var isDay: Bool { sun.up > 0 }
 
+    /// The time on the lot's clock, in hours: 0 at midnight, 12 at noon,
+    /// up to, but not including, 24.
+    public var hour: Double { phase * 24 }
+
+    /// Whether the bulb over your character's head is lit: from 7pm until
+    /// 6am on the lot's clock.
+    public var isBulbLit: Bool { Self.isBulbLit(atHour: hour) }
+
+    /// Whether the bulb over your character's head is lit at `hour` on the
+    /// lot's clock: from 19 up to, but not including, 6 the next morning.
+    public static func isBulbLit(atHour hour: Double) -> Bool {
+        hour >= 19 || hour < 6
+    }
+
     private func degrees(_ radians: Double) -> Double { radians * 180 / .pi }
 }
 

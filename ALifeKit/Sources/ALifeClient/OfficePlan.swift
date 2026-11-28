@@ -1,7 +1,7 @@
 import ALifeAPI
 import Foundation
 
-/// The office the characters work in, on the house's tiles in the middle of
+/// The office the characters work in, on its tiles in the middle of
 /// the lot: a lobby on the ground floor, with the door at the front and a
 /// lift at the back, and above it a storey for every two characters, each
 /// with a room of its own on the left or the right. A character takes the
@@ -11,7 +11,7 @@ import Foundation
 ///
 /// Spots in the office are in tiles, as on a plan of the lot: x across and y
 /// down, so that the middle of tile (31, 27) is at x 31, y 27, and the
-/// house's front edge is at y 31.5. Heights are in metres.
+/// office's front edge is at y 31.5. Heights are in metres.
 public enum OfficePlan {
     /// A spot on the plan, in tiles; it needn't be the middle of one.
     public struct Spot: Equatable, Sendable {
@@ -86,8 +86,8 @@ public enum OfficePlan {
         }
     }
 
-    /// The house's tiles, which the office stands on.
-    public static let footprint = LotPlan.house
+    /// The tiles the office stands on.
+    public static let footprint = LotPlan.office
     /// How tall each storey is, from floor to floor: room for a character,
     /// its name and the "!" over its head while it waits for you.
     public static let storeyHeight: Float = 1.75

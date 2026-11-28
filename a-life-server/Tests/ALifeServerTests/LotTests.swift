@@ -119,7 +119,7 @@ final class LotTests: XCTestCase {
             "buildings/office.md: it isn't on the lot: it doesn't start with the lines that say its kind and where it stands. See lot.md.",
             "buildings/tower.md: at x 62 to 64, y 10 to 12 it runs off the lot, where x and y each go from 0 to 63.",
             "garden/daisy.md: it needs x, the column of its left edge.",
-            "garden/hedge.md: at x 30 to 31, y 30 it is on the house or the lawn in front of it, x 28 to 35, y 25 to 36, where nothing can go.",
+            "garden/hedge.md: at x 30 to 31, y 30 it is on the office, the lawn in front of it or the path round them, x 28 to 35, y 25 to 36, where nothing can go. See lot.md for the free tiles next to them.",
         ])
     }
 
@@ -192,11 +192,13 @@ final class LotTests: XCTestCase {
         XCTAssertEqual(survey().problems, [])
     }
 
-    func testTheHelpersAreToldWhereTheHouseIs() {
-        let house = LotSurvey.describe(LotPlan.reserved)
-        XCTAssertEqual(house, "x 28 to 35, y 25 to 36")
+    func testTheHelpersAreToldWhereTheOfficeIs() {
+        let reserved = LotSurvey.describe(LotPlan.reserved)
+        XCTAssertEqual(reserved, "x 28 to 35, y 25 to 36")
         for character in [Character.builder, Character.conservationist] {
-            XCTAssertTrue(character.helper.prompt.contains("takes up \(house), and nothing can go there"), character.name)
+            XCTAssertTrue(character.helper.prompt.contains("The office the characters work in"), character.name)
+            XCTAssertTrue(character.helper.prompt.contains("takes up \(reserved), and nothing can go there"), character.name)
+            XCTAssertTrue(character.helper.prompt.contains("Part of the lot"), character.name)
             XCTAssertTrue(character.helper.prompt.contains("64 by 64 tiles"), character.name)
             XCTAssertTrue(character.helper.prompt.contains("lot.md"), character.name)
         }
@@ -224,6 +226,11 @@ final class LotTests: XCTestCase {
         XCTAssertTrue(report.contains("- A: Luigi's, a restaurant, at x 38 to 42, y 22 to 25, from buildings/restaurant.md\n"), report)
         XCTAssertTrue(report.contains("- B: Rose bed, a rose, #D7263D, at x 20 to 22, y 30, from garden/roses.md\n"), report)
         XCTAssertTrue(report.contains("## Not on the lot\n\n- buildings/office.md: it isn't on the lot"), report)
+        // The office and the lawn are part of the lot, so something can be put next to them.
+        XCTAssertTrue(report.contains("## Part of the lot\n\n- @: The office, where the characters work, with its door in the middle of its front"), report)
+        XCTAssertTrue(report.contains(", at x 29 to 34, y 26 to 31\n- ~: The lawn, where the characters wait, in front of the office, at x 29 to 34, y 33 to 35\n"), report)
+        XCTAssertTrue(report.contains("to put something next to the office, put it just outside x 28 to 35, y 25 to 36: to its left, ending at x 27; to its right, from x 36; behind it, ending at y 24; or in front of it, past the lawn, from y 37."), report)
+        XCTAssertTrue(report.contains(". is free, @ is the office, ~ is the lawn, # is the path round them"), report)
         // It says which animals a*life draws, for the Conservationist's keeper.
         XCTAssertTrue(report.contains("## Animals\n\na*life draws these animals in garden/, each in a bed of its own kind with one on each tile, at most 6 to a bed"), report)
         for kind in ["foal", "bear", "polar-bear", "bird", "unicorn", "pegasus", "stegosaurus", "diplodocus", "pterosaur", "triceratops", "tyrannosaurus"] {
@@ -238,7 +245,11 @@ final class LotTests: XCTestCase {
         XCTAssertEqual(tile(42, 25), "A")
         XCTAssertEqual(tile(43, 25), ".")
         XCTAssertEqual(tile(21, 30), "B")
-        XCTAssertEqual(tile(31, 31), "#")
+        XCTAssertEqual(tile(31, 31), "@") // the office's doorway
+        XCTAssertEqual(tile(29, 26), "@")
+        XCTAssertEqual(tile(31, 34), "~") // the lawn
+        XCTAssertEqual(tile(28, 25), "#") // the path round them
+        XCTAssertEqual(tile(29, 32), "#")
         XCTAssertEqual(map[2], " 0 " + String(repeating: ".", count: 64))
     }
 

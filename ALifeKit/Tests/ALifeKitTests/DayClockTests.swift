@@ -96,6 +96,28 @@ final class DayClockTests: XCTestCase {
         XCTAssertLessThan(dusk.daylight, 1)
     }
 
+    func testYourBulbIsLitFromSevenInTheEveningUntilSixInTheMorning() {
+        XCTAssertEqual(Sky(phase: 0).hour, 0, accuracy: 1e-9)
+        XCTAssertEqual(Sky(phase: 0.5).hour, 12, accuracy: 1e-9)
+        XCTAssertEqual(Sky(phase: 0.75).hour, 18, accuracy: 1e-9)
+
+        for hour in [19, 20, 23, 23.99, 0, 1, 3, 5, 5.99] {
+            XCTAssertTrue(Sky.isBulbLit(atHour: hour), "at \(hour)")
+        }
+        for hour in [6, 6.01, 9, 12, 15, 18, 18.99] {
+            XCTAssertFalse(Sky.isBulbLit(atHour: hour), "at \(hour)")
+        }
+
+        // On the lot's five-hour day: lit at midnight, out by noon, and on
+        // again in the late evening.
+        XCTAssertTrue(sky(after: 0).isBulbLit)
+        XCTAssertTrue(sky(after: 5 * hour * 5.5 / 24).isBulbLit)
+        XCTAssertFalse(sky(after: 5 * hour * 6.5 / 24).isBulbLit)
+        XCTAssertFalse(sky(after: 2.5 * hour).isBulbLit)
+        XCTAssertFalse(sky(after: 5 * hour * 18.5 / 24).isBulbLit)
+        XCTAssertTrue(sky(after: 5 * hour * 19.5 / 24).isBulbLit)
+    }
+
     func testTheSkyCarriesOnSmoothlyFromOneDayToTheNext() {
         let before = sky(after: 5 * hour - 1)
         let after = sky(after: 5 * hour + 1)

@@ -2,7 +2,7 @@ import ALifeClient
 import CoreGraphics
 import RealityKit
 
-/// The office the characters work in, on the house's tiles in the middle of
+/// The office the characters work in, on its tiles in the middle of
 /// the lot (see `OfficePlan`): a modern block of glass with neon along its
 /// edges, a lobby on the ground floor with the door at the front and a lift
 /// at the back, and a storey for every two characters over it. Each
