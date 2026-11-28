@@ -393,43 +393,46 @@ final class World {
         character.addChild(label)
     }
 
-    /// A glowing neon bulb lying on its side over your character's head,
-    /// above its label, with a light in it that lights the lot round you as
-    /// you walk. `DaySystem` switches it on from 7pm until 6am on the lot's
-    /// clock; it starts off, so it doesn't flash on by day.
+    /// A long, thin neon tube lying on its side over your character's head,
+    /// above its label, glowing the cold, harsh bluish white of a fluorescent
+    /// tube, with a light in it that lights the lot round you as you walk.
+    /// `DaySystem` switches it on from 7pm until 6am on the lot's clock; it
+    /// starts off, so it doesn't flash on by day. It doesn't flicker.
     private static func makeNightBulb() -> Entity {
-        let neon = SIMD3<Float>(1, 0.9, 0.4)
+        let neon = SIMD3<Float>(0.82, 0.92, 1)
         var glassMaterial = UnlitMaterial(applyPostProcessToneMap: false)
         glassMaterial.color = .init(tint: PlatformColor(neon))
         var glowMaterial = UnlitMaterial(applyPostProcessToneMap: false)
         glowMaterial.color = .init(tint: PlatformColor(neon))
-        glowMaterial.blending = .transparent(opacity: .init(floatLiteral: 0.3))
-        let base = SimpleMaterial(color: PlatformColor(white: 0.75, alpha: 1), roughness: 0.3, isMetallic: true)
+        glowMaterial.blending = .transparent(opacity: .init(floatLiteral: 0.25))
+        let capMaterial = SimpleMaterial(color: PlatformColor(white: 0.75, alpha: 1), roughness: 0.3, isMetallic: true)
 
-        // Lying along x: the round glass, its neck, then the screw base.
+        // Lying along x: a thin round tube with rounded ends, and a metal cap
+        // at each end.
         let lying = simd_quatf(angle: .pi / 2, axis: [0, 0, 1])
-        let glass = ModelEntity(mesh: .generateSphere(radius: 0.07), materials: [glassMaterial])
-        glass.position = [0.03, 0, 0]
-        glass.scale = [1.15, 1, 1]
-        let neck = ModelEntity(mesh: .generateCylinder(height: 0.06, radius: 0.04), materials: [glassMaterial])
-        neck.orientation = lying
-        neck.position = [-0.05, 0, 0]
-        let screw = ModelEntity(mesh: .generateCylinder(height: 0.06, radius: 0.035), materials: [base])
-        screw.orientation = lying
-        screw.position = [-0.1, 0, 0]
+        let halfLength: Float = 0.2
+        let radius: Float = 0.022
+        let tube = ModelEntity(mesh: .generateCylinder(height: halfLength * 2, radius: radius), materials: [glassMaterial])
+        tube.orientation = lying
 
         let lit = Entity()
-        lit.addChild(glass)
-        lit.addChild(neck)
-        lit.addChild(screw)
+        lit.addChild(tube)
+        for side: Float in [-1, 1] {
+            let end = ModelEntity(mesh: .generateSphere(radius: radius), materials: [glassMaterial])
+            end.position = [side * halfLength, 0, 0]
+            lit.addChild(end)
+            let cap = ModelEntity(mesh: .generateCylinder(height: 0.03, radius: radius * 1.25), materials: [capMaterial])
+            cap.orientation = lying
+            cap.position = [side * (halfLength + 0.01), 0, 0]
+            lit.addChild(cap)
+        }
 
-        // A soft halo round the glass.
-        let glow = ModelEntity(mesh: .generateSphere(radius: 0.13), materials: [glowMaterial])
-        glow.position = [0.02, 0, 0]
-        glow.scale = [1.2, 1, 1]
+        // A soft halo round the tube.
+        let glow = ModelEntity(mesh: .generateCylinder(height: halfLength * 2, radius: 0.06), materials: [glowMaterial])
+        glow.orientation = lying
 
         let light = PointLight()
-        light.light.color = PlatformColor(SIMD3<Float>(1, 0.85, 0.55))
+        light.light.color = PlatformColor(SIMD3<Float>(0.8, 0.9, 1))
         light.light.intensity = 8000
         light.light.attenuationRadius = 4.5
 

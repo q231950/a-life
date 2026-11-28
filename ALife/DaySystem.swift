@@ -18,7 +18,7 @@ struct NightLightsComponent: Component {
     }
 }
 
-/// The neon bulb over your character's head, which lights the lot round
+/// The neon tube over your character's head, which lights the lot round
 /// you from 7pm until 6am on the lot's clock (`Sky.isBulbLit`). It sits on
 /// a holder that stays enabled, so the day can switch the bulb under it on
 /// and off.
