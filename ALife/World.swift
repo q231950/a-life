@@ -395,27 +395,26 @@ final class World {
 
     /// A long, thin neon tube lying on its side over your character's head,
     /// above its label, glowing the cold, harsh bluish white of a fluorescent
-    /// tube, with a light in it that lights the lot round you as you walk.
-    /// `DaySystem` switches it on from 7pm until 6am on the lot's clock; it
-    /// starts off, so it doesn't flash on by day. It doesn't flicker.
+    /// tube in a bright halo, with a light in it that lights the lot round you
+    /// as you walk. `DaySystem` switches it on from 7pm until 6am on the lot's
+    /// clock; it starts off, so it doesn't flash on by day. Now and then it
+    /// stutters, as an old tube does (see `BulbFlickerSystem`).
     private static func makeNightBulb() -> Entity {
-        let neon = SIMD3<Float>(0.82, 0.92, 1)
+        let neon = NightBulbComponent.neon
         var glassMaterial = UnlitMaterial(applyPostProcessToneMap: false)
         glassMaterial.color = .init(tint: PlatformColor(neon))
-        var glowMaterial = UnlitMaterial(applyPostProcessToneMap: false)
-        glowMaterial.color = .init(tint: PlatformColor(neon))
-        glowMaterial.blending = .transparent(opacity: .init(floatLiteral: 0.25))
         let capMaterial = SimpleMaterial(color: PlatformColor(white: 0.75, alpha: 1), roughness: 0.3, isMetallic: true)
 
         // Lying along x: a thin round tube with rounded ends, and a metal cap
         // at each end.
         let lying = simd_quatf(angle: .pi / 2, axis: [0, 0, 1])
-        let halfLength: Float = 0.2
-        let radius: Float = 0.022
+        let halfLength: Float = 0.32
+        let radius: Float = 0.024
         let tube = ModelEntity(mesh: .generateCylinder(height: halfLength * 2, radius: radius), materials: [glassMaterial])
         tube.orientation = lying
 
         let lit = Entity()
+        lit.name = NightBulbComponent.glassName
         lit.addChild(tube)
         for side: Float in [-1, 1] {
             let end = ModelEntity(mesh: .generateSphere(radius: radius), materials: [glassMaterial])
@@ -427,14 +426,25 @@ final class World {
             lit.addChild(cap)
         }
 
-        // A soft halo round the tube.
-        let glow = ModelEntity(mesh: .generateCylinder(height: halfLength * 2, radius: 0.06), materials: [glowMaterial])
-        glow.orientation = lying
+        // Soft halos round the tube, a bright one close in and a fainter one
+        // further out, each a little longer than the one inside it.
+        let glow = Entity()
+        glow.name = NightBulbComponent.glowName
+        for halo in NightBulbComponent.halos {
+            var haloMaterial = UnlitMaterial(applyPostProcessToneMap: false)
+            haloMaterial.color = .init(tint: PlatformColor(neon))
+            haloMaterial.blending = .transparent(opacity: .init(floatLiteral: halo.opacity))
+            let mesh = MeshResource.generateCylinder(height: (halfLength + halo.radius / 2) * 2, radius: halo.radius)
+            let layer = ModelEntity(mesh: mesh, materials: [haloMaterial])
+            layer.orientation = lying
+            glow.addChild(layer)
+        }
 
         let light = PointLight()
+        light.name = NightBulbComponent.lightName
         light.light.color = PlatformColor(SIMD3<Float>(0.8, 0.9, 1))
-        light.light.intensity = 8000
-        light.light.attenuationRadius = 4.5
+        light.light.intensity = NightBulbComponent.intensity
+        light.light.attenuationRadius = 6
 
         let bulb = Entity()
         bulb.name = "Bulb"

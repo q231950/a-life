@@ -21,10 +21,120 @@ struct NightLightsComponent: Component {
 /// The neon tube over your character's head, which lights the lot round
 /// you from 7pm until 6am on the lot's clock (`Sky.isBulbLit`). It sits on
 /// a holder that stays enabled, so the day can switch the bulb under it on
-/// and off.
+/// and off. While it's lit, it stutters now and then, as an old tube does
+/// (see `BulbFlickerSystem`).
 struct NightBulbComponent: Component {
     /// Whether it was lit when last shown.
     var isLit: Bool?
+    /// How brightly it was last shown, from 0 (out) to 1 (fully lit).
+    var level: Float = 1
+    /// How long it burns steadily before it next stutters, in seconds.
+    var untilStutter = Float.random(in: NightBulbComponent.steadyFor)
+    /// What is left of the stutter it is in, if any.
+    var stutter: [Step] = []
+
+    /// A moment of a stutter: how brightly it burns, and for how long.
+    struct Step {
+        var level: Float
+        var duration: Float
+    }
+
+    /// The cold, harsh bluish white of the glass and its halos.
+    static let neon = SIMD3<Float>(0.88, 0.95, 1)
+    /// How bright the light in it is when it's fully lit, in lumens.
+    static let intensity: Float = 16000
+    /// Its halos, from the inside out: how far each reaches from the middle
+    /// of the tube, and how much it shows when the tube is fully lit.
+    static let halos: [(radius: Float, opacity: Float)] = [(0.065, 0.45), (0.12, 0.18)]
+    /// How long it burns steadily between stutters, in seconds.
+    static let steadyFor: ClosedRange<Float> = 4...14
+
+    /// The names of its glass, its halos and its light, under the holder.
+    static let glassName = "Glass"
+    static let glowName = "Glow"
+    static let lightName = "Light"
+
+    /// How brightly it burns once `deltaTime` more seconds have gone by:
+    /// fully, until it's time to stutter, then through the stutter's dips.
+    mutating func advance(by deltaTime: Float) -> Float {
+        guard !stutter.isEmpty else {
+            untilStutter -= deltaTime
+            guard untilStutter <= 0 else { return 1 }
+            untilStutter = .random(in: Self.steadyFor)
+            stutter = Self.makeStutter()
+            return stutter[0].level
+        }
+        stutter[0].duration -= deltaTime
+        if stutter[0].duration <= 0 {
+            stutter.removeFirst()
+        }
+        return stutter.first?.level ?? 1
+    }
+
+    /// A few quick, uneven dips, with the tube catching again in between,
+    /// and now and then a longer drop as it all but goes out.
+    static func makeStutter() -> [Step] {
+        var steps: [Step] = []
+        for dip in 0..<Int.random(in: 1...4) {
+            if dip > 0 {
+                steps.append(Step(level: .random(in: 0.6...1), duration: .random(in: 0.04...0.18)))
+            }
+            steps.append(Step(level: .random(in: 0...0.35), duration: .random(in: 0.03...0.12)))
+        }
+        if Int.random(in: 0..<4) == 0 {
+            steps.append(Step(level: .random(in: 0.7...1), duration: .random(in: 0.05...0.15)))
+            steps.append(Step(level: 0.05, duration: .random(in: 0.25...0.5)))
+        }
+        return steps
+    }
+}
+
+/// Makes the lit bulb over your head stutter now and then, every frame:
+/// the glass dims, its halos fade and its light drops for a few uneven
+/// moments, then it burns steadily again for several seconds. `DaySystem`
+/// switches it on and off; this only changes how brightly it burns.
+struct BulbFlickerSystem: System {
+    private static let bulbs = EntityQuery(where: .has(NightBulbComponent.self))
+
+    init(scene: RealityKit.Scene) {}
+
+    func update(context: SceneUpdateContext) {
+        let deltaTime = Float(context.deltaTime)
+        for entity in context.entities(matching: Self.bulbs, updatingSystemWhen: .rendering) {
+            guard var bulb = entity.components[NightBulbComponent.self], bulb.isLit == true else { continue }
+            let level = bulb.advance(by: deltaTime)
+            if level != bulb.level {
+                bulb.level = level
+                show(entity, at: level)
+            }
+            entity.components.set(bulb)
+        }
+    }
+
+    /// Shows the bulb burning at `level`, from 0 (out) to 1 (fully lit).
+    private func show(_ bulb: Entity, at level: Float) {
+        let tint = PlatformColor(NightBulbComponent.neon * (0.25 + 0.75 * level))
+        bulb.findEntity(named: NightBulbComponent.glassName)?.visit { part in
+            guard let model = part as? ModelEntity, var glass = model.model?.materials.first as? UnlitMaterial else { return }
+            glass.color.tint = tint
+            model.model?.materials = [glass]
+        }
+
+        if let glow = bulb.findEntity(named: NightBulbComponent.glowName) {
+            for (layer, halo) in zip(glow.children, NightBulbComponent.halos) {
+                guard let model = layer as? ModelEntity,
+                      var material = model.model?.materials.first as? UnlitMaterial,
+                      case .transparent(var opacity) = material.blending else { continue }
+                opacity.scale = halo.opacity * level
+                material.blending = .transparent(opacity: opacity)
+                model.model?.materials = [material]
+            }
+        }
+
+        if let light = bulb.findEntity(named: NightBulbComponent.lightName) as? PointLight {
+            light.light.intensity = NightBulbComponent.intensity * level
+        }
+    }
 }
 
 /// The world painted on the walls (see `Horizon`): a mesh whose parts are

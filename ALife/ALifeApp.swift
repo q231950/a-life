@@ -55,6 +55,7 @@ struct ALifeApp: App {
         BarnSystem.registerSystem()
         RingSystem.registerSystem()
         DaySystem.registerSystem()
+        BulbFlickerSystem.registerSystem()
         CameraRigSystem.registerSystem()
     }
 
