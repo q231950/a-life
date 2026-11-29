@@ -22,7 +22,7 @@ struct LotSuggestionRow: View {
                                 .frame(width: 48, height: 40)
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                             Text(suggestion.title)
-                                .font(.caption2)
+                                .scaledFont(.caption2)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                                 .frame(width: 60)

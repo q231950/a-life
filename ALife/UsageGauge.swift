@@ -134,10 +134,10 @@ struct TopLeftPanel<Detail: View>: View {
             ring
             VStack(alignment: isNarrow ? .center : .leading, spacing: 1) {
                 Text(isNarrow ? narrowHeadline : headline)
-                    .font(isNarrow ? .caption : .footnote)
+                    .scaledFont(isNarrow ? .caption : .footnote)
                     .monospacedDigit()
                 detail()
-                    .font(.caption2)
+                    .scaledFont(.caption2)
                     .foregroundStyle(.secondary)
             }
             .lineLimit(1)
@@ -174,19 +174,21 @@ struct UsageRing: View {
 /// 1, over a faint track, green, amber or red by its band, with the
 /// percentage in the middle, or `placeholder` if the share isn't known.
 /// The usage gauge and the context ring both draw with it, so the two are
-/// always the same size, on every screen.
+/// always the same size, on every screen. It grows and shrinks with the
+/// words beside it, as you make them bigger or smaller on a Mac.
 struct ShareRing: View {
-    /// How wide every ring is across, and its edge.
+    /// How wide every ring is across, and its edge, at the usual text size.
     static let size: CGFloat = 34
     static let lineWidth: CGFloat = 4
 
+    @Environment(\.textScale) private var textScale
     let share: Double?
     let percent: Int?
     let band: UsageWindow.Band?
     var placeholder = "?"
 
-    private var size: CGFloat { Self.size }
-    private var lineWidth: CGFloat { Self.lineWidth }
+    private var size: CGFloat { Self.size * CGFloat(textScale) }
+    private var lineWidth: CGFloat { Self.lineWidth * CGFloat(textScale) }
 
     var body: some View {
         ZStack {

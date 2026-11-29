@@ -427,6 +427,30 @@ final class World {
         character.addChild(marker)
     }
 
+    /// How big the names over the characters and the buildings are, as a
+    /// share of their usual size: the text size you picked on a Mac
+    /// (`TextScale`). The a*life sign on top of the office keeps its size,
+    /// as part of the building.
+    private(set) static var labelScale: Float = 1
+
+    /// Makes the names over the characters and the buildings `scale` times
+    /// their usual size, those there now and those to come.
+    func setTextScale(_ scale: Double) {
+        Self.labelScale = Float(TextScale.clamped(scale))
+        Self.scaleLabels(in: root)
+    }
+
+    /// Gives every name under `entity` the size in `labelScale`.
+    private static func scaleLabels(in entity: Entity) {
+        for child in entity.children {
+            if child.name == "Label" {
+                child.scale = SIMD3(repeating: labelScale)
+            } else {
+                scaleLabels(in: child)
+            }
+        }
+    }
+
     /// A name floating above the character's head, always facing the camera.
     private static func setLabel(_ name: String, on character: Entity) {
         character.findEntity(named: "Label")?.removeFromParent()
@@ -445,6 +469,7 @@ final class World {
         let label = Entity()
         label.name = "Label"
         label.position = [0, 1.1, 0]
+        label.scale = SIMD3(repeating: labelScale)
         label.components.set(BillboardComponent())
         label.addChild(text)
         character.addChild(label)

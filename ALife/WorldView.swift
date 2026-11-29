@@ -8,6 +8,9 @@ import AppKit
 struct WorldView: View {
     @Environment(ServerConnection.self) private var server
     @Environment(Voices.self) private var voices
+    /// How big the words are, which the names over the characters and the
+    /// buildings follow too.
+    @Environment(\.textScale) private var textScale
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -39,6 +42,7 @@ struct WorldView: View {
             world.setDayClock(.lot(for: server.usage), eases: false)
             world.show(server.lot, popsUp: false)
             world.show(residents, selectedID: selected?.id)
+            world.setTextScale(textScale)
             content.add(world.root)
             self.world = world
             shirts = world.shirts
@@ -53,6 +57,9 @@ struct WorldView: View {
         }
         .onChange(of: selected?.id) { _, id in
             world?.show(residents, selectedID: id)
+        }
+        .onChange(of: textScale) { _, scale in
+            world?.setTextScale(scale)
         }
         .onChange(of: selectedID) { _, id in
             // Opening a character's conversation shows what it said, so its

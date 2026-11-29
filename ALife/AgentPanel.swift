@@ -15,7 +15,7 @@ struct SessionStatusBar: View {
                 .fill(statusColor)
                 .frame(width: 8, height: 8)
             Text(statusText)
-                .font(.footnote)
+                .scaledFont(.footnote)
                 .lineLimit(2)
             Button("Log", systemImage: "list.bullet.rectangle") {
                 showsLog = true
@@ -25,7 +25,7 @@ struct SessionStatusBar: View {
             .overlay(alignment: .topTrailing) {
                 if unseen > 0 {
                     Text(unseen > 99 ? "99+" : "\(unseen)")
-                        .font(.caption2.bold().monospacedDigit())
+                        .scaledFont(.caption2, weight: .bold).monospacedDigit()
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
                         .frame(minWidth: 16, minHeight: 16)
@@ -137,7 +137,7 @@ struct AgentPanel: View {
                 }
             } else {
                 Text(server.phase == .live ? "There's no one on the lot." : "Connect to a server to meet the characters.")
-                    .font(.footnote)
+                    .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
@@ -177,7 +177,7 @@ private struct AutoApproveToggle: View {
             .toggleStyle(.button)
             .buttonStyle(.bordered)
             .tint(session.autoApprove ? .mint : .gray)
-            .font(.footnote)
+            .scaledFont(.footnote)
             .lineLimit(1)
             .fixedSize()
             .disabled(server.phase != .live)
@@ -212,7 +212,7 @@ private struct IncomingCallBar: View {
                 } label: {
                     CallButtonLabel(title: "Take", systemImage: "phone.fill")
                 }
-                .font(.footnote)
+                .scaledFont(.footnote)
                 .buttonStyle(.borderedProminent)
                 .tint(.green)
                 .accessibilityHint("Plays what \(name) said while you were away")
@@ -231,7 +231,7 @@ private struct IncomingCallBar: View {
                 } label: {
                     CallButtonLabel(title: "Call back", systemImage: "phone.arrow.up.right.fill")
                 }
-                .font(.footnote)
+                .scaledFont(.footnote)
                 .buttonStyle(.bordered)
                 .tint(.green)
                 .accessibilityHint("Plays what \(name) had to say about the job it finished while you were away")
@@ -259,7 +259,7 @@ private struct DeclineButton: View {
         Button(role: .destructive, action: action) {
             CallButtonLabel(title: "Decline", systemImage: "phone.down.fill")
         }
-        .font(.footnote)
+        .scaledFont(.footnote)
         .buttonStyle(.bordered)
         .tint(.red)
         .accessibilityHint("Ends the call from \(name) without hearing it")
@@ -299,10 +299,10 @@ private struct CallText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.footnote.bold())
+                .scaledFont(.footnote, weight: .bold)
             if let more {
                 Text(more)
-                    .font(.caption)
+                    .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -362,7 +362,7 @@ private struct CharacterButtons: View {
                                 .accessibilityLabel("Missed call")
                         }
                     }
-                    .font(.footnote)
+                    .scaledFont(.footnote)
                 }
                 .buttonStyle(.bordered)
                 .tint(session.id == selectedID ? Color.accentColor : Color.gray)
@@ -410,7 +410,7 @@ private struct CompactCharacterPicker: View {
                         Image(systemName: "chevron.up.chevron.down")
                             .imageScale(.small)
                     }
-                    .font(.footnote)
+                    .scaledFont(.footnote)
                 }
                 .menuStyle(.button)
                 .buttonStyle(.bordered)
@@ -425,7 +425,7 @@ private struct CompactCharacterPicker: View {
                 Button("\(othersWaiting.count) waiting") {
                     select(first.id)
                 }
-                .font(.caption.bold())
+                .scaledFont(.caption, weight: .bold)
                 .buttonStyle(.borderedProminent)
                 .tint(.orange)
                 .fixedSize()
@@ -508,7 +508,7 @@ private struct CharacterStatus: View {
                 .fill(session.statusColor)
                 .frame(width: 8, height: 8)
             Text("\(session.name) · \(session.statusText)")
-                .font(.footnote)
+                .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -556,7 +556,7 @@ private struct ConversationView: View {
 
             if session.conversation.isEmpty {
                 Text("Nothing said yet.")
-                    .font(.footnote)
+                    .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
             } else {
                 ConversationHistory(session: session)
@@ -564,7 +564,7 @@ private struct ConversationView: View {
 
             if let error = session.lastError {
                 Text(error)
-                    .font(.footnote)
+                    .scaledFont(.footnote)
                     .foregroundStyle(.red)
             }
 
@@ -745,7 +745,7 @@ private struct ConversationHistory: View {
                            systemImage: "arrow.down") {
                         withAnimation { proxy.scrollTo(bottomID, anchor: .bottom) }
                     }
-                    .font(.caption)
+                    .scaledFont(.caption)
                     .buttonStyle(.borderedProminent)
                     .tint(session.isWaitingForYou ? .orange : .accentColor)
                     .padding(4)
@@ -765,10 +765,10 @@ private struct MessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(message.speaker)
-                .font(.caption.bold())
+                .scaledFont(.caption, weight: .bold)
                 .foregroundStyle(message.kind == .user ? Color.accentColor : Color.secondary)
             Text(ShownText.from(message.text))
-                .font(.footnote)
+                .scaledFont(.footnote)
                 .foregroundStyle(message.kind == .error ? Color.red : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -788,11 +788,11 @@ private struct ToolUseRow: View {
             Image(systemName: "wrench.and.screwdriver")
             Text(toolUse.toolName).bold()
             Text(ShownText.from(toolUse.input))
-                .font(.caption.monospaced())
+                .scaledFont(.caption, design: .monospaced)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
-        .font(.caption)
+        .scaledFont(.caption)
         .foregroundStyle(.secondary)
         .contentShape(Rectangle())
         .onTapGesture(perform: showDetails)
@@ -820,15 +820,15 @@ private struct ApprovalRow: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(outcome == nil ? "\(session.name) wants to use \(approval.toolName)" : "\(session.name) asked to use \(approval.toolName)")
-                        .font(.footnote.bold())
+                        .scaledFont(.footnote, weight: .bold)
                     Text(ShownText.from(approval.input))
-                        .font(.caption.monospaced())
+                        .scaledFont(.caption, design: .monospaced)
                         .lineLimit(outcome == nil ? 6 : 2)
                 }
                 Spacer()
                 if let outcome {
                     Label(outcome.label, systemImage: outcome.systemImage)
-                        .font(.caption.bold())
+                        .scaledFont(.caption, weight: .bold)
                         .foregroundStyle(outcome.color)
                 }
             }
@@ -906,7 +906,7 @@ private struct StepDetailView: View {
                         )
                         if let outcome {
                             Label(outcome.label, systemImage: outcome.systemImage)
-                                .font(.footnote.bold())
+                                .scaledFont(.footnote, weight: .bold)
                                 .foregroundStyle(outcome.color)
                         } else {
                             ApprovalButtons(session: session, approval: approval) { dismiss() }
@@ -916,7 +916,7 @@ private struct StepDetailView: View {
                         // Messages are shown in full already; this is one
                         // that went when the character started over.
                         Text("This is no longer in the conversation.")
-                            .font(.footnote)
+                            .scaledFont(.footnote)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -949,21 +949,21 @@ private struct StepInput: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.headline)
+                .scaledFont(.headline)
             if input.isEmpty {
                 Text("Nothing more to show.")
-                    .font(.footnote)
+                    .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
             } else {
                 Text(ShownText.from(input))
-                    .font(.callout.monospaced())
+                    .scaledFont(.callout, design: .monospaced)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
                     .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                 Button("Copy", systemImage: "doc.on.doc") { copy(input) }
-                    .font(.footnote)
+                    .scaledFont(.footnote)
                     .buttonStyle(.bordered)
             }
         }
