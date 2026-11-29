@@ -7,7 +7,7 @@ import ALifeAPI
 
 /// The lot's box: walls on its edges with the world painted on them, a flat
 /// sky over the top, and a camera that stays in it until you zoom right out,
-/// and then looks in through a hole in the sides in its way.
+/// and then looks in through the sides in its way.
 final class HorizonPlanTests: XCTestCase {
     private let degree = Float.pi / 180
     private let half = HorizonPlan.halfWidth
@@ -312,8 +312,8 @@ final class HorizonPlanTests: XCTestCase {
     /// Only the sides the camera is outside of stand in its way: none from
     /// inside the box, the wall it went out through, two walls from out
     /// past a corner, and the sky from over the walls. The sides across the
-    /// box from it never do, so they stay whole.
-    func testOnlyTheSidesInTheCamerasWayAreCut() {
+    /// box from it never do, so they still show.
+    func testOnlyTheSidesInTheCamerasWayAreSeenThrough() {
         let sky = SIMD3<Float>(0, -1, 0)
         let south = HorizonPlan.Wall.south.inward, east = HorizonPlan.Wall.east.inward
         func inTheWay(_ eye: SIMD3<Float>) -> Set<[Float]> {
@@ -345,24 +345,11 @@ final class HorizonPlanTests: XCTestCase {
         }
     }
 
-    /// Nothing is cut while the camera is inside the box; once it is out, a
-    /// small hole is, which widens the further out it goes, up to the
-    /// widest.
-    func testTheHoleWidensAsTheCameraGoesOut() {
-        XCTAssertNil(CameraReach.cutaway(outside: 0))
+    /// Inside the box, a point is nowhere outside it; out past an edge, it
+    /// is as far out as it is from that edge.
+    func testHowFarOutsideTheBoxAPointIs() {
         XCTAssertEqual(HorizonPlan.outside([half - 1, 10, -half + 1]), 0)
         XCTAssertEqual(HorizonPlan.outside([half + 3, HorizonPlan.wallHeight + 4, 0]), 5, accuracy: 1e-4)
-
-        XCTAssertEqual(CameraReach.cutaway(outside: 0.01) ?? 0, CameraReach.cutawayAngle.lowerBound, accuracy: 0.1)
-        var last = Float(0)
-        for outside in stride(from: Float(0.5), through: 2 * CameraReach.cutawayOpens, by: 0.5) {
-            guard let angle = CameraReach.cutaway(outside: outside) else { return XCTFail("nothing cut \(outside) m out") }
-            XCTAssertGreaterThanOrEqual(angle, last)
-            XCTAssertLessThanOrEqual(angle, CameraReach.cutawayAngle.upperBound)
-            last = angle
-        }
-        XCTAssertEqual(last, CameraReach.cutawayAngle.upperBound)
-        XCTAssertEqual(CameraReach.cutaway(outside: CameraReach.cutawayOpens), CameraReach.cutawayAngle.upperBound)
     }
 
     /// The way the camera looks, its up, and its right.

@@ -6,10 +6,10 @@ import CoreGraphics
 /// A Sims-style orbit camera in the lot's box: a pivot on the ground that
 /// the camera turns (yaw) and tilts (pitch) round, `distance` metres back,
 /// as far as the walls let it, or, zoomed right out, out of the box, looking
-/// in through a hole in the sides in its way (`BoxShell`). Tilt it up past
-/// level and it looks up at the sky instead. The pivot glides to whatever
-/// the camera is told to look at, and `CameraRigSystem` places the camera
-/// every frame, where `CameraReach` says it may be.
+/// in through the sides in its way, which don't show from outside. Tilt it
+/// up past level and it looks up at the sky instead. The pivot glides to
+/// whatever the camera is told to look at, and `CameraRigSystem` places the
+/// camera every frame, where `CameraReach` says it may be.
 @MainActor
 final class CameraRig {
     /// Where the camera looks, on the ground. It moves, the camera follows.
@@ -103,11 +103,9 @@ struct CameraRigComponent: Component {
 /// for the pivot's position just then, so it stays inside the box while the
 /// pivot glides, until you zoom it out. It eases there over a few frames, so
 /// a quick swing where a wall stops the camera close to the pivot plays out
-/// as a short pan. Then it shows the box's outside where the camera has left
-/// the box, with the hole cut in it (`BoxShell`).
+/// as a short pan.
 struct CameraRigSystem: System {
     private static let cameras = EntityQuery(where: .has(CameraRigComponent.self))
-    private static let shells = EntityQuery(where: .has(BoxShellComponent.self))
     /// How quickly the camera catches up, in seconds.
     private static let ease: Float = 0.06
 
@@ -132,11 +130,6 @@ struct CameraRigSystem: System {
             camera.position = eye - pivot.position
             orbit.eye = eye
             camera.components.set(orbit)
-
-            let forward = camera.orientation(relativeTo: nil).act([0, 0, -1])
-            for shell in context.entities(matching: Self.shells, updatingSystemWhen: .rendering) {
-                BoxShell.cut(shell, eye: eye, forward: forward)
-            }
         }
     }
 }

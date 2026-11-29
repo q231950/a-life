@@ -8,8 +8,8 @@ import Foundation
 /// their tops, with giant trees at their feet; and on the east and the west
 /// walls the coast turns into wooded hills. Nothing is outside the box. The
 /// camera stays inside it (see `CameraReach`) unless you zoom right out,
-/// when it goes out through the walls or the sky and looks in through a
-/// round hole cut in the sides in its way (`sidesInTheWay(of:)`).
+/// when it goes out through the walls or the sky and looks in through the
+/// sides in its way (`sidesInTheWay(of:)`), which don't show from out there.
 ///
 /// Positions are in metres from the middle of the lot, along the lot's x
 /// (across) and z (towards the office's front), with y up from the grass.
@@ -134,8 +134,10 @@ public enum HorizonPlan {
     /// `sides` has them, by the way they face into it: those `eye` is on
     /// the outside of. None while it is inside the box; the wall nearest it
     /// once it goes out through one, two walls from out past a corner, and
-    /// the sky as well once it is higher than the walls. The sides across
-    /// the box from it are never in its way: it sees their insides.
+    /// the sky as well once it is higher than the walls. Each side is drawn
+    /// only on its inside, so from `eye` these don't show at all and it sees
+    /// right through them. The sides across the box from it are never in
+    /// its way: it sees their insides.
     public static func sidesInTheWay(of eye: SIMD3<Float>) -> [SIMD3<Float>] {
         sides.filter { side in ((eye - middle(of: side)) * side).sum() < 0 }
     }
@@ -307,10 +309,9 @@ public enum HorizonPlan {
 /// where it would go through a wall or too near the sky, it stops at the
 /// wall, or under the sky, and looks down at the point from there. Zoom out
 /// further and the box lets it go, out through the walls or the sky, until
-/// by `released` metres it is as far out as you zoomed. Out there, a round
-/// hole is cut in the sides in its way, in the middle of what it sees
-/// (`cutaway(outside:)`), small as it comes out and wider the further out
-/// it goes.
+/// by `released` metres it is as far out as you zoomed. Out there, the
+/// sides in its way don't show (`HorizonPlan.sidesInTheWay(of:)`), and it
+/// looks in at the lot, with the sides across the box behind it.
 public enum CameraReach {
     /// How far the camera looks down at the point it turns round, in
     /// degrees: from nearly level to nearly straight down.
@@ -333,12 +334,6 @@ public enum CameraReach {
     /// the box. Between `boxed` and here it goes gently from where the box
     /// stopped it out to there.
     public static let released: Float = 120
-    /// How wide the hole in the sides in the camera's way is, in degrees
-    /// from the middle of what it sees to the hole's edge: from as it comes
-    /// out of the box to `cutawayOpens` metres out and further.
-    public static let cutawayAngle: ClosedRange<Float> = 3...38
-    /// How far out of the box, in metres, the hole is at its widest.
-    public static let cutawayOpens: Float = 40
     /// How much the camera sees from its bottom edge to its top, in degrees.
     public static let fieldOfView: Float = 45
     /// How near the walls the camera comes, in metres.
@@ -400,17 +395,6 @@ public enum CameraReach {
         let heading = atan2(offset.x + sin(yaw) * pull, offset.z + cos(yaw) * pull)
         let down = atan2(offset.y, across)
         return View(eye: eye, heading: heading, elevation: min(gaze - down, highestLook * degree))
-    }
-
-    /// How wide the hole cut in the sides in the camera's way is, `outside`
-    /// metres out of the box (`HorizonPlan.outside(_:)`), in degrees from
-    /// the middle of what it sees to the hole's edge: `nil` inside the box,
-    /// where nothing is cut, then small as it comes out, widening the
-    /// further out it goes, up to the widest at `cutawayOpens`.
-    public static func cutaway(outside: Float) -> Float? {
-        guard outside > 0 else { return nil }
-        let share = min(1, outside / cutawayOpens)
-        return cutawayAngle.lowerBound + (cutawayAngle.upperBound - cutawayAngle.lowerBound) * share
     }
 
     /// 0 up to `low`, 1 from `high`, and an S-curve in between.
