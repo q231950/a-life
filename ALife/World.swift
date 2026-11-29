@@ -80,7 +80,8 @@ final class World {
         root.addChild(sky)
         root.addChild(BoxEdges.make())
         root.addChild(camera.root)
-        camera.focus(on: lot.position(of: Tile(x: LotPlan.office.x + LotPlan.office.width / 2, z: LotPlan.office.y + LotPlan.office.depth)))
+        // You start out by the lawn, in front of the office.
+        camera.follow(character, headHeight: Self.headHeight)
     }
 
     // MARK: The day
@@ -123,7 +124,6 @@ final class World {
         }
         marker.position = goal + [0, 0.02, 0]
         marker.isEnabled = true
-        camera.focus(on: marker.position)
     }
 
     /// Whether each walk on the lot along `legs` has a way there, setting
@@ -519,7 +519,8 @@ final class World {
 
     /// Makes the lot match what the characters have built and planted. If
     /// `popsUp`, as for something just built rather than there all along,
-    /// new things pop up and the camera glides over to look at the newest.
+    /// new things pop up and the camera glides over to look at the newest
+    /// for a few seconds, before it comes back to you.
     func show(_ things: Lot, popsUp: Bool) {
         let current = Dictionary(things.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for (id, shown) in placed where current[id] != shown.item {
@@ -659,6 +660,12 @@ final class World {
         }
     }
 
+    /// How high the middle of a character's head is over its feet, where
+    /// the camera follows yours.
+    private static let headHeight: Float = 0.85
+
+    /// A character, with its head and nose named "Head" and "Nose", which
+    /// the camera fades away as it comes into your own head.
     private static func makeCharacter(shirt: PlatformColor) -> Entity {
         let skin = SimpleMaterial(color: PlatformColor(red: 0.96, green: 0.8, blue: 0.67, alpha: 1), roughness: 0.6, isMetallic: false)
         let shirt = SimpleMaterial(color: shirt, roughness: 0.6, isMetallic: false)
@@ -667,11 +674,13 @@ final class World {
         body.position = [0, 0.4, 0]
 
         let head = ModelEntity(mesh: .generateSphere(radius: 0.15), materials: [skin])
-        head.position = [0, 0.85, 0]
+        head.name = "Head"
+        head.position = [0, headHeight, 0]
 
         // A nose on +z, so you can see which way the character is facing.
         let nose = ModelEntity(mesh: .generateSphere(radius: 0.035), materials: [skin])
-        nose.position = [0, 0.85, 0.15]
+        nose.name = "Nose"
+        nose.position = [0, headHeight, 0.15]
 
         let character = Entity()
         character.name = "Character"
