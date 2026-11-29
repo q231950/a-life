@@ -61,6 +61,52 @@ final class OfficePlanTests: XCTestCase {
         XCTAssertNotEqual(OfficePlan.lift(forSlot: 0).x, OfficePlan.lift(forSlot: 1).x)
     }
 
+    func testTheOfficeHasRoomsToFillItsTopStorey() {
+        XCTAssertEqual(OfficePlan.roomSlots(forRooms: 0), 2)
+        XCTAssertEqual(OfficePlan.roomSlots(forRooms: 2), 2)
+        XCTAssertEqual(OfficePlan.roomSlots(forRooms: 3), 4)
+        XCTAssertEqual(OfficePlan.roomSlots(forRooms: 5), 6)
+    }
+
+    func testYouStepOutOfTheLiftInsideTheRoomOverTheLift() {
+        for slot in 0..<8 {
+            let room = OfficePlan.room(forSlot: slot)
+            let spot = OfficePlan.liftSpot(in: room)
+            let lift = OfficePlan.lift(forSlot: slot)
+            XCTAssertEqual(spot, OfficePlan.Spot(x: Float(lift.x), y: Float(lift.y)))
+            XCTAssertTrue(OfficePlan.isFree(spot, in: room), "\(slot)")
+        }
+    }
+
+    func testYouWalkStraightAcrossARoomWhenNothingIsInTheWay() {
+        let room = OfficePlan.room(forSlot: 0)
+        let end = OfficePlan.Spot(x: 30, y: 28)
+        XCTAssertEqual(OfficePlan.way(from: OfficePlan.liftSpot(in: room), to: end, in: room), [end])
+        XCTAssertEqual(OfficePlan.freeSpot(near: end, in: room), end)
+    }
+
+    func testYouWalkRoundTheDeskAndAStandingWhiteboard() {
+        let room = OfficePlan.room(forSlot: 0)
+        XCTAssertEqual(OfficePlan.whiteboard(in: room).style, .standing)
+        let ways = [
+            // From one side of the desk to the other, along the window.
+            (OfficePlan.Spot(x: 29, y: 31), OfficePlan.Spot(x: 31, y: 31)),
+            // From the lift past the whiteboard into the back corner.
+            (OfficePlan.liftSpot(in: room), OfficePlan.Spot(x: 29, y: 26)),
+        ]
+        for (start, end) in ways {
+            XCTAssertTrue(OfficePlan.isFree(start, in: room))
+            XCTAssertTrue(OfficePlan.isFree(end, in: room))
+            XCTAssertFalse(OfficePlan.canWalk(from: start, to: end, in: room)) // not straight
+            let way = OfficePlan.way(from: start, to: end, in: room)
+            XCTAssertEqual(way.last, end)
+            XCTAssertGreaterThan(way.count, 1)
+            for (from, to) in zip([start] + way, way) {
+                XCTAssertTrue(OfficePlan.canWalk(from: from, to: to, in: room), "\(from) to \(to)")
+            }
+        }
+    }
+
     func testHelpersSheepStayInTheirCharactersRoomRoundItsDesk() {
         let room = OfficePlan.room(forSlot: 1)
         let desk = room.desk

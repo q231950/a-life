@@ -225,7 +225,8 @@ struct WorldView: View {
 
     // MARK: Gestures
 
-    /// Tap (or click) a character to talk to it, or a floor tile to walk there.
+    /// Tap (or click) a character to talk to it, or a floor tile, on the lot
+    /// or in a room in the office, to walk there.
     private var tap: some Gesture {
         SpatialTapGesture()
             .targetedToAnyEntity()

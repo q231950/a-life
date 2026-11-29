@@ -7,7 +7,8 @@ import Foundation
 /// with a room of its own on the left or the right. A character takes the
 /// lift up to its room while it works, and sits at its desk by the front
 /// window, where you can see it through the glass, with its helpers' sheep
-/// round it.
+/// round it. You can take the lift up and walk about the rooms too (see
+/// `Visit`).
 ///
 /// Spots in the office are in tiles, as on a plan of the lot: x across and y
 /// down, so that the middle of tile (31, 27) is at x 31, y 27, and the
@@ -119,6 +120,12 @@ public enum OfficePlan {
         Float(storeys(forRooms: rooms)) * storeyHeight
     }
 
+    /// How many rooms an office built for `rooms` rooms has in all,
+    /// counting the ones nobody has yet on its top storey.
+    public static func roomSlots(forRooms rooms: Int) -> Int {
+        (storeys(forRooms: rooms) - 1) * roomsPerStorey
+    }
+
     /// The room for the character in `slot`: the first two on the first
     /// floor, left then right, the next two on the floor above, and so on.
     public static func room(forSlot slot: Int) -> Room {
@@ -218,23 +225,71 @@ public enum OfficePlan {
         }.map(spot)
     }
 
-    /// Whether a sheep can stand on `spot` in `room`: inside its walls, and
-    /// not at the desk, nor on the character at it, nor by a standing
-    /// whiteboard.
+    /// Whether a sheep, or you, can stand on `spot` in `room`: inside its
+    /// walls, and not at the desk, nor on the character at it, nor by a
+    /// standing whiteboard.
     public static func isFree(_ spot: Spot, in room: Room) -> Bool {
         let desk = room.desk
         let atDesk = abs(spot.x - desk.x) < deskReach && spot.y > desk.y - deskReach
         return room.contains(spot, margin: sheepMargin) && !atDesk && !whiteboard(in: room).isInTheWay(of: spot)
     }
 
-    /// Whether a sheep can walk straight from `start` to `end` in `room`
-    /// without leaving it or going through the desk.
+    /// Whether a sheep, or you, can walk straight from `start` to `end` in
+    /// `room` without leaving it or going through the desk.
     public static func canWalk(from start: Spot, to end: Spot, in room: Room) -> Bool {
         let steps = 12
         return (0...steps).allSatisfy { step in
             let t = Float(step) / Float(steps)
             return isFree(Spot(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t), in: room)
         }
+    }
+
+    // MARK: Your visits
+
+    /// Where you step out of the lift into `room`, and step into it again:
+    /// at the back of the room, over the tile in the lobby where the lift
+    /// for it is.
+    public static func liftSpot(in room: Room) -> Spot {
+        let foot = lift(forSlot: room.slot)
+        return Spot(x: Float(foot.x), y: Float(foot.y))
+    }
+
+    /// The spot in `room` nearest `spot` that you can stand on: `spot`
+    /// itself if it is free, or else the nearest one round it that is, so
+    /// that a tap on the desk takes you beside it rather than onto its
+    /// character.
+    public static func freeSpot(near spot: Spot, in room: Room) -> Spot {
+        guard !isFree(spot, in: room) else { return spot }
+        return walkSpots(in: room).min { gap($0, spot) < gap($1, spot) } ?? liftSpot(in: room)
+    }
+
+    /// Your way across `room` from `start` to `end`, round the desk and a
+    /// standing whiteboard: the spots to walk to in turn, the last of them
+    /// `end`. Straight there if nothing is in the way, or else by way of the
+    /// spot that makes the way shortest.
+    public static func way(from start: Spot, to end: Spot, in room: Room) -> [Spot] {
+        if canWalk(from: start, to: end, in: room) { return [end] }
+        let detours = walkSpots(in: room).filter { canWalk(from: start, to: $0, in: room) && canWalk(from: $0, to: end, in: room) }
+        guard let detour = detours.min(by: { gap(start, $0) + gap($0, end) < gap(start, $1) + gap($1, end) }) else { return [end] }
+        return [detour, end]
+    }
+
+    /// The free spots in `room`, on a grid a quarter of a tile apart.
+    static func walkSpots(in room: Room) -> [Spot] {
+        let step: Float = 0.25
+        let columns = Int(((room.maxX - room.minX - 2 * sheepMargin) / step).rounded(.down))
+        let rows = Int(((room.maxY - room.minY - 2 * sheepMargin) / step).rounded(.down))
+        let spots = (0...rows).flatMap { row in
+            (0...columns).map { column in
+                Spot(x: room.minX + sheepMargin + Float(column) * step, y: room.minY + sheepMargin + Float(row) * step)
+            }
+        }
+        return spots.filter { isFree($0, in: room) }
+    }
+
+    /// How far apart two spots are, in tiles.
+    private static func gap(_ a: Spot, _ b: Spot) -> Float {
+        hypot(a.x - b.x, a.y - b.y)
     }
 
     /// Somewhere for a sheep at `spot` to stroll to next, a little way off

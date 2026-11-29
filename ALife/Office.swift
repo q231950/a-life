@@ -8,8 +8,10 @@ import RealityKit
 /// at the back, and a storey for every two characters over it. Each
 /// character has a room of its own, lit in the colour of its shirt, with a
 /// desk by the front window where you can see it through the glass while it
-/// works, and a whiteboard. The walls the characters walk round are on the
-/// lot's floor plan; this is only what you see.
+/// works, and a whiteboard. The lobby's walls, which you and the characters
+/// walk round and in at the door, are on the lot's floor plan; the rooms'
+/// floors take taps of their own, so you can take the lift up and walk about
+/// them (see `VisitSystem`). The rest is only what you see.
 @MainActor
 enum OfficeBuilding {
     /// The office with a room for each slot in `shirts`, up to the highest,
@@ -180,7 +182,7 @@ enum OfficeBuilding {
     /// colour, a desk by the window with a glowing screen, a whiteboard
     /// (see `Whiteboard`), a strip of neon along the window and the slab's
     /// edge, and a light in its colour. A room nobody has is grey, with its
-    /// light off.
+    /// light off. Each tile of its floor takes a tap, so you can walk there.
     private static func addRoom(_ room: OfficePlan.Room, shirt: PlatformColor?, to office: Entity, on lot: LotComponent) {
         let corner = lot.position(x: room.minX, y: room.minY)
         let far = lot.position(x: room.maxX, y: room.maxY)
@@ -197,6 +199,21 @@ enum OfficeBuilding {
         )
         carpet.position = [middle, floor + 0.005, (back + front) / 2]
         office.addChild(carpet)
+
+        // Something for a tap to land on over each tile, as the lot's tiles
+        // have, with nothing to draw. A tap anywhere else in the office goes
+        // through the glass to whatever is behind it.
+        let shape = ShapeResource.generateBox(width: lot.tileSize, height: 0.02, depth: lot.tileSize)
+        for tile in room.area.tiles {
+            let spot = OfficePlan.Spot(x: Float(tile.x), y: Float(tile.y))
+            let target = Entity()
+            target.position = lot.position(of: spot, height: floor) // its top on the carpet
+            target.components.set(RoomTileComponent(room: room, spot: spot))
+            // Both are needed for an entity to receive targeted gestures.
+            target.components.set(CollisionComponent(shapes: [shape]))
+            target.components.set(InputTargetComponent())
+            office.addChild(target)
+        }
 
         let wall = ModelEntity(
             mesh: .generateBox(width: width - 0.12, height: ceiling - floor, depth: 0.04),
