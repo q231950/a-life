@@ -136,7 +136,7 @@ private struct NotificationsSection: View {
             ))
             if let status {
                 Text(status)
-                    .font(.footnote)
+                    .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
             }
             if registration.status == .notAllowed, let settings = URL(string: UIApplication.openSettingsURLString) {
@@ -152,7 +152,7 @@ private struct NotificationsSection: View {
             }
             if let testResult {
                 Text(testResult)
-                    .font(.footnote)
+                    .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
             }
         } header: {

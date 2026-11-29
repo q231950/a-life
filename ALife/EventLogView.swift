@@ -119,7 +119,7 @@ private struct EventLogRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(entry.name)
-                        .font(.footnote.bold())
+                        .scaledFont(.footnote, weight: .bold)
                     if isNew {
                         Circle()
                             .fill(Color.accentColor)
@@ -128,11 +128,11 @@ private struct EventLogRow: View {
                     }
                     Spacer(minLength: 8)
                     Text(Self.when(entry.time))
-                        .font(.caption)
+                        .scaledFont(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Text(entry.text)
-                    .font(.footnote)
+                    .scaledFont(.footnote)
                     .foregroundStyle(entry.kind == .error ? Color.red : Color.primary)
                     .lineLimit(3)
             }

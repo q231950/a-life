@@ -15,6 +15,11 @@ struct ALifeApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var registration: PushRegistration
     #endif
+    #if os(macOS)
+    /// How big the words are, as View > Make Text Bigger and Smaller set it
+    /// (`TextScale`), kept between launches.
+    @AppStorage(TextScale.storageKey) private var textScale = TextScale.normal
+    #endif
 
     init() {
         let server = ServerConnection()
@@ -80,9 +85,16 @@ struct ALifeApp: App {
                     Task { await registration.refresh() }
                 }
                 #endif
+                #if os(macOS)
+                .environment(\.textScale, TextScale.clamped(textScale))
+                // Words with no font of their own, at the size picked.
+                .font(TextScale.isNormal(textScale) ? nil : Font.scaled(.body, by: textScale))
+                .background { BiggerTextShortcut(scale: $textScale) }
+                #endif
         }
         #if os(macOS)
         .defaultSize(width: 1100, height: 800)
+        .commands { TextSizeCommands(scale: $textScale) }
         #endif
     }
 }

@@ -346,6 +346,7 @@ enum Buildings {
         let label = Entity()
         label.name = "Label"
         label.position = [0, height, 0]
+        label.scale = SIMD3(repeating: World.labelScale) // the text size you picked
         label.components.set(BillboardComponent())
         label.addChild(text)
         building.addChild(label)
