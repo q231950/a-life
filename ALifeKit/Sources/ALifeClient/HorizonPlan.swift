@@ -303,9 +303,11 @@ public enum HorizonPlan {
 }
 
 /// How the orbit camera moves in and out of the box. It turns round a point
-/// on the lot and tilts down at it, from nearly level to nearly straight
-/// down; tilt it up past level and it stays where it is and looks up
-/// instead, at the sky. Up to `boxed` metres out, it stays in the box:
+/// (your head, as the rig has it) and tilts down at it, from nearly level
+/// to nearly straight down; tilt it up past level and it stays where it is
+/// and looks up instead, at the sky. Zoom it right in and it is at the
+/// point itself, looking out the way it was turned and tilted, as if
+/// through your own eyes. Up to `boxed` metres out, it stays in the box:
 /// where it would go through a wall or too near the sky, it stops at the
 /// wall, or under the sky, and looks down at the point from there. Zoom out
 /// further and the box lets it go, out through the walls or the sky, until
@@ -324,9 +326,13 @@ public enum CameraReach {
     /// How far over level the camera ever looks, in degrees.
     public static let highestLook: Float = 85
     /// How far the camera is from the point it looks at, in metres, if the
-    /// box leaves it room: close enough to see the characters' faces, and
-    /// far enough out of the box to see the whole of it.
-    public static let distance: ClosedRange<Float> = 5...160
+    /// box leaves it room: from right at it, looking out through your eyes,
+    /// to far enough out of the box to see the whole of it.
+    public static let distance: ClosedRange<Float> = 0...160
+    /// The nearest the camera comes to the point it looks at without going
+    /// right in, in metres. Zoom any nearer and it is at the point itself;
+    /// zoom out from there and it starts here.
+    public static let closest: Float = 0.3
     /// Up to how far out, in metres, the walls and the sky stop the camera,
     /// as far as you can see across the whole lot from inside the box.
     public static let boxed: Float = 64
@@ -361,7 +367,9 @@ public enum CameraReach {
     /// The camera turned `yaw` radians round `pivot`, tilted `tilt` radians
     /// down (or up, past the lowest pitch), `distance` metres away if the
     /// box leaves it room, or once it has let it out. At a yaw of 0 it is on
-    /// the pivot's +z side.
+    /// the pivot's +z side. At no distance at all it is at the pivot, at
+    /// whatever height that is, looking the way the boom would have it look
+    /// from further out, so it can look level, or up, or down at your feet.
     public static func view(lookingAt pivot: SIMD3<Float>, yaw: Float, tilt: Float, distance: Float) -> View {
         let degree = Float.pi / 180
         let lowest = pitch.lowerBound * degree
@@ -370,13 +378,14 @@ public enum CameraReach {
         let gaze = lowest - min(tilt, lowest)
 
         let limit = HorizonPlan.halfWidth - wallGap
-        let pivot = SIMD3<Float>(min(max(pivot.x, -limit), limit), pivot.y, min(max(pivot.z, -limit), limit))
+        let pivot = SIMD3<Float>(
+            min(max(pivot.x, -limit), limit),
+            min(max(pivot.y, 0), HorizonPlan.wallHeight - wallGap),
+            min(max(pivot.z, -limit), limit)
+        )
         let boom = SIMD3<Float>(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
         let distance = max(0, distance)
-        var eye = pivot + boom * min(distance, boxed)
-        eye.x = min(max(eye.x, -limit), limit)
-        eye.z = min(max(eye.z, -limit), limit)
-        eye.y = min(max(eye.y, floor), ceiling)
+        var eye = inBox(pivot + boom * min(distance, boxed), around: pivot)
         // Past `boxed`, from where the box stopped it, out to where the
         // boom puts it.
         if distance > boxed {
@@ -388,13 +397,31 @@ public enum CameraReach {
         // At the pivot from wherever it ended up, then up by the gaze. A
         // wall only ever pulls the camera back towards the pivot, never past
         // it, so a little of the yaw's own way, more the higher it is,
-        // keeps it from spinning round when it is right over the pivot.
+        // keeps it from spinning round when it is right over the pivot. A
+        // nudge more of the boom's own way, which doesn't change a thing
+        // while nothing stops the boom, still knows which way to look once
+        // the camera is right at the pivot, with no way to it at all.
+        let nudge: Float = 1e-4
         let offset = eye - pivot
         let across = (offset.x * offset.x + offset.z * offset.z).squareRoot()
-        let pull = 0.1 * offset.y
+        let pull = 0.1 * offset.y + nudge
         let heading = atan2(offset.x + sin(yaw) * pull, offset.z + cos(yaw) * pull)
-        let down = atan2(offset.y, across)
+        let down = atan2(offset.y + sin(pitch) * nudge, across + cos(pitch) * nudge)
         return View(eye: eye, heading: heading, elevation: min(gaze - down, highestLook * degree))
+    }
+
+    /// `eye` kept inside the box, clear of the walls, over the grass and
+    /// under the sky, as the camera turning round `pivot` is. A head is well
+    /// over the grass, and under the sky it never pushes the camera down
+    /// from a `pivot` higher than `ceiling`, at the top of a tall office, so
+    /// zoomed right in to a head, the camera stays in it.
+    public static func inBox(_ eye: SIMD3<Float>, around pivot: SIMD3<Float>) -> SIMD3<Float> {
+        let limit = HorizonPlan.halfWidth - wallGap
+        return SIMD3(
+            min(max(eye.x, -limit), limit),
+            min(max(eye.y, floor), max(ceiling, pivot.y)),
+            min(max(eye.z, -limit), limit)
+        )
     }
 
     /// 0 up to `low`, 1 from `high`, and an S-curve in between.

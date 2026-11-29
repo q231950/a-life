@@ -11,6 +11,8 @@ import ALifeAPI
 final class HorizonPlanTests: XCTestCase {
     private let degree = Float.pi / 180
     private let half = HorizonPlan.halfWidth
+    /// How high the middle of your head is, where the camera turns round.
+    private let head: Float = 0.85
 
     func testTheCompassPointsSouthBehindTheOffice() {
         // The office's front faces +z, so south is -z, behind it.
@@ -171,8 +173,10 @@ final class HorizonPlanTests: XCTestCase {
                 pivots.append([x, 0, z])
             }
         }
+        // Your head, on the lot and up in the office.
+        pivots += [[5, head, -5], [-edge, head + 4 * OfficePlan.storeyHeight, edge]]
         let tilts = stride(from: CameraReach.tilt.lowerBound, through: CameraReach.tilt.upperBound, by: 7.5).map { $0 } + [CameraReach.pitch.lowerBound]
-        let distances = [CameraReach.distance.lowerBound, 20, 40, CameraReach.boxed]
+        let distances = [CameraReach.distance.lowerBound, 5, 20, 40, CameraReach.boxed]
         let halfHeight = tan(CameraReach.fieldOfView / 2 * degree)
         // A phone held sideways, and upright.
         let screens: [Float] = [2.2, 0.46]
@@ -240,7 +244,7 @@ final class HorizonPlanTests: XCTestCase {
     /// only a little. (Where a long boom is stopped close to the pivot it
     /// can turn quickly, which the rig eases out.)
     func testTheCameraMovesWithoutJumps() {
-        let pivots: [SIMD3<Float>] = [[0, 0, 0], [28, 0, 3], [-31, 0, -31], [31.5, 0, 31.5]]
+        let pivots: [SIMD3<Float>] = [[0, 0, 0], [28, 0, 3], [-31, 0, -31], [31.5, 0, 31.5], [3, head + OfficePlan.storeyHeight, -2]]
         let step: Float = 0.0001
         for pivot in pivots {
             for distance in [CameraReach.distance.lowerBound, 30, CameraReach.boxed, 90, CameraReach.distance.upperBound] {
@@ -268,6 +272,64 @@ final class HorizonPlanTests: XCTestCase {
                     XCTAssertLessThan(simd_distance(view.eye, last.eye), 0.02)
                     XCTAssertLessThan(simd_distance(view.forward, last.forward), 0.02)
                     last = view
+                }
+            }
+        }
+    }
+
+    /// Zoomed right in, the camera is at the point it turns round, however
+    /// high that is: your head on the lot, up in the office, or at the top
+    /// of an office taller than the camera ever goes otherwise. It looks
+    /// the way it is turned and tilted, up past level too.
+    func testZoomedRightInTheCameraIsAtThePivot() {
+        let pivots: [SIMD3<Float>] = [
+            [0, head, 0],
+            [10, head + 3 * OfficePlan.storeyHeight, -4],
+            [-20, head + 16 * OfficePlan.storeyHeight, 15],
+        ]
+        XCTAssertGreaterThan(pivots[2].y, CameraReach.ceiling)
+        for pivot in pivots {
+            for yaw in stride(from: Float(0), to: 360, by: 15) {
+                for tilt in stride(from: CameraReach.tilt.lowerBound, through: CameraReach.tilt.upperBound, by: 5) {
+                    let view = CameraReach.view(lookingAt: pivot, yaw: yaw * degree, tilt: tilt * degree, distance: 0)
+                    XCTAssertEqual(simd_distance(view.eye, pivot), 0, accuracy: 1e-5, "at \(pivot)")
+                    let elevation = -tilt * degree
+                    let looking = SIMD3<Float>(-sin(yaw * degree) * cos(elevation), sin(elevation), -cos(yaw * degree) * cos(elevation))
+                    XCTAssertLessThan(simd_distance(view.forward, looking), 1e-3, "at \(pivot), yaw \(yaw)°, tilt \(tilt)°")
+                }
+            }
+        }
+    }
+
+    /// Right in your head, the camera can look straight ahead, level, the
+    /// way it is turned: at a desk or a whiteboard up in the office.
+    func testRightInTheCameraLooksLevel() {
+        let pivot = SIMD3<Float>(-4, head + 2 * OfficePlan.storeyHeight, 7)
+        let view = CameraReach.view(lookingAt: pivot, yaw: 0.7, tilt: 0, distance: 0)
+        XCTAssertEqual(simd_distance(view.eye, pivot), 0, accuracy: 1e-5)
+        XCTAssertEqual(view.heading, 0.7, accuracy: 1e-4)
+        XCTAssertEqual(view.elevation, 0, accuracy: 1e-4)
+        XCTAssertEqual(view.forward.y, 0, accuracy: 1e-4)
+    }
+
+    /// Zooming right in from a little way out, the camera keeps looking the
+    /// way it did, and a hair's breadth from the pivot it doesn't go wrong.
+    func testZoomingRightInKeepsTheWayItLooks() {
+        let edge = half - CameraReach.wallGap
+        let pivots: [SIMD3<Float>] = [[6, head + OfficePlan.storeyHeight, -3], [0, head, 0], [edge, head, edge]]
+        let distances: [Float] = [0, 1e-9, 1e-7, 1e-5, 1e-3, 0.01, CameraReach.closest, 2]
+        for (index, pivot) in pivots.enumerated() {
+            for yaw in stride(from: Float(0), to: 360, by: 45) {
+                for tilt in [CameraReach.tilt.lowerBound, 0, CameraReach.pitch.lowerBound, 45, CameraReach.pitch.upperBound] {
+                    let inside = CameraReach.view(lookingAt: pivot, yaw: yaw * degree, tilt: tilt * degree, distance: 0)
+                    for distance in distances {
+                        let view = CameraReach.view(lookingAt: pivot, yaw: yaw * degree, tilt: tilt * degree, distance: distance)
+                        let numbers = [view.eye.x, view.eye.y, view.eye.z, view.heading, view.elevation]
+                        XCTAssertTrue(numbers.allSatisfy(\.isFinite), "at \(pivot), yaw \(yaw)°, tilt \(tilt)°, \(distance) m")
+                        // In the corner, the walls stop it going any way but up.
+                        guard index < 2 else { continue }
+                        XCTAssertLessThan(simd_distance(view.forward, inside.forward), 0.02, "at \(pivot), yaw \(yaw)°, tilt \(tilt)°, \(distance) m")
+                    }
                 }
             }
         }
