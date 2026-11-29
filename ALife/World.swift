@@ -10,10 +10,11 @@ typealias PlatformColor = UIColor
 
 /// Builds the lot (floor tiles, the office in the middle, some bushes, your
 /// character) with the land, the sea and the sky round it, turns taps on
-/// tiles into walks, shows one character per session on the server, with a
-/// room of its own in the office and a little sheep for each helper it has
-/// sent off, the last thing it said on its whiteboard and how it is getting
-/// on on its screen, and shows what the characters have built and planted.
+/// tiles into walks, on the lot or up the lift into the rooms in the office,
+/// shows one character per session on the server, with a room of its own in
+/// the office and a little sheep for each helper it has sent off, the last
+/// thing it said on its whiteboard and how it is getting on on its screen,
+/// and shows what the characters have built and planted.
 @MainActor
 final class World {
     let root = Entity()
@@ -62,6 +63,7 @@ final class World {
         let start = Tile(x: LotPlan.lawn.x - 1, z: LotPlan.lawn.y + 1)
         character.position = lot.position(of: start)
         character.components.set(WalkComponent())
+        character.components.set(VisitComponent())
         Self.setLabel("You", on: character)
         character.addChild(Self.makeNightBulb())
         root.addChild(character)
@@ -94,21 +96,75 @@ final class World {
 
     // MARK: Walking
 
-    /// Called with whatever entity the tap gesture hit.
+    /// Called with whatever entity the tap gesture hit: a tile of the lot,
+    /// or of a room's floor in the office, which you walk to by the lift
+    /// (see `Visit`). Nothing happens if there is no way there.
     func walk(to tappedEntity: Entity) {
-        guard let goal = tappedEntity.components[TileComponent.self]?.tile,
-              walk(character, to: goal) else { return }
-        marker.position = lot.position(of: goal) + [0, 0.02, 0]
+        guard var visit = character.components[VisitComponent.self] else { return }
+        let legs: [Visit.Leg]
+        let goal: SIMD3<Float>
+        if let tile = tappedEntity.components[TileComponent.self]?.tile {
+            legs = Visit.legs(from: visit.place, toTileX: tile.x, y: tile.z)
+            goal = lot.position(of: tile)
+        } else if let floor = tappedEntity.components[RoomTileComponent.self] {
+            legs = Visit.legs(from: visit.place, to: floor.spot, in: floor.room)
+            guard case .walkInRoom(_, let spot)? = legs.last else { return }
+            goal = lot.position(of: spot, height: floor.room.floor)
+        } else {
+            return
+        }
+        guard hasWay(along: legs) else { return }
+
+        visit.legs = legs
+        character.components.set(visit)
+        if !visit.isRiding {
+            // `VisitSystem` sets out on the new way from where you are.
+            character.components[WalkComponent.self]?.waypoints = []
+        }
+        marker.position = goal + [0, 0.02, 0]
         marker.isEnabled = true
         camera.focus(on: marker.position)
     }
 
-    /// Sends `walker` to `goal`. Returns `false` if there is no way there.
-    @discardableResult
-    private func walk(_ walker: Entity, to goal: Tile) -> Bool {
-        guard let waypoints = lot.route(from: walker.position, to: goal) else { return false }
-        walker.components[WalkComponent.self]?.waypoints = waypoints
+    /// Whether each walk on the lot along `legs` has a way there, setting
+    /// out from where you are, or after a ride down from the lift's tile.
+    private func hasWay(along legs: [Visit.Leg]) -> Bool {
+        var start = lot.tile(at: character.position)
+        for leg in legs {
+            switch leg {
+            case .walkOnLot(let x, let y):
+                let goal = Tile(x: x, z: y)
+                guard lot.grid.path(from: start, to: goal) != nil else { return false }
+                start = goal
+            case .ride(let from, let to):
+                if to == .lot, case .room(let room) = from {
+                    let lift = OfficePlan.lift(forSlot: room.slot)
+                    start = Tile(x: lift.x, z: lift.y)
+                }
+            case .walkInRoom:
+                break
+            }
+        }
         return true
+    }
+
+    /// Takes you down from a room the office doesn't have any more, now
+    /// that fewer characters are on the lot, and off a way up to one.
+    private func leaveRoomsThatAreGone() {
+        guard var visit = character.components[VisitComponent.self] else { return }
+        let slots = OfficePlan.roomSlots(forRooms: (officeShirts?.keys.max() ?? -1) + 1)
+        if case .room(let room) = visit.place, room.slot >= slots {
+            visit.leave(room)
+            if !visit.isRiding {
+                character.components[WalkComponent.self]?.waypoints = []
+            }
+        } else if visit.legs.contains(where: { leg in
+            guard case .ride(_, .room(let room)) = leg else { return false }
+            return room.slot >= slots
+        }) {
+            visit.legs = []
+        }
+        character.components.set(visit)
     }
 
     // MARK: Agents
@@ -195,6 +251,7 @@ final class World {
             agentCharacters[resident.id] = shown
         }
         showOffice()
+        leaveRoomsThatAreGone()
         showWriting(for: residents)
         showSheep(for: residents)
     }
@@ -575,8 +632,10 @@ final class World {
     }
 
     /// Blocks the tiles along the office's walls on the floor plan, all but
-    /// its two-tile doorway, so paths visibly route around them. The office
-    /// itself is drawn by `showOffice()`, once the lot is built.
+    /// its two-tile doorway, so paths visibly route around them and in at
+    /// the door to the lobby. The office itself is drawn by `showOffice()`,
+    /// once the lot is built, with the floors of its rooms upstairs, which
+    /// aren't on the floor plan, taking taps of their own.
     private func placeOffice() {
         let office = LotPlan.office
         let doorway = Set(LotPlan.doorway.map { Tile(x: $0.x, z: $0.y) })
