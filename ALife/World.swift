@@ -77,6 +77,7 @@ final class World {
         self.sky = sky
         root.addChild(sky)
         root.addChild(BoxEdges.make())
+        root.addChild(BoxShell.make())
         root.addChild(camera.root)
         camera.focus(on: lot.position(of: Tile(x: LotPlan.office.x + LotPlan.office.width / 2, z: LotPlan.office.y + LotPlan.office.depth)))
     }
