@@ -6,9 +6,10 @@ import Foundation
 /// where the camera starts out looking, the south wall has a bay with a
 /// city of towers across it; the north wall has mountains with snow on
 /// their tops, with giant trees at their feet; and on the east and the west
-/// walls the coast turns into wooded hills. Nothing is outside the box, and
-/// the camera stays inside it (see `CameraReach`), so all you ever see is
-/// the lot, the walls or the sky.
+/// walls the coast turns into wooded hills. Nothing is outside the box. The
+/// camera stays inside it (see `CameraReach`) unless you zoom right out,
+/// when it goes out through the walls or the sky and looks in through the
+/// sides in its way (`sidesInTheWay(of:)`), which don't show from out there.
 ///
 /// Positions are in metres from the middle of the lot, along the lot's x
 /// (across) and z (towards the office's front), with y up from the grass.
@@ -114,6 +115,32 @@ public enum HorizonPlan {
     /// Which way each of the box's six sides faces, into the box: the lot,
     /// the sky, and the four walls.
     public static let sides: [SIMD3<Float>] = [[0, 1, 0], [0, -1, 0]] + Wall.allCases.map(\.inward)
+
+    /// A point on the side facing `side`, into the box: the middle of it.
+    public static func middle(of side: SIMD3<Float>) -> SIMD3<Float> {
+        SIMD3<Float>(0, wallHeight / 2, 0) - side * SIMD3(halfWidth, wallHeight / 2, halfWidth)
+    }
+
+    /// How far outside the box `eye` is, in metres: 0 anywhere inside it or
+    /// on its sides.
+    public static func outside(_ eye: SIMD3<Float>) -> Float {
+        let across = max(abs(eye.x) - halfWidth, 0)
+        let along = max(abs(eye.z) - halfWidth, 0)
+        let up = max(eye.y - wallHeight, -eye.y, 0)
+        return (across * across + up * up + along * along).squareRoot()
+    }
+
+    /// The sides that stand between `eye` and the inside of the box, as
+    /// `sides` has them, by the way they face into it: those `eye` is on
+    /// the outside of. None while it is inside the box; the wall nearest it
+    /// once it goes out through one, two walls from out past a corner, and
+    /// the sky as well once it is higher than the walls. Each side is drawn
+    /// only on its inside, so from `eye` these don't show at all and it sees
+    /// right through them. The sides across the box from it are never in
+    /// its way: it sees their insides.
+    public static func sidesInTheWay(of eye: SIMD3<Float>) -> [SIMD3<Float>] {
+        sides.filter { side in ((eye - middle(of: side)) * side).sum() < 0 }
+    }
 
     /// The box's twelve edges.
     public static let edges: [Edge] = {
@@ -275,13 +302,16 @@ public enum HorizonPlan {
     }
 }
 
-/// How the orbit camera moves inside the box. It turns round a point on the
-/// lot and tilts down at it, from nearly level to nearly straight down; tilt
-/// it up past level and it stays where it is and looks up instead, at the
-/// sky. It never leaves the box: where it would go through a wall or too
-/// near the sky, it stops at the wall, or under the sky, and looks down at
-/// the point from there. So it reaches the opposite edge of the lot at the
-/// most, and you never see the walls from behind.
+/// How the orbit camera moves in and out of the box. It turns round a point
+/// on the lot and tilts down at it, from nearly level to nearly straight
+/// down; tilt it up past level and it stays where it is and looks up
+/// instead, at the sky. Up to `boxed` metres out, it stays in the box:
+/// where it would go through a wall or too near the sky, it stops at the
+/// wall, or under the sky, and looks down at the point from there. Zoom out
+/// further and the box lets it go, out through the walls or the sky, until
+/// by `released` metres it is as far out as you zoomed. Out there, the
+/// sides in its way don't show (`HorizonPlan.sidesInTheWay(of:)`), and it
+/// looks in at the lot, with the sides across the box behind it.
 public enum CameraReach {
     /// How far the camera looks down at the point it turns round, in
     /// degrees: from nearly level to nearly straight down.
@@ -294,9 +324,16 @@ public enum CameraReach {
     /// How far over level the camera ever looks, in degrees.
     public static let highestLook: Float = 85
     /// How far the camera is from the point it looks at, in metres, if the
-    /// box leaves it room: close enough to see the characters' faces, far
-    /// enough to see across the whole lot.
-    public static let distance: ClosedRange<Float> = 5...64
+    /// box leaves it room: close enough to see the characters' faces, and
+    /// far enough out of the box to see the whole of it.
+    public static let distance: ClosedRange<Float> = 5...160
+    /// Up to how far out, in metres, the walls and the sky stop the camera,
+    /// as far as you can see across the whole lot from inside the box.
+    public static let boxed: Float = 64
+    /// How far out, in metres, the camera is where you zoomed it to, outside
+    /// the box. Between `boxed` and here it goes gently from where the box
+    /// stopped it out to there.
+    public static let released: Float = 120
     /// How much the camera sees from its bottom edge to its top, in degrees.
     public static let fieldOfView: Float = 45
     /// How near the walls the camera comes, in metres.
@@ -323,7 +360,8 @@ public enum CameraReach {
 
     /// The camera turned `yaw` radians round `pivot`, tilted `tilt` radians
     /// down (or up, past the lowest pitch), `distance` metres away if the
-    /// box leaves it room. At a yaw of 0 it is on the pivot's +z side.
+    /// box leaves it room, or once it has let it out. At a yaw of 0 it is on
+    /// the pivot's +z side.
     public static func view(lookingAt pivot: SIMD3<Float>, yaw: Float, tilt: Float, distance: Float) -> View {
         let degree = Float.pi / 180
         let lowest = pitch.lowerBound * degree
@@ -334,10 +372,18 @@ public enum CameraReach {
         let limit = HorizonPlan.halfWidth - wallGap
         let pivot = SIMD3<Float>(min(max(pivot.x, -limit), limit), pivot.y, min(max(pivot.z, -limit), limit))
         let boom = SIMD3<Float>(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-        var eye = pivot + boom * max(0, distance)
+        let distance = max(0, distance)
+        var eye = pivot + boom * min(distance, boxed)
         eye.x = min(max(eye.x, -limit), limit)
         eye.z = min(max(eye.z, -limit), limit)
         eye.y = min(max(eye.y, floor), ceiling)
+        // Past `boxed`, from where the box stopped it, out to where the
+        // boom puts it.
+        if distance > boxed {
+            var free = pivot + boom * distance
+            free.y = max(free.y, floor)
+            eye += (free - eye) * smoothstep(boxed, released, distance)
+        }
 
         // At the pivot from wherever it ended up, then up by the gaze. A
         // wall only ever pulls the camera back towards the pivot, never past
@@ -349,5 +395,11 @@ public enum CameraReach {
         let heading = atan2(offset.x + sin(yaw) * pull, offset.z + cos(yaw) * pull)
         let down = atan2(offset.y, across)
         return View(eye: eye, heading: heading, elevation: min(gaze - down, highestLook * degree))
+    }
+
+    /// 0 up to `low`, 1 from `high`, and an S-curve in between.
+    private static func smoothstep(_ low: Float, _ high: Float, _ value: Float) -> Float {
+        let t = max(0, min(1, (value - low) / (high - low)))
+        return t * t * (3 - 2 * t)
     }
 }

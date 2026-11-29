@@ -6,7 +6,8 @@ import ALifeAPI
 @testable import ALifeClient
 
 /// The lot's box: walls on its edges with the world painted on them, a flat
-/// sky over the top, and a camera that never leaves it.
+/// sky over the top, and a camera that stays in it until you zoom right out,
+/// and then looks in through the sides in its way.
 final class HorizonPlanTests: XCTestCase {
     private let degree = Float.pi / 180
     private let half = HorizonPlan.halfWidth
@@ -156,12 +157,13 @@ final class HorizonPlanTests: XCTestCase {
 
     // MARK: The camera
 
-    /// Every camera the rig allows, round pivots all over the lot, at a
-    /// spread of turns, tilts (looking up as far as it goes) and zooms: it
-    /// is inside the box, clear of the walls, the grass and the sky, and
-    /// every ray it sees, out to the corners of a wide or a tall screen,
-    /// ends on the lot, a wall or the sky, never beyond them.
-    func testNoCameraLeavesTheBoxOrSeesPastItsWalls() {
+    /// Every camera the rig allows until the box lets it out, round pivots
+    /// all over the lot, at a spread of turns, tilts (looking up as far as
+    /// it goes) and zooms: it is inside the box, clear of the walls, the
+    /// grass and the sky, and every ray it sees, out to the corners of a
+    /// wide or a tall screen, ends on the lot, a wall or the sky, never
+    /// beyond them.
+    func testNoCameraLeavesTheBoxOrSeesPastItsWallsUntilLetOut() {
         let edge = half - 0.5
         var pivots: [SIMD3<Float>] = []
         for x in stride(from: -edge, through: edge, by: edge / 2) {
@@ -170,7 +172,7 @@ final class HorizonPlanTests: XCTestCase {
             }
         }
         let tilts = stride(from: CameraReach.tilt.lowerBound, through: CameraReach.tilt.upperBound, by: 7.5).map { $0 } + [CameraReach.pitch.lowerBound]
-        let distances = [CameraReach.distance.lowerBound, 20, 40, CameraReach.distance.upperBound]
+        let distances = [CameraReach.distance.lowerBound, 20, 40, CameraReach.boxed]
         let halfHeight = tan(CameraReach.fieldOfView / 2 * degree)
         // A phone held sideways, and upright.
         let screens: [Float] = [2.2, 0.46]
@@ -241,7 +243,7 @@ final class HorizonPlanTests: XCTestCase {
         let pivots: [SIMD3<Float>] = [[0, 0, 0], [28, 0, 3], [-31, 0, -31], [31.5, 0, 31.5]]
         let step: Float = 0.0001
         for pivot in pivots {
-            for distance in [CameraReach.distance.lowerBound, 30, CameraReach.distance.upperBound] {
+            for distance in [CameraReach.distance.lowerBound, 30, CameraReach.boxed, 90, CameraReach.distance.upperBound] {
                 for tilt in [CameraReach.tilt.lowerBound, -30, 5, 45, CameraReach.pitch.upperBound] {
                     var last = CameraReach.view(lookingAt: pivot, yaw: 0, tilt: tilt * degree, distance: distance)
                     for yaw in stride(from: step, through: 2 * .pi, by: step) {
@@ -279,6 +281,75 @@ final class HorizonPlanTests: XCTestCase {
         XCTAssertEqual(simd_distance(up.eye, level.eye), 0, accuracy: 1e-4)
         XCTAssertGreaterThan(up.elevation, 75 * degree)
         XCTAssertGreaterThan(up.forward.y, 0.95)
+    }
+
+    /// Zoomed out past `boxed`, the camera goes out of the box, a little at
+    /// first, and by `released` it is as far from the pivot as it was
+    /// zoomed to, looking straight at it.
+    func testZoomingRightOutLetsTheCameraOutOfTheBox() {
+        let pivot = SIMD3<Float>(4, 0, -6)
+        for yaw in stride(from: Float(0), to: 360, by: 30) {
+            for pitch in [CameraReach.pitch.lowerBound, 30, 60, CameraReach.pitch.upperBound] {
+                let boxed = CameraReach.view(lookingAt: pivot, yaw: yaw * degree, tilt: pitch * degree, distance: CameraReach.boxed)
+                XCTAssertEqual(HorizonPlan.outside(boxed.eye), 0)
+
+                var last = HorizonPlan.outside(boxed.eye)
+                for distance in stride(from: CameraReach.boxed, through: CameraReach.distance.upperBound, by: 4) {
+                    let view = CameraReach.view(lookingAt: pivot, yaw: yaw * degree, tilt: pitch * degree, distance: distance)
+                    let outside = HorizonPlan.outside(view.eye)
+                    XCTAssertGreaterThanOrEqual(outside, last - 1e-3, "it only goes further out, at yaw \(yaw)°, pitch \(pitch)°, \(distance) m")
+                    last = outside
+                }
+                XCTAssertGreaterThan(last, 10, "out of the box at yaw \(yaw)°, pitch \(pitch)°")
+
+                let released = CameraReach.view(lookingAt: pivot, yaw: yaw * degree, tilt: pitch * degree, distance: CameraReach.released)
+                XCTAssertEqual(simd_distance(released.eye, pivot), CameraReach.released, accuracy: 1e-2)
+                XCTAssertGreaterThan(simd_dot(simd_normalize(pivot - released.eye), released.forward), 0.999)
+            }
+        }
+    }
+
+    /// Only the sides the camera is outside of stand in its way: none from
+    /// inside the box, the wall it went out through, two walls from out
+    /// past a corner, and the sky from over the walls. The sides across the
+    /// box from it never do, so they still show.
+    func testOnlyTheSidesInTheCamerasWayAreSeenThrough() {
+        let sky = SIMD3<Float>(0, -1, 0)
+        let south = HorizonPlan.Wall.south.inward, east = HorizonPlan.Wall.east.inward
+        func inTheWay(_ eye: SIMD3<Float>) -> Set<[Float]> {
+            Set(HorizonPlan.sidesInTheWay(of: eye).map { [$0.x, $0.y, $0.z] })
+        }
+        func set(_ sides: SIMD3<Float>...) -> Set<[Float]> {
+            Set(sides.map { [$0.x, $0.y, $0.z] })
+        }
+
+        XCTAssertEqual(inTheWay([0, 10, 0]), [])
+        XCTAssertEqual(inTheWay([half - 0.5, CameraReach.ceiling, -half + 0.5]), [])
+        // Out through the south wall, under the top of the walls.
+        let southward = SIMD3<Float>(HorizonPlan.north.x, 0, HorizonPlan.north.z) * -(half + 5) + [0, 12, 0]
+        XCTAssertEqual(inTheWay(southward), set(south))
+        // Out past the south-east corner, and then over the walls, too.
+        let eastward = SIMD3<Float>(HorizonPlan.east.x, 0, HorizonPlan.east.z) * (half + 5)
+        XCTAssertEqual(inTheWay(southward + eastward), set(south, east))
+        XCTAssertEqual(inTheWay(southward + eastward + [0, HorizonPlan.wallHeight, 0]), set(south, east, sky))
+        // Straight over the lot.
+        XCTAssertEqual(inTheWay([3, HorizonPlan.wallHeight + 20, -7]), set(sky))
+
+        for eye in [southward, southward + eastward + [0, 50, 0], SIMD3<Float>(0, 90, 0)] {
+            for side in HorizonPlan.sidesInTheWay(of: eye) {
+                // Each faces away from the camera, into the box, and the one
+                // across the box from it isn't in its way.
+                XCTAssertLessThan(simd_dot(eye - HorizonPlan.middle(of: side), side), 0)
+                XCTAssertFalse(inTheWay(eye).contains([-side.x, -side.y, -side.z]))
+            }
+        }
+    }
+
+    /// Inside the box, a point is nowhere outside it; out past an edge, it
+    /// is as far out as it is from that edge.
+    func testHowFarOutsideTheBoxAPointIs() {
+        XCTAssertEqual(HorizonPlan.outside([half - 1, 10, -half + 1]), 0)
+        XCTAssertEqual(HorizonPlan.outside([half + 3, HorizonPlan.wallHeight + 4, 0]), 5, accuracy: 1e-4)
     }
 
     /// The way the camera looks, its up, and its right.
