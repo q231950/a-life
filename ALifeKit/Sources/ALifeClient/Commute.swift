@@ -1,7 +1,9 @@
 /// A character's way to work and back, as a front end decides it: into the
 /// office and up the lift to its room when it starts working, and back down
-/// and out once it's done. It doesn't walk anyone anywhere; it says which
-/// way the character is headed and when it steps into and out of the lift.
+/// and out once it's done, to wherever it spends its time off work (see
+/// `HangoutPlan`): into a restaurant or a cafe, or somewhere to stand. It
+/// doesn't walk anyone anywhere; it says which way the character is headed
+/// and when it steps into and out of the lift, and in and out of a place.
 ///
 /// A character in the middle of its work can look done for a moment, as
 /// between the server saying a request was answered and saying the
@@ -10,8 +12,11 @@
 /// shorter: waiting for you, your answer, its helpers coming and going.
 public struct Commute: Equatable, Sendable {
     public enum Phase: Equatable, Sendable {
-        /// On the lot: on its spot on the lawn, or on its way there.
+        /// On the lot, off work: on its spot, or on its way to it or to the
+        /// door of the place it's going into.
         case outside
+        /// Sitting inside a restaurant or a cafe.
+        case inside
         /// Walking to the lift.
         case goingIn
         /// In the lift on its way up, out of sight.
@@ -32,6 +37,10 @@ public struct Commute: Equatable, Sendable {
         case leaveDesk
         /// Steps out of the lift into the lobby, on its way out.
         case appearAtLift
+        /// Goes in through the door of a place, and sits down inside.
+        case goInside
+        /// Gets up and steps out of the place's door.
+        case comeOut
     }
 
     /// How long a ride in the lift takes, in seconds.
@@ -47,20 +56,39 @@ public struct Commute: Equatable, Sendable {
 
     public init() {}
 
-    /// Where it's headed when it walks: to the lift, or else to the lawn.
+    /// Where it's headed when it walks: to the lift, or else to where it
+    /// spends its time off work.
     public var isHeadingIn: Bool { phase == .goingIn }
 
     /// Moves on by `deltaTime` seconds, for a character that is working (or
     /// waiting for you in the middle of it) if `isAtWork`, and standing at
-    /// the lift if `isAtLift`. Returns what it does, if anything.
-    public mutating func advance(by deltaTime: Float, isAtWork: Bool, isAtLift: Bool) -> Step? {
+    /// the lift if `isAtLift`. Off work, it goes inside once it stands at
+    /// the door of the place it's to go into (`isAtDoor`), and comes back
+    /// out as soon as it has work, or no seat in there any more (`hasSeat`).
+    /// Returns what it does, if anything.
+    public mutating func advance(
+        by deltaTime: Float, isAtWork: Bool, isAtLift: Bool, isAtDoor: Bool = false, hasSeat: Bool = true
+    ) -> Step? {
         elapsed += deltaTime
         offWork = isAtWork ? 0 : offWork + deltaTime
         let isDone = offWork >= Self.settleTime
 
         switch phase {
         case .outside:
-            if isAtWork { enter(.goingIn) }
+            if isAtWork {
+                enter(.goingIn)
+            } else if isAtDoor {
+                enter(.inside)
+                return .goInside
+            }
+        case .inside:
+            if isAtWork {
+                enter(.goingIn) // straight off to work
+                return .comeOut
+            } else if !hasSeat {
+                enter(.outside)
+                return .comeOut
+            }
         case .goingIn:
             if isDone {
                 enter(.outside)

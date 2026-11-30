@@ -3,7 +3,8 @@ import CoreGraphics
 import RealityKit
 
 /// The Builder's buildings, drawn by their kind: a house has a pitched red
-/// roof and a chimney, a restaurant a striped awning, an office bands of
+/// roof and a chimney, a restaurant is of glass with a terrace and a bar
+/// under lanterns upstairs, a cafe has a striped awning, an office bands of
 /// windows, a church a spire, a tower is a wind turbine, a barn comes with
 /// its farmyard and horses (see `Barn`), and so on. A kind it doesn't know is
 /// a plain building. Each has its name over it.
@@ -21,6 +22,10 @@ enum Buildings {
         }
         if style.isBarn {
             Barn.addFarmyard(to: building, item: item, width: width, depth: depth)
+            return building
+        }
+        if style.isRestaurant {
+            addRestaurant(to: building, item: item, width: width, depth: depth)
             return building
         }
 
@@ -97,6 +102,19 @@ enum Buildings {
 
     // MARK: Kinds
 
+    /// `item` as somewhere the characters can go into after work, if it is
+    /// a restaurant or a cafe.
+    static func hangout(for item: LotItem) -> HangoutPlan.Place? {
+        switch item.building {
+        case .restaurant:
+            return HangoutPlan.Place(id: item.id, kind: .restaurant, area: item.area)
+        case .cafe:
+            return HangoutPlan.Place(id: item.id, kind: .cafe, area: item.area)
+        default:
+            return nil
+        }
+    }
+
     enum Roof {
         case flat(PlatformColor)
         /// A gable roof, its ridge along x.
@@ -120,6 +138,8 @@ enum Buildings {
         var isWindTurbine = false
         /// A barn with its farmyard and horses, drawn by `Barn`.
         var isBarn = false
+        /// A restaurant of glass with a terrace upstairs, drawn by `addRestaurant`.
+        var isRestaurant = false
 
         init(walls: PlatformColor, roof: Roof, height: Float) {
             self.walls = walls
@@ -137,8 +157,8 @@ enum Buildings {
             func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> PlatformColor { PlatformColor(red: r, green: g, blue: b, alpha: 1) }
             switch building {
             case .restaurant:
-                self.init(walls: rgb(0.93, 0.68, 0.5), roof: .flat(rgb(0.4, 0.3, 0.28)), height: 1.2)
-                awning = rgb(0.82, 0.15, 0.17)
+                self.init(walls: rgb(0.96, 0.95, 0.92), roof: .flat(rgb(0.96, 0.95, 0.92)), height: HangoutPlan.restaurantStoreyHeight)
+                isRestaurant = true
             case .cafe:
                 self.init(walls: rgb(0.72, 0.9, 0.82), roof: .flat(rgb(0.38, 0.42, 0.4)), height: 1.0)
                 awning = rgb(0.93, 0.45, 0.6)
@@ -218,6 +238,275 @@ enum Buildings {
         awning.orientation = simd_quatf(angle: 0.35, axis: [1, 0, 0]) // sloping down and out
         awning.position = [0, height, depth / 2 + 0.2]
         building.addChild(awning)
+    }
+
+    /// A restaurant of glass and white concrete, on `width` by `depth`
+    /// metres: a dining room with a table at each seat and lamps over them on
+    /// the ground floor, glazed all round; over it a slab reaching out at
+    /// the front, with a glass room at the back under a roof tilting up
+    /// towards the front, and a terrace in front of it with a glass
+    /// balustrade and a bar, under strings of coloured lanterns; and a
+    /// coral fin up its left side. The seats are `HangoutPlan`'s, where the
+    /// characters sit after work.
+    private static func addRestaurant(to building: Entity, item: LotItem, width: Float, depth: Float) {
+        func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> PlatformColor { PlatformColor(red: r, green: g, blue: b, alpha: 1) }
+        let area = item.area
+        let tile = width / Float(max(area.width, 1))
+        /// Where `spot` on the plan is in the building, on a floor `height` up.
+        func local(_ spot: OfficePlan.Spot, height: Float = 0) -> SIMD3<Float> {
+            [
+                (spot.x - Float(area.x) - Float(area.width - 1) / 2) * tile,
+                height,
+                (spot.y - Float(area.y) - Float(area.depth - 1) / 2) * tile,
+            ]
+        }
+
+        let w = max(width - 0.2, 0.6)
+        let d = max(depth - 0.2, 0.6)
+        let left = -w / 2, right = w / 2, back = -d / 2, front = d / 2
+        let storey = HangoutPlan.restaurantStoreyHeight
+        let slab: Float = 0.1
+        let ceiling = storey - slab
+        let overhang: Float = 0.2 // the slab and the terrace reach out this far at the front
+        let roomHeight: Float = 1.2
+        // Where the room upstairs ends and the terrace starts.
+        let split = min(max(local(OfficePlan.Spot(x: 0, y: Float(HangoutPlan.terraceRows(of: area).lowerBound) - 0.5)).z, back), front)
+        let hasRoom = split - back > 0.1
+
+        let concrete = material(rgb(0.96, 0.95, 0.92), roughness: 0.6)
+        let steel = material(rgb(0.12, 0.12, 0.14), roughness: 0.3)
+        let wood = material(rgb(0.58, 0.4, 0.26), roughness: 0.7)
+        let coral = material(rgb(0.93, 0.38, 0.3), roughness: 0.5)
+        let warm = UnlitMaterial(color: rgb(1, 0.82, 0.5))
+
+        // The dining room: a wooden floor, glass all round, a door in the
+        // middle of the front, and steel at the corners.
+        let floor = ModelEntity(mesh: .generateBox(width: w, height: 0.02, depth: d), materials: [wood])
+        floor.position = [0, 0.01, 0]
+        building.addChild(floor)
+        addGlassWalls(to: building, left: left, right: right, back: back, front: front, from: 0, to: ceiling)
+        for x in [left, right] {
+            for z in [back, front] {
+                building.addChild(line(from: [x, 0, z], to: [x, ceiling, z], thickness: 0.05, steel))
+            }
+        }
+        var mullion = left + tile
+        while mullion < right - 0.1 {
+            if abs(mullion) > 0.3 { // clear of the door
+                building.addChild(line(from: [mullion, 0, front], to: [mullion, ceiling, front], thickness: 0.025, steel))
+            }
+            mullion += tile
+        }
+        let doorHeight = min(0.8, ceiling - 0.1)
+        for side: Float in [-1, 1] {
+            building.addChild(line(from: [side * 0.2, 0, front + 0.01], to: [side * 0.2, doorHeight, front + 0.01], thickness: 0.035, steel))
+        }
+        building.addChild(line(from: [-0.2, doorHeight, front + 0.01], to: [0.2, doorHeight, front + 0.01], thickness: 0.035, steel))
+
+        // A table in front of each seat downstairs, with a lamp over it.
+        let seats = HangoutPlan.seats(in: HangoutPlan.Place(id: item.id, kind: .restaurant, area: area))
+        let tableTop = MeshResource.generateCylinder(height: 0.025, radius: 0.11)
+        let stem = MeshResource.generateCylinder(height: 0.38, radius: 0.015)
+        let lamp = MeshResource.generateSphere(radius: 0.05)
+        let white = material(PlatformColor(white: 0.97, alpha: 1), roughness: 0.3)
+        for seat in seats where seat.floor == 0 {
+            let table = local(seat.spot) + [0, 0, 0.26 * tile]
+            let board = ModelEntity(mesh: tableTop, materials: [white])
+            board.position = table + [0, 0.4, 0]
+            building.addChild(board)
+            let leg = ModelEntity(mesh: stem, materials: [steel])
+            leg.position = table + [0, 0.19, 0]
+            building.addChild(leg)
+            let shade = ModelEntity(mesh: lamp, materials: [warm])
+            shade.position = table + [0, ceiling - 0.12, 0]
+            building.addChild(shade)
+            building.addChild(line(from: table + [0, ceiling - 0.1, 0], to: table + [0, ceiling, 0], thickness: 0.008, steel))
+        }
+        let glow = PointLight()
+        glow.light.color = rgb(1, 0.8, 0.55)
+        glow.light.intensity = 3000
+        glow.light.attenuationRadius = max(w, d)
+        glow.position = [0, ceiling - 0.2, 0]
+        building.addChild(glow)
+
+        // The slab between the storeys, reaching out over the front, with a
+        // warm strip of light along its underside.
+        let floorSlab = ModelEntity(mesh: .generateBox(width: w + 0.2, height: slab, depth: d + 0.1 + overhang), materials: [concrete])
+        floorSlab.position = [0, storey - slab / 2, (overhang - 0.1) / 2]
+        building.addChild(floorSlab)
+        building.addChild(line(from: [left, ceiling - 0.02, front + overhang - 0.06], to: [right, ceiling - 0.02, front + overhang - 0.06], thickness: 0.03, warm))
+        let terraceFront = front + overhang - 0.04
+
+        // The room upstairs, of glass, under a white roof that tilts up
+        // towards the front and reaches out over the bar.
+        var top = storey
+        if hasRoom {
+            addGlassWalls(to: building, left: left, right: right, back: back, front: split, from: storey, to: storey + roomHeight)
+            let roofDepth = split - back + 0.5
+            let roofBack = back - 0.05
+            let tilt: Float = 0.22
+            let eaves = storey + roomHeight + 0.04
+            /// How high the underside of the roof is at `z`.
+            func roofHeight(at z: Float) -> Float { eaves + sin(tilt) * (z - roofBack) - 0.04 }
+            // Slender columns up to the roof, which floats over the glass
+            // at the front.
+            for columnX in [left, right] {
+                for z in [back, split] {
+                    building.addChild(line(from: [columnX, storey, z], to: [columnX, roofHeight(at: z), z], thickness: 0.04, steel))
+                }
+            }
+            let roof = ModelEntity(mesh: .generateBox(width: w + 0.2, height: 0.07, depth: roofDepth), materials: [concrete])
+            roof.orientation = simd_quatf(angle: -tilt, axis: [1, 0, 0]) // higher at the front
+            roof.position = [0, eaves + sin(tilt) * roofDepth / 2, roofBack + roofDepth / 2]
+            building.addChild(roof)
+            top = eaves + sin(tilt) * roofDepth
+        }
+
+        // The terrace: a wooden deck, a glass balustrade with a steel rail,
+        // and the bar across the back.
+        let deck = ModelEntity(mesh: .generateBox(width: w, height: 0.02, depth: terraceFront - split), materials: [wood])
+        deck.position = [0, storey + 0.01, (split + terraceFront) / 2]
+        building.addChild(deck)
+        let railHeight: Float = 0.38
+        addGlassWalls(to: building, left: left, right: right, back: nil, front: terraceFront, from: storey, to: storey + railHeight, sidesFrom: split)
+        let rail = storey + railHeight
+        building.addChild(line(from: [left, rail, terraceFront], to: [right, rail, terraceFront], thickness: 0.03, steel))
+        for x in [left, right] {
+            building.addChild(line(from: [x, rail, split], to: [x, rail, terraceFront], thickness: 0.03, steel))
+        }
+
+        let barWidth = max(min(w * 0.7, w - 0.3), 0.4)
+        let barDepth: Float = 0.22
+        let barHeight: Float = 0.46
+        let counter = ModelEntity(mesh: .generateBox(width: barWidth, height: barHeight, depth: barDepth, cornerRadius: 0.02), materials: [steel])
+        counter.position = [0, storey + barHeight / 2, split + barDepth / 2 + 0.02]
+        building.addChild(counter)
+        let counterTop = ModelEntity(mesh: .generateBox(width: barWidth + 0.06, height: 0.03, depth: barDepth + 0.06), materials: [white])
+        counterTop.position = [0, storey + barHeight + 0.015, split + barDepth / 2 + 0.02]
+        building.addChild(counterTop)
+        building.addChild(line(from: [-barWidth / 2, storey + barHeight - 0.08, split + barDepth + 0.03], to: [barWidth / 2, storey + barHeight - 0.08, split + barDepth + 0.03], thickness: 0.02, warm))
+        let bottle = MeshResource.generateCylinder(height: 0.13, radius: 0.022)
+        let bottleColours = [rgb(0.2, 0.6, 0.35), rgb(0.55, 0.25, 0.15), rgb(0.85, 0.75, 0.3), rgb(0.3, 0.45, 0.75)]
+        let bottles = max(2, Int(barWidth / 0.18))
+        for index in 0..<bottles {
+            let x = -barWidth / 2 + 0.08 + Float(index) * (barWidth - 0.16) / Float(max(bottles - 1, 1))
+            guard abs(x) > 0.12 || bottles < 4 else { continue } // room to lean on in the middle
+            let glass = ModelEntity(mesh: bottle, materials: [material(bottleColours[index % bottleColours.count], roughness: 0.15)])
+            glass.position = [x, storey + barHeight + 0.03 + 0.065, split + 0.08]
+            building.addChild(glass)
+        }
+
+        // Strings of lanterns over the terrace, from a post at each corner:
+        // along the front and the back, and crossing over the terrace.
+        let postHeight: Float = 1.3 // the lanterns hang clear of the characters on the terrace
+        let corners: [SIMD3<Float>] = [
+            [left + 0.04, storey, split + 0.04], [right - 0.04, storey, split + 0.04],
+            [left + 0.04, storey, terraceFront - 0.03], [right - 0.04, storey, terraceFront - 0.03],
+        ]
+        for corner in corners {
+            building.addChild(line(from: corner, to: corner + [0, postHeight, 0], thickness: 0.03, steel))
+        }
+        let tops = corners.map { $0 + [0, postHeight - 0.02, 0] }
+        var lantern = 0
+        for (start, end) in [(tops[2], tops[3]), (tops[0], tops[1]), (tops[0], tops[3]), (tops[1], tops[2])] {
+            addLanterns(to: building, from: start, to: end, first: &lantern)
+        }
+        top = max(top, storey + postHeight)
+
+        // A coral fin up the left side, standing proud of the roof.
+        let finHeight = top + 0.45
+        let finDepth = max(d * 0.55, 0.4)
+        let fin = ModelEntity(mesh: .generateBox(width: 0.07, height: finHeight, depth: finDepth, cornerRadius: 0.02), materials: [coral])
+        fin.position = [left - 0.06, finHeight / 2, back + finDepth / 2]
+        building.addChild(fin)
+
+        addLabel(item.name, to: building, at: finHeight + 0.4)
+    }
+
+    /// The colours of the lanterns, one after the other.
+    private static let lanternColours: [PlatformColor] = [
+        PlatformColor(red: 1, green: 0.25, blue: 0.3, alpha: 1),
+        PlatformColor(red: 1, green: 0.6, blue: 0.15, alpha: 1),
+        PlatformColor(red: 1, green: 0.9, blue: 0.25, alpha: 1),
+        PlatformColor(red: 0.35, green: 0.9, blue: 0.4, alpha: 1),
+        PlatformColor(red: 0.25, green: 0.75, blue: 1, alpha: 1),
+        PlatformColor(red: 0.85, green: 0.4, blue: 1, alpha: 1),
+    ]
+
+    /// A string from `start` to `end`, sagging a little in the middle, with
+    /// a lantern hanging from it every so often, each in the next colour
+    /// after `first`.
+    private static func addLanterns(to building: Entity, from start: SIMD3<Float>, to end: SIMD3<Float>, first: inout Int) {
+        let length = simd_distance(start, end)
+        guard length > 0.1 else { return }
+        let sag = min(0.08, length * 0.04)
+        func point(_ t: Float) -> SIMD3<Float> {
+            start + (end - start) * t - [0, sag * 4 * t * (1 - t), 0]
+        }
+        let wire = UnlitMaterial(color: PlatformColor(white: 0.15, alpha: 1))
+        let pieces = 8
+        for piece in 0..<pieces {
+            building.addChild(line(from: point(Float(piece) / Float(pieces)), to: point(Float(piece + 1) / Float(pieces)), thickness: 0.008, wire))
+        }
+        let count = max(2, Int(length / 0.26))
+        let globe = MeshResource.generateSphere(radius: 0.045)
+        for index in 0..<count {
+            let at = point((Float(index) + 0.5) / Float(count))
+            let lantern = ModelEntity(mesh: globe, materials: [UnlitMaterial(color: lanternColours[first % lanternColours.count])])
+            lantern.scale = [1, 1.25, 1] // a little taller than wide
+            lantern.position = at - [0, 0.06, 0]
+            building.addChild(lantern)
+            first += 1
+        }
+    }
+
+    /// Glass all round from `bottom` to `top`: at the `back`, if it has one,
+    /// at the `front`, and down the `left` and `right` sides, from
+    /// `sidesFrom` if given, or else from the back.
+    private static func addGlassWalls(
+        to building: Entity, left: Float, right: Float, back: Float?, front: Float, from bottom: Float, to top: Float, sidesFrom: Float? = nil
+    ) {
+        let height = top - bottom
+        let y = bottom + height / 2
+        let thickness: Float = 0.03
+        let sideBack = sidesFrom ?? back ?? front
+        var panes: [(width: Float, depth: Float, at: SIMD2<Float>)] = [
+            (right - left, thickness, [0, front]),
+            (thickness, front - sideBack, [left, (sideBack + front) / 2]),
+            (thickness, front - sideBack, [right, (sideBack + front) / 2]),
+        ]
+        if let back {
+            panes.append((right - left, thickness, [0, back]))
+        }
+        for pane in panes where pane.width > 0.01 && pane.depth > 0.01 {
+            let glass = ModelEntity(mesh: .generateBox(width: pane.width, height: height, depth: pane.depth), materials: [glassMaterial])
+            glass.position = [pane.at.x, y, pane.at.y]
+            // It lets the sun through, and you see who's inside.
+            glass.components.set(DynamicLightShadowComponent(castsShadow: false))
+            building.addChild(glass)
+        }
+    }
+
+    /// Glass you can see through, a little blue and shiny, as the office's.
+    private static let glassMaterial: PhysicallyBasedMaterial = {
+        var glass = PhysicallyBasedMaterial()
+        glass.baseColor = .init(tint: PlatformColor(red: 0.6, green: 0.82, blue: 0.95, alpha: 1))
+        glass.roughness = 0.05
+        glass.metallic = 0.5
+        glass.blending = .transparent(opacity: 0.2)
+        return glass
+    }()
+
+    /// A straight bar from `start` to `end`, in any direction, `thickness`
+    /// across.
+    private static func line(from start: SIMD3<Float>, to end: SIMD3<Float>, thickness: Float, _ material: some Material) -> ModelEntity {
+        let length = simd_distance(start, end)
+        let bar = ModelEntity(mesh: .generateBox(width: thickness, height: thickness, depth: max(length, thickness)), materials: [material])
+        bar.position = (start + end) / 2
+        if length > 0.0001 {
+            bar.orientation = simd_quatf(from: [0, 0, 1], to: (end - start) / length)
+        }
+        return bar
     }
 
     /// A square tower with a spire on top, at the front. Returns its height.
