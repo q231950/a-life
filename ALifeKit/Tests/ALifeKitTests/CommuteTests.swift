@@ -73,6 +73,27 @@ final class CommuteTests: XCTestCase {
         XCTAssertEqual(run(&commute, for: Commute.rideDuration + 0.1, isAtWork: true), [.appearAtDesk])
     }
 
+    func testADoneCharacterGoesInsideAtTheDoorAndComesOutForWork() {
+        var commute = Commute()
+        // On its way to the restaurant, it walks past the lift.
+        XCTAssertNil(commute.advance(by: frame, isAtWork: false, isAtLift: true))
+        XCTAssertEqual(commute.advance(by: frame, isAtWork: false, isAtLift: false, isAtDoor: true), .goInside)
+        XCTAssertEqual(commute.phase, .inside)
+        XCTAssertNil(commute.advance(by: 30, isAtWork: false, isAtLift: false))
+        // It gets up and comes out straight away, on its way in to work.
+        XCTAssertEqual(commute.advance(by: frame, isAtWork: true, isAtLift: false), .comeOut)
+        XCTAssertEqual(commute.phase, .goingIn)
+        XCTAssertTrue(commute.isHeadingIn)
+    }
+
+    func testACharacterWithoutASeatAnyMoreComesOut() {
+        var commute = Commute()
+        XCTAssertEqual(commute.advance(by: frame, isAtWork: false, isAtLift: false, isAtDoor: true), .goInside)
+        XCTAssertEqual(commute.advance(by: frame, isAtWork: false, isAtLift: false, hasSeat: false), .comeOut)
+        XCTAssertEqual(commute.phase, .outside)
+        XCTAssertFalse(commute.isHeadingIn)
+    }
+
     func testACharacterOutsideStaysOutUntilItWorks() {
         var commute = Commute()
         XCTAssertEqual(run(&commute, for: 5, isAtWork: false, isAtLift: true), [])

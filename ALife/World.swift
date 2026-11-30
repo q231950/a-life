@@ -209,16 +209,23 @@ final class World {
         /// Its shirt's colour, which its room and its sheep have, too.
         let shirt: PlatformColor
         var name: String
+        /// Whether it is at work, rather than off to where it spends its
+        /// time off.
+        var isAtWork = false
         var isWaitingForYou = false
         var isCalling = false
     }
 
     /// The lawn in front of the door: where agents wait.
     private static let lawn = LotPlan.lawn.tiles.map { Tile(x: $0.x, z: $0.y) }
+    /// Where each agent off work goes, by session: a seat in a restaurant
+    /// or a cafe, a spot in the lobby, or one in front of the office.
+    private var hangouts: [String: HangoutPlan.Hangout] = [:]
 
     /// Makes the scene match the sessions: one character each, in its room
     /// in the office while it works (or waits for you mid-task, or has
-    /// something left to tell you) and out on the lawn otherwise, with a
+    /// something left to tell you) and otherwise in a restaurant or a cafe,
+    /// in the lobby or in front of the office (see `HangoutPlan`), with a
     /// ring under the one you are talking to, a phone ringing over the ones
     /// calling you, and a sheep in its room for each helper it has out.
     func show(_ residents: [Resident], selectedID: String?) {
@@ -248,12 +255,47 @@ final class World {
 
             // `CommuteSystem` takes it to work and back.
             shown.entity.components[CommuteComponent.self]?.isAtWork = resident.isAtWork
+            shown.isAtWork = resident.isAtWork
             agentCharacters[resident.id] = shown
         }
         showOffice()
         leaveRoomsThatAreGone()
         showWriting(for: residents)
+        showHangouts()
         showSheep(for: residents)
+    }
+
+    /// Tells each agent off work where to go: into a restaurant or a cafe
+    /// on the lot, picked at random, or else into the lobby, and in front of
+    /// the office if it doesn't fit. Those at work drop their seat, and pick
+    /// again once they're done.
+    private func showHangouts() {
+        let places = placed.values.compactMap { Buildings.hangout(for: $0.item) }.sorted { $0.id < $1.id }
+        let offWork = agentCharacters.filter { !$0.value.isAtWork }.sorted { $0.value.slot < $1.value.slot }.map(\.key)
+        var generator = SystemRandomNumberGenerator()
+        hangouts = HangoutPlan.hangouts(for: offWork, keeping: hangouts, places: places, using: &generator)
+
+        for (id, hangout) in hangouts {
+            guard let agent = agentCharacters[id] else { continue }
+            let destination: CommuteComponent.OffWork
+            switch hangout {
+            case .inside(let placeID, let index):
+                guard let place = places.first(where: { $0.id == placeID }),
+                      let door = HangoutPlan.entrances(of: place.area).map({ Tile(x: $0.x, z: $0.y) }).first(where: { lot.grid.isWalkable($0) }) else {
+                    destination = .standing(Self.lawn[agent.slot % Self.lawn.count])
+                    break
+                }
+                let seat = HangoutPlan.seats(in: place)[index]
+                destination = .inside(door: door, seat: lot.position(of: seat.spot, height: seat.floor))
+            case .lobby(let index):
+                let tile = HangoutPlan.lobby[index]
+                destination = .standing(Tile(x: tile.x, z: tile.y))
+            case .front(let index):
+                let tile = HangoutPlan.frontTile(index)
+                destination = .standing(Tile(x: tile.x, z: tile.y))
+            }
+            agent.entity.components[CommuteComponent.self]?.offWork = destination
+        }
     }
 
     /// Builds the office again if the characters with rooms in it, or their
@@ -366,7 +408,7 @@ final class World {
         let room = OfficePlan.room(forSlot: slot)
         let lift = OfficePlan.lift(forSlot: slot)
         entity.components.set(CommuteComponent(
-            lawn: home,
+            offWork: .standing(home), // until `showHangouts()` says where
             lift: Tile(x: lift.x, z: lift.y),
             desk: lot.position(of: room.desk, height: room.floor)
         ))
@@ -576,6 +618,7 @@ final class World {
         }
         lot.grid = grid
         root.components.set(lot)
+        showHangouts() // a restaurant or a cafe may have come or gone
 
         if let newest {
             camera.focus(on: newest.position)
