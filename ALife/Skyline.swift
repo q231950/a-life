@@ -95,7 +95,7 @@ enum Skyline {
         let skyline = Entity()
         skyline.name = "Skyline"
         skyline.addChild(painter.walls.makeEntity(named: "Towers", colors: Facade.allCases.flatMap { [$0.color, $0.color * 0.72] }))
-        let lights = painter.windows.makeEntity(named: "Windows", materials: [UnlitMaterial(color: PlatformColor(darkWindow)), UnlitMaterial(color: PlatformColor(darkWindow))])
+        let lights = painter.windows.makeEntity(named: "Windows", materials: [PaperMaterial.unlit(PlatformColor(darkWindow)), PaperMaterial.unlit(PlatformColor(darkWindow))])
         lights.components.set(NightLightsComponent(off: darkWindow, on: litWindow))
         skyline.addChild(lights)
         for beacon in painter.beacons {
@@ -208,7 +208,7 @@ enum Skyline {
         let beacon = Entity()
         beacon.position = spot
         beacon.components.set(BlinkComponent(period: 1.6, onFraction: 0.5))
-        let light = ModelEntity(mesh: .generateSphere(radius: 0.15), materials: [UnlitMaterial(color: PlatformColor(red: 1, green: 0.1, blue: 0.08, alpha: 1))])
+        let light = ModelEntity(mesh: .generateSphere(radius: 0.15), materials: [PaperMaterial.unlit(PlatformColor(red: 1, green: 0.1, blue: 0.08, alpha: 1))])
         beacon.addChild(light)
         return beacon
     }

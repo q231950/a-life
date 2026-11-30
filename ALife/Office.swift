@@ -79,7 +79,7 @@ enum OfficeBuilding {
     private static func addLobby(to office: Entity, shell: Shell, on lot: LotComponent) {
         let floor = ModelEntity(
             mesh: .generateBox(width: shell.width, height: 0.01, depth: shell.depth),
-            materials: [SimpleMaterial(color: PlatformColor(white: 0.2, alpha: 1), roughness: 0.15, isMetallic: false)]
+            materials: [PaperMaterial.lit(PlatformColor(white: 0.2, alpha: 1), roughness: 0.15)]
         )
         floor.position = [shell.centreX, 0.005, shell.centreZ]
         office.addChild(floor)
@@ -90,7 +90,7 @@ enum OfficeBuilding {
         addGlass(to: office, shell: shell, from: 0, to: ceiling, door: door)
 
         // The doorway, framed in neon, under a canopy.
-        let pink = UnlitMaterial(color: magenta)
+        let pink = PaperMaterial.unlit(magenta)
         for x in [door.left, door.right] {
             office.addChild(bar(from: [x, 0, shell.front], to: [x, ceiling - 0.15, shell.front], thickness: 0.05, pink))
         }
@@ -103,13 +103,14 @@ enum OfficeBuilding {
         let lifts = [OfficePlan.lift(forSlot: 0), OfficePlan.lift(forSlot: 1)].map { lot.position(of: Tile(x: $0.x, z: $0.y)).x }
         let liftX = lifts.reduce(0, +) / Float(lifts.count)
         let liftWidth: Float = 1.3, liftHeight: Float = 1.05
-        let metal = SimpleMaterial(color: PlatformColor(white: 0.75, alpha: 1), roughness: 0.2, isMetallic: true)
+        // Its doors: pale grey card, a little smoother, or metal without paper.
+        let metal = PaperMaterial.lit(PlatformColor(white: 0.75, alpha: 1), roughness: 0.2, isMetallic: true)
         for side: Float in [-1, 1] {
             let leaf = ModelEntity(mesh: .generateBox(width: liftWidth / 2 - 0.01, height: liftHeight, depth: 0.04), materials: [metal])
             leaf.position = [liftX + side * liftWidth / 4, liftHeight / 2, shell.back + 0.08]
             office.addChild(leaf)
         }
-        let blue = UnlitMaterial(color: cyan)
+        let blue = PaperMaterial.unlit(cyan)
         let z = shell.back + 0.1
         office.addChild(bar(from: [liftX - liftWidth / 2 - 0.04, 0, z], to: [liftX - liftWidth / 2 - 0.04, liftHeight + 0.04, z], thickness: 0.04, blue))
         office.addChild(bar(from: [liftX + liftWidth / 2 + 0.04, 0, z], to: [liftX + liftWidth / 2 + 0.04, liftHeight + 0.04, z], thickness: 0.04, blue))
@@ -121,7 +122,7 @@ enum OfficeBuilding {
         counter.position = [shell.left + 0.5, 0.25, shell.centreZ - 0.2]
         office.addChild(counter)
         office.addChild(bar(from: [shell.left + 0.74, 0.4, shell.centreZ - 0.95], to: [shell.left + 0.74, 0.4, shell.centreZ + 0.55], thickness: 0.03, pink))
-        let leaves = SimpleMaterial(color: PlatformColor(red: 0.2, green: 0.5, blue: 0.25, alpha: 1), roughness: 1, isMetallic: false)
+        let leaves = PaperMaterial.lit(PlatformColor(red: 0.2, green: 0.5, blue: 0.25, alpha: 1), roughness: 1)
         for x in [shell.left + 0.5, shell.right - 0.5] {
             let pot = ModelEntity(mesh: .generateCylinder(height: 0.3, radius: 0.2), materials: [Buildings.material(steel, roughness: 0.4)])
             pot.position = [x, 0.15, shell.front - 0.5]
@@ -168,15 +169,9 @@ enum OfficeBuilding {
         }
     }
 
-    /// Glass you can see through, a little blue and shiny.
-    private static let glassMaterial: PhysicallyBasedMaterial = {
-        var glass = PhysicallyBasedMaterial()
-        glass.baseColor = .init(tint: PlatformColor(red: 0.6, green: 0.82, blue: 0.95, alpha: 1))
-        glass.roughness = 0.05
-        glass.metallic = 0.5
-        glass.blending = .transparent(opacity: 0.2)
-        return glass
-    }()
+    /// Glass you can see through, a little blue: tracing paper, as
+    /// everything is paper (see `PaperMaterial`).
+    private static let glassMaterial = PaperMaterial.tracingPaper(PlatformColor(red: 0.6, green: 0.82, blue: 0.95, alpha: 1))
 
     /// A character's room: a carpet and a wall at the back in its shirt's
     /// colour, a desk by the window with a glowing screen, a whiteboard
@@ -224,7 +219,7 @@ enum OfficeBuilding {
 
         // Neon: along the back wall, along the top of the window, and round
         // the outside of the slab under the room. Dim in a room nobody has.
-        let neon = UnlitMaterial(color: shirt.map { $0.mixed(with: .white, by: 0.15) } ?? PlatformColor(white: 0.35, alpha: 1))
+        let neon = PaperMaterial.unlit(shirt.map { $0.mixed(with: .white, by: 0.15) } ?? PlatformColor(white: 0.35, alpha: 1))
         office.addChild(bar(from: [left + 0.25, ceiling - 0.2, back + 0.09], to: [right - 0.25, ceiling - 0.2, back + 0.09], thickness: 0.05, neon))
         office.addChild(bar(from: [left + 0.15, ceiling - 0.06, front - 0.08], to: [right - 0.15, ceiling - 0.06, front - 0.08], thickness: 0.04, neon))
         let outer = room.side == 0 ? left - 0.07 : right + 0.07
@@ -254,7 +249,7 @@ enum OfficeBuilding {
         monitor.orientation = simd_quatf(angle: 0.4, axis: [0, 1, 0]) // turned towards its character
         let casing = ModelEntity(mesh: .generateBox(width: 0.36, height: 0.24, depth: 0.025), materials: [Buildings.material(steel, roughness: 0.3)])
         monitor.addChild(casing)
-        let glow = UnlitMaterial(color: shirt.map { $0.mixed(with: .white, by: 0.5) } ?? PlatformColor(white: 0.1, alpha: 1))
+        let glow = PaperMaterial.unlit(shirt.map { $0.mixed(with: .white, by: 0.5) } ?? PlatformColor(white: 0.1, alpha: 1))
         for facesCharacter in [true, false] {
             let side: Float = facesCharacter ? -1 : 1
             let screen = ModelEntity(mesh: .generateBox(width: 0.32, height: 0.2, depth: 0.005), materials: [glow])
@@ -281,7 +276,7 @@ enum OfficeBuilding {
         let pot = ModelEntity(mesh: .generateCylinder(height: 0.22, radius: 0.13), materials: [white])
         pot.position = [plantX, floor + 0.11, back + 0.4]
         office.addChild(pot)
-        let plant = ModelEntity(mesh: .generateSphere(radius: 0.19), materials: [SimpleMaterial(color: PlatformColor(red: 0.2, green: 0.55, blue: 0.3, alpha: 1), roughness: 1, isMetallic: false)])
+        let plant = ModelEntity(mesh: .generateSphere(radius: 0.19), materials: [PaperMaterial.lit(PlatformColor(red: 0.2, green: 0.55, blue: 0.3, alpha: 1), roughness: 1)])
         plant.position = [plantX, floor + 0.38, back + 0.4]
         office.addChild(plant)
 
@@ -307,7 +302,7 @@ enum OfficeBuilding {
                 office.addChild(column)
             }
             let side: Float = x < shell.centreX ? -1 : 1
-            office.addChild(bar(from: [x + side * 0.06, 0.1, shell.front + 0.06], to: [x + side * 0.06, height, shell.front + 0.06], thickness: 0.04, UnlitMaterial(color: cyan)))
+            office.addChild(bar(from: [x + side * 0.06, 0.1, shell.front + 0.06], to: [x + side * 0.06, height, shell.front + 0.06], thickness: 0.04, PaperMaterial.unlit(cyan)))
         }
         let mullion = MeshResource.generateBox(width: 0.03, height: height, depth: 0.03)
         let ground = OfficePlan.storeyHeight
@@ -347,7 +342,7 @@ enum OfficeBuilding {
         roof.position = [shell.centreX, height + 0.07 - slabDepth, shell.centreZ]
         office.addChild(roof)
 
-        let rim = UnlitMaterial(color: cyan)
+        let rim = PaperMaterial.unlit(cyan)
         let y = height + 0.04
         let l = shell.left - 0.1, r = shell.right + 0.1, b = shell.back - 0.1, f = shell.front + 0.1
         office.addChild(bar(from: [l, y, f], to: [r, y, f], thickness: 0.05, rim))
@@ -367,7 +362,7 @@ enum OfficeBuilding {
             alignment: .center,
             lineBreakMode: .byTruncatingTail
         )
-        let sign = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: magenta)])
+        let sign = ModelEntity(mesh: mesh, materials: [PaperMaterial.unlit(magenta)])
         sign.position = [shell.centreX - mesh.bounds.center.x, height + 0.05, shell.front - 0.3]
         office.addChild(sign)
     }

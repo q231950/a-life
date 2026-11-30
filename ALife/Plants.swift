@@ -263,8 +263,9 @@ enum Plants {
         return plant
     }
 
-    private static func material(_ color: PlatformColor, roughness: Float = 0.9) -> SimpleMaterial {
-        SimpleMaterial(color: color, roughness: .float(roughness), isMetallic: false)
+    /// Card in `color`, as everything on the lot is paper (see `PaperMaterial`).
+    private static func material(_ color: PlatformColor, roughness: Float = 0.9) -> any Material {
+        PaperMaterial.lit(color, roughness: roughness)
     }
 }
 

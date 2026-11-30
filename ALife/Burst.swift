@@ -65,7 +65,7 @@ enum Burst {
         burst.name = "Burst"
         burst.position = centre
 
-        let materials = colors.map { SimpleMaterial(color: $0, roughness: 0.8, isMetallic: false) }
+        let materials = colors.map { PaperMaterial.lit($0, roughness: 0.8) }
         let scrap = MeshResource.generateBox(width: 0.07, height: 0.07, depth: 0.02, cornerRadius: 0.01)
         let count = 18
         var velocities: [SIMD3<Float>] = []
@@ -78,7 +78,7 @@ enum Burst {
             let rise = Float.random(in: 0.5...2.4)
             velocities.append(outward * speed + [0, rise, 0])
             spins.append(.random(in: 6...16))
-            let piece = ModelEntity(mesh: scrap, materials: [materials.isEmpty ? SimpleMaterial() : materials[index % materials.count]])
+            let piece = ModelEntity(mesh: scrap, materials: [materials.isEmpty ? PaperMaterial.lit(.white, roughness: 0) : materials[index % materials.count]])
             piece.position = outward * 0.08
             piece.orientation = simd_quatf(angle: .random(in: 0..<(2 * .pi)), axis: [0, 1, 0])
             burst.addChild(piece)

@@ -69,13 +69,13 @@ enum Whiteboard {
 
         let frame = ModelEntity(
             mesh: .generateBox(width: width + 0.05, height: boardHeight + 0.05, depth: 0.03, cornerRadius: 0.01),
-            materials: [SimpleMaterial(color: PlatformColor(white: 0.72, alpha: 1), roughness: 0.25, isMetallic: true)]
+            materials: [PaperMaterial.lit(PlatformColor(white: 0.72, alpha: 1), roughness: 0.25, isMetallic: true)]
         )
         frame.position = [0, middle, front - 0.005]
         board.addChild(frame)
         let surface = ModelEntity(
             mesh: .generateBox(width: width, height: boardHeight, depth: 0.03),
-            materials: [SimpleMaterial(color: PlatformColor(white: 0.98, alpha: 1), roughness: 0.15, isMetallic: false)]
+            materials: [PaperMaterial.lit(PlatformColor(white: 0.98, alpha: 1), roughness: 0.15)]
         )
         surface.position = [0, middle, front]
         board.addChild(surface)
@@ -103,7 +103,7 @@ enum Whiteboard {
 
     /// Two legs on feet, a little apart from the board's sides, up to `top`.
     private static func addStand(to board: Entity, width: Float, top: Float) {
-        let metal = SimpleMaterial(color: PlatformColor(white: 0.6, alpha: 1), roughness: 0.3, isMetallic: true)
+        let metal = PaperMaterial.lit(PlatformColor(white: 0.6, alpha: 1), roughness: 0.3, isMetallic: true)
         for side: Float in [-1, 1] {
             let x = side * (width / 2 + 0.04)
             let leg = ModelEntity(mesh: .generateBox(width: 0.03, height: top, depth: 0.03), materials: [metal])
@@ -139,7 +139,7 @@ enum Whiteboard {
                 alignment: writing.isCentred ? .center : .left,
                 lineBreakMode: .byWordWrapping
             )
-            let words = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: writing.ink)])
+            let words = ModelEntity(mesh: mesh, materials: [PaperMaterial.unlit(writing.ink)])
             let bounds = mesh.bounds
             let scale = min(1, writing.width / max(bounds.extents.x, 0.001), writing.height / max(bounds.extents.y, 0.001))
             words.scale = SIMD3(repeating: scale)

@@ -263,7 +263,7 @@ struct WallPainter {
     /// The mesh, painted in `colors` (in full daylight) for its parts in
     /// order, as one entity.
     func makeEntity(named name: String, colors: [SIMD3<Float>]) -> ModelEntity {
-        let entity = batch.makeEntity(named: name, materials: colors.map { UnlitMaterial(color: PlatformColor($0)) })
+        let entity = batch.makeEntity(named: name, materials: colors.map { PaperMaterial.unlit(PlatformColor($0)) })
         entity.components.set(PaintComponent(colors: colors))
         return entity
     }

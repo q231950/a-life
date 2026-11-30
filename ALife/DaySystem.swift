@@ -199,7 +199,10 @@ struct DaySystem: System {
                   simd_distance(paint.light, light) > 0.005,
                   let model = entity as? ModelEntity else { continue }
             paint.light = light
-            model.model?.materials = paint.colors.map { UnlitMaterial(color: PlatformColor($0 * light)) }
+            let painted = model.model?.materials ?? []
+            model.model?.materials = paint.colors.enumerated().map { index, color in
+                PaperMaterial.unlit(PlatformColor(color * light), replacing: index < painted.count ? painted[index] : nil)
+            }
             entity.components.set(paint)
         }
 
@@ -219,7 +222,11 @@ struct DaySystem: System {
                   let model = entity as? ModelEntity else { continue }
             lights.level = night
             let lit = SkyBox.mix(lights.off, lights.on, SkyBox.smoothstep(0.2, 0.9, night))
-            model.model?.materials = [UnlitMaterial(color: PlatformColor(lights.off)), UnlitMaterial(color: PlatformColor(lit))]
+            let windows = model.model?.materials ?? []
+            model.model?.materials = [
+                PaperMaterial.unlit(PlatformColor(lights.off), replacing: windows.first),
+                PaperMaterial.unlit(PlatformColor(lit), replacing: windows.count > 1 ? windows[1] : nil),
+            ]
             entity.components.set(lights)
         }
 

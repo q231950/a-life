@@ -5,7 +5,7 @@ import RealityKit
 enum Phone {
     /// A green handset, earpiece and mouthpiece pointing down, made to ring.
     static func makeRingingHandset() -> Entity {
-        let material = UnlitMaterial(color: PlatformColor(red: 0.2, green: 0.8, blue: 0.35, alpha: 1))
+        let material = PaperMaterial.unlit(PlatformColor(red: 0.2, green: 0.8, blue: 0.35, alpha: 1))
         let handset = Entity()
 
         let grip = ModelEntity(mesh: .generateBox(width: 0.3, height: 0.06, depth: 0.04, cornerRadius: 0.02), materials: [material])

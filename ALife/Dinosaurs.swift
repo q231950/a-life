@@ -417,7 +417,7 @@ enum Dinosaurs {
     /// A rounded box from `start` to `end`, `width` across and `height`
     /// thick, for a neck, a tail or a leg.
     private static func segment(
-        from start: SIMD3<Float>, to end: SIMD3<Float>, width: Float, height: Float, material: SimpleMaterial
+        from start: SIMD3<Float>, to end: SIMD3<Float>, width: Float, height: Float, material: any Material
     ) -> ModelEntity {
         let along = end - start
         let length = simd_length(along)
@@ -434,7 +434,7 @@ enum Dinosaurs {
     /// heights given, `apart` either side of the middle, each with a broad,
     /// round foot.
     private static func addLegs(
-        to gait: Entity, front: (z: Float, y: Float), back: (z: Float, y: Float), apart: Float, thickness: Float, material: SimpleMaterial
+        to gait: Entity, front: (z: Float, y: Float), back: (z: Float, y: Float), apart: Float, thickness: Float, material: any Material
     ) {
         for (name, hip) in [("FrontLeg", front), ("BackLeg", back)] {
             for x in [-apart, apart] {
@@ -456,7 +456,7 @@ enum Dinosaurs {
     }
 
     /// Two eyes, either side of `centre`, `apart` from each other.
-    private static func addEyes(to parent: Entity, at centre: SIMD3<Float>, apart: Float, size: Float, material: SimpleMaterial) {
+    private static func addEyes(to parent: Entity, at centre: SIMD3<Float>, apart: Float, size: Float, material: any Material) {
         for side: Float in [-1, 1] {
             let eye = ModelEntity(mesh: .generateSphere(radius: size), materials: [material])
             eye.position = centre + [side * apart / 2, 0, 0]

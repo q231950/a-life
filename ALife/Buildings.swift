@@ -277,7 +277,7 @@ enum Buildings {
         let steel = material(rgb(0.12, 0.12, 0.14), roughness: 0.3)
         let wood = material(rgb(0.58, 0.4, 0.26), roughness: 0.7)
         let coral = material(rgb(0.93, 0.38, 0.3), roughness: 0.5)
-        let warm = UnlitMaterial(color: rgb(1, 0.82, 0.5))
+        let warm = PaperMaterial.unlit(rgb(1, 0.82, 0.5))
 
         // The dining room: a wooden floor, glass all round, a door in the
         // middle of the front, and steel at the corners.
@@ -443,7 +443,7 @@ enum Buildings {
         func point(_ t: Float) -> SIMD3<Float> {
             start + (end - start) * t - [0, sag * 4 * t * (1 - t), 0]
         }
-        let wire = UnlitMaterial(color: PlatformColor(white: 0.15, alpha: 1))
+        let wire = PaperMaterial.unlit(PlatformColor(white: 0.15, alpha: 1))
         let pieces = 8
         for piece in 0..<pieces {
             building.addChild(line(from: point(Float(piece) / Float(pieces)), to: point(Float(piece + 1) / Float(pieces)), thickness: 0.008, wire))
@@ -452,7 +452,7 @@ enum Buildings {
         let globe = MeshResource.generateSphere(radius: 0.045)
         for index in 0..<count {
             let at = point((Float(index) + 0.5) / Float(count))
-            let lantern = ModelEntity(mesh: globe, materials: [UnlitMaterial(color: lanternColours[first % lanternColours.count])])
+            let lantern = ModelEntity(mesh: globe, materials: [PaperMaterial.unlit(lanternColours[first % lanternColours.count])])
             lantern.scale = [1, 1.25, 1] // a little taller than wide
             lantern.position = at - [0, 0.06, 0]
             building.addChild(lantern)
@@ -487,15 +487,9 @@ enum Buildings {
         }
     }
 
-    /// Glass you can see through, a little blue and shiny, as the office's.
-    private static let glassMaterial: PhysicallyBasedMaterial = {
-        var glass = PhysicallyBasedMaterial()
-        glass.baseColor = .init(tint: PlatformColor(red: 0.6, green: 0.82, blue: 0.95, alpha: 1))
-        glass.roughness = 0.05
-        glass.metallic = 0.5
-        glass.blending = .transparent(opacity: 0.2)
-        return glass
-    }()
+    /// Glass you can see through, a little blue, as the office's: tracing
+    /// paper, as everything is paper (see `PaperMaterial`).
+    private static let glassMaterial = PaperMaterial.tracingPaper(PlatformColor(red: 0.6, green: 0.82, blue: 0.95, alpha: 1))
 
     /// A straight bar from `start` to `end`, in any direction, `thickness`
     /// across.
@@ -586,7 +580,7 @@ enum Buildings {
         let beacon = Entity()
         beacon.position = [0, 0.12 + 0.14 + 0.04, -0.4]
         beacon.components.set(BlinkComponent(period: 1, onFraction: 0.5))
-        let light = ModelEntity(mesh: .generateSphere(radius: 0.055), materials: [UnlitMaterial(color: PlatformColor(red: 1, green: 0.05, blue: 0.05, alpha: 1))])
+        let light = ModelEntity(mesh: .generateSphere(radius: 0.055), materials: [PaperMaterial.unlit(PlatformColor(red: 1, green: 0.05, blue: 0.05, alpha: 1))])
         beacon.addChild(light)
         head.addChild(beacon)
 
@@ -629,7 +623,7 @@ enum Buildings {
             alignment: .center,
             lineBreakMode: .byTruncatingTail
         )
-        let text = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: .white)])
+        let text = ModelEntity(mesh: mesh, materials: [PaperMaterial.unlit(.white)])
         text.position = [-mesh.bounds.center.x, 0, 0] // text meshes start at their left edge
 
         let label = Entity()
@@ -641,7 +635,8 @@ enum Buildings {
         building.addChild(label)
     }
 
-    static func material(_ color: PlatformColor, roughness: Float = 0.75) -> SimpleMaterial {
-        SimpleMaterial(color: color, roughness: .float(roughness), isMetallic: false)
+    /// Card in `color`, as everything on the lot is paper (see `PaperMaterial`).
+    static func material(_ color: PlatformColor, roughness: Float = 0.75) -> any Material {
+        PaperMaterial.lit(color, roughness: roughness)
     }
 }

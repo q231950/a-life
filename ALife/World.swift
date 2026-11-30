@@ -49,7 +49,7 @@ final class World {
         character = Self.makeCharacter(shirt: PlatformColor(red: 0.25, green: 0.45, blue: 0.85, alpha: 1))
         marker = ModelEntity(
             mesh: .generateBox(width: 0.35, height: 0.02, depth: 0.35, cornerRadius: 0.05),
-            materials: [SimpleMaterial(color: PlatformColor(red: 1, green: 0.85, blue: 0.2, alpha: 1), isMetallic: false)]
+            materials: [PaperMaterial.lit(PlatformColor(red: 1, green: 0.85, blue: 0.2, alpha: 1), roughness: 0)]
         )
 
         placeOffice()
@@ -421,7 +421,7 @@ final class World {
         // Shown under the character you are talking to.
         let ring = ModelEntity(
             mesh: .generatePlane(width: 0.7, depth: 0.7, cornerRadius: 0.35),
-            materials: [UnlitMaterial(color: .white)]
+            materials: [PaperMaterial.unlit(.white)]
         )
         ring.name = "Selection"
         ring.position = [0, 0.015, 0]
@@ -445,7 +445,7 @@ final class World {
             alignment: .center,
             lineBreakMode: .byTruncatingTail
         )
-        let text = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: PlatformColor(red: 1, green: 0.6, blue: 0.1, alpha: 1))])
+        let text = ModelEntity(mesh: mesh, materials: [PaperMaterial.unlit(PlatformColor(red: 1, green: 0.6, blue: 0.1, alpha: 1))])
         text.position = [-mesh.bounds.center.x, 0, 0]
 
         let marker = Entity()
@@ -505,7 +505,7 @@ final class World {
             alignment: .center,
             lineBreakMode: .byTruncatingTail
         )
-        let text = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: .white)])
+        let text = ModelEntity(mesh: mesh, materials: [PaperMaterial.unlit(.white)])
         text.position = [-mesh.bounds.center.x, 0, 0] // text meshes start at their left edge
 
         let label = Entity()
@@ -527,7 +527,7 @@ final class World {
         let neon = NightBulbComponent.neon
         var glassMaterial = UnlitMaterial(applyPostProcessToneMap: false)
         glassMaterial.color = .init(tint: PlatformColor(neon))
-        let capMaterial = SimpleMaterial(color: PlatformColor(white: 0.75, alpha: 1), roughness: 0.3, isMetallic: true)
+        let capMaterial = PaperMaterial.lit(PlatformColor(white: 0.75, alpha: 1), roughness: 0.3, isMetallic: true)
 
         // Lying along x: a thin round tube with rounded ends, and a metal cap
         // at each end.
@@ -687,14 +687,14 @@ final class World {
             descriptor.normals = MeshBuffers.Normals(Array(repeating: [0, 1, 0], count: squares.positions.count))
             descriptor.primitives = .triangles(squares.indices)
             guard let mesh = try? MeshResource.generate(from: [descriptor]) else { continue }
-            root.addChild(ModelEntity(mesh: mesh, materials: [SimpleMaterial(color: color, roughness: 0.9, isMetallic: false)]))
+            root.addChild(ModelEntity(mesh: mesh, materials: [PaperMaterial.lit(color, roughness: 0.9)]))
         }
 
         let width = Float(lot.grid.width) * tileSize
         let depth = Float(lot.grid.depth) * tileSize
         let earth = ModelEntity(
             mesh: .generateBox(width: width, height: 0.3, depth: depth),
-            materials: [SimpleMaterial(color: PlatformColor(red: 0.45, green: 0.34, blue: 0.24, alpha: 1), roughness: 1, isMetallic: false)]
+            materials: [PaperMaterial.lit(PlatformColor(red: 0.45, green: 0.34, blue: 0.24, alpha: 1), roughness: 1)]
         )
         earth.position = [0, -0.153, 0] // just under the grass
         root.addChild(earth)
@@ -718,7 +718,7 @@ final class World {
 
     private func placeBushes() {
         let mesh = MeshResource.generateSphere(radius: 0.4)
-        let material = SimpleMaterial(color: PlatformColor(red: 0.2, green: 0.5, blue: 0.25, alpha: 1), roughness: 1.0, isMetallic: false)
+        let material = PaperMaterial.lit(PlatformColor(red: 0.2, green: 0.5, blue: 0.25, alpha: 1), roughness: 1)
 
         for tile in LotPlan.bushes.map({ Tile(x: $0.x, z: $0.y) }) {
             lot.grid.block(tile)
@@ -735,8 +735,8 @@ final class World {
     /// A character, with its head and nose named "Head" and "Nose", which
     /// the camera fades away as it comes into your own head.
     private static func makeCharacter(shirt: PlatformColor) -> Entity {
-        let skin = SimpleMaterial(color: PlatformColor(red: 0.96, green: 0.8, blue: 0.67, alpha: 1), roughness: 0.6, isMetallic: false)
-        let shirt = SimpleMaterial(color: shirt, roughness: 0.6, isMetallic: false)
+        let skin = PaperMaterial.lit(PlatformColor(red: 0.96, green: 0.8, blue: 0.67, alpha: 1), roughness: 0.6)
+        let shirt = PaperMaterial.lit(shirt, roughness: 0.6)
 
         let body = ModelEntity(mesh: .generateBox(width: 0.32, height: 0.6, depth: 0.22, cornerRadius: 0.08), materials: [shirt])
         body.position = [0, 0.4, 0]
@@ -761,9 +761,9 @@ final class World {
     /// A helper's sheep: about half as tall as a character and built the same
     /// way, facing +z like one, with a scarf in its agent's shirt colour.
     private static func makeSheep(scarf: PlatformColor) -> Entity {
-        let wool = SimpleMaterial(color: PlatformColor(red: 0.97, green: 0.96, blue: 0.92, alpha: 1), roughness: 0.9, isMetallic: false)
-        let face = SimpleMaterial(color: PlatformColor(red: 0.3, green: 0.27, blue: 0.27, alpha: 1), roughness: 0.6, isMetallic: false)
-        let scarf = SimpleMaterial(color: scarf, roughness: 0.6, isMetallic: false)
+        let wool = PaperMaterial.lit(PlatformColor(red: 0.97, green: 0.96, blue: 0.92, alpha: 1), roughness: 0.9)
+        let face = PaperMaterial.lit(PlatformColor(red: 0.3, green: 0.27, blue: 0.27, alpha: 1), roughness: 0.6)
+        let scarf = PaperMaterial.lit(scarf, roughness: 0.6)
 
         let sheep = Entity()
         sheep.name = "Sheep"
