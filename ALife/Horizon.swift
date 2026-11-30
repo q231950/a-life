@@ -67,8 +67,13 @@ enum Horizon {
         paintPines(with: &painter, random: &random)
         horizon.addChild(painter.makeEntity(named: "Land and sea", colors: Paint.allCases.map(\.color)))
         horizon.addChild(Skyline.make())
-        // Nothing painted on the walls should darken the lot.
-        horizon.visit { $0.components.set(DynamicLightShadowComponent(castsShadow: false)) }
+        // Nothing painted on the walls should darken the lot. It is drawn
+        // after the sun and the moon, so it covers them as they rise and set
+        // (see `SkyBox.order`).
+        horizon.visit {
+            $0.components.set(DynamicLightShadowComponent(castsShadow: false))
+            $0.components.set(ModelSortGroupComponent(group: SkyBox.order, order: SkyBox.worldOrder))
+        }
         return horizon
     }
 

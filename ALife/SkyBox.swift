@@ -6,11 +6,13 @@ import RealityKit
 
 /// The sky in the lot's box: painted on the walls, behind the world on them
 /// (see `Horizon`), and on a flat sky over the top, coloured from the
-/// horizon up, with the sun crossing it by day, the moon, with a soft glow
-/// round it, and the stars by night, and a few soft clouds drifting across
-/// it (see `Clouds`). Each is painted where you would see it from the
-/// middle of the lot (`HorizonPlan.skyPoint`). `DaySystem` keeps it, the
-/// sunlight and the world on the walls in step with the time of day, from
+/// horizon up, with the sun crossing it by day, the moon by night, and the
+/// stars, and a few soft clouds drifting across it (see `Clouds`). The sun
+/// and the moon are balls hanging just inside the sky, each with a soft
+/// halo painted on the sky round it; the rest is painted on the sky. Each
+/// is where you would see it from the middle of the lot
+/// (`HorizonPlan.skyPoint`). `DaySystem` keeps it, the sun's and the moon's
+/// light and the world on the walls in step with the time of day, from
 /// `DayClock`.
 @MainActor
 enum SkyBox {
@@ -18,24 +20,39 @@ enum SkyBox {
     /// the lot.
     nonisolated static let sunSize: Float = 0.062
     nonisolated static let moonSize: Float = 0.044
-    /// How far in from the sky the sun, the moon and the stars are painted,
-    /// in front of the sky but behind the world on the walls.
+    /// How far in from the sky the halos round the sun and the moon and the
+    /// stars are painted, in front of the sky but behind the world on the
+    /// walls, and the least gap between the sun or the moon and the sky.
     nonisolated static let bodyInset: Float = 0.03
     nonisolated static let starInset: Float = 0.02
-    /// The clouds are in front of the sun, the moon and the stars, and
-    /// behind the world on the walls, which starts 5 cm in.
+    /// The clouds are in front of the halos and the stars, and behind the
+    /// world on the walls, which starts 5 cm in.
     nonisolated static let cloudInset: Float = 0.04
-    /// How wide the moon's glow is, as many times the moon's own size.
+    /// How wide the sun's halo and the moon's glow are, as many times the
+    /// sun's or the moon's own size.
+    nonisolated static let sunHaloSize: Float = 4.5
     nonisolated static let moonGlowSize: Float = 3.2
 
-    /// The order the sky's see-through parts are drawn in, back to front:
-    /// the stars, the moon's glow, the sun and the moon, the clouds, and
-    /// the shading along the box's edges (see `BoxEdges`).
+    /// The order the sky and what is in it are drawn in, back to front: the
+    /// sky, the stars, the halos, the sun and the moon, the world on the
+    /// walls (see `Horizon`), the clouds, and the shading along the box's
+    /// edges (see `BoxEdges`). The sun and the moon hang well in front of
+    /// the walls but don't mark how near they are, so the world on the
+    /// walls, drawn after them, still covers them as they rise and set, and
+    /// so do the clouds.
     static let order = ModelSortGroup()
+    static let skyOrder: Int32 = 0
+    static let starOrder: Int32 = 1
+    static let haloOrder: Int32 = 2
+    static let bodyOrder: Int32 = 3
+    static let worldOrder: Int32 = 4
+    static let cloudOrder: Int32 = 5
+    static let edgeOrder: Int32 = 6
 
-    /// The sky, which lights the lot with `sunlight`, and with a soft light
-    /// from all round that every entity under `root` takes in.
-    static func make(sunlight: DirectionalLight, root: Entity) -> Entity {
+    /// The sky, which lights the lot with `sunlight` by day and `moonlight`
+    /// by night, on top of a soft light from all round that every entity
+    /// under `root` takes in, which stays the main light at every hour.
+    static func make(sunlight: DirectionalLight, moonlight: DirectionalLight, root: Entity) -> Entity {
         let sky = Entity()
         sky.name = "Sky"
 
@@ -44,18 +61,22 @@ enum SkyBox {
         if let gradient {
             paint.color = .init(tint: .white, texture: .init(gradient))
         }
-        sky.addChild(makeSky(material: paint))
+        let painted = makeSky(material: paint)
+        painted.components.set(ModelSortGroupComponent(group: order, order: skyOrder))
+        sky.addChild(painted)
 
-        let disc = makeDisc()
-        let sun = ModelEntity(mesh: disc, materials: [UnlitMaterial(applyPostProcessToneMap: false)])
+        let ball = makeBall()
+        let sun = ModelEntity(mesh: ball, materials: [makeFace(makeGrey(width: faceSize, height: faceSize, value: sunFace))])
         sun.name = "Sun"
         sky.addChild(sun)
+        let sunHalo = makeHalo(named: "Sun halo", size: sunHaloSize, tint: [1, 0.93, 0.75])
+        sky.addChild(sunHalo)
 
-        let moon = ModelEntity(mesh: disc, materials: [UnlitMaterial(applyPostProcessToneMap: false)])
+        let moon = ModelEntity(mesh: ball, materials: [makeFace(makeGrey(width: faceSize, height: faceSize, value: moonFace))])
         moon.name = "Moon"
         sky.addChild(moon)
-        let moonGlow = makeMoonGlow()
-        moon.addChild(moonGlow)
+        let moonGlow = makeHalo(named: "Moon glow", size: moonGlowSize, tint: [0.75, 0.8, 1])
+        sky.addChild(moonGlow)
 
         var starMaterial = UnlitMaterial(applyPostProcessToneMap: false)
         starMaterial.color = .init(tint: PlatformColor(SIMD3(0.95, 0.96, 1)))
@@ -69,19 +90,26 @@ enum SkyBox {
         let clouds = makeClouds()
         sky.addChild(clouds)
 
-        // The stars first, then the moon's glow, the sun and the moon, and
-        // the clouds in front of them all.
-        stars.components.set(ModelSortGroupComponent(group: order, order: 0))
-        for body in [sun, moon, moonGlow] {
-            body.components.set(ModelSortGroupComponent(group: order, order: body === moonGlow ? 1 : 2))
+        // The stars first, then the halos, the sun and the moon, and the
+        // clouds in front of them all.
+        stars.components.set(ModelSortGroupComponent(group: order, order: starOrder))
+        for halo in [sunHalo, moonGlow] {
+            halo.components.set(ModelSortGroupComponent(group: order, order: haloOrder))
         }
-        clouds.components.set(ModelSortGroupComponent(group: order, order: 3))
+        for body in [sun, moon] {
+            body.components.set(ModelSortGroupComponent(group: order, order: bodyOrder))
+        }
+        clouds.components.set(ModelSortGroupComponent(group: order, order: cloudOrder))
 
-        // A soft light from all round, the sky's and the ground's, which
-        // dims at night.
+        // A soft light from all round, the sky's and the ground's: pale by
+        // day, and a dimmer, cool blue at night.
         let ambience = Entity()
         ambience.name = "Ambience"
-        if let image = makeAmbienceImage(), let environment = try? EnvironmentResource(equirectangular: image) {
+        let dayAmbience = makeAmbienceImage(sky: ([0.78, 0.84, 0.9], [0.55, 0.7, 0.92]), ground: ([0.5, 0.52, 0.42], [0.35, 0.32, 0.26]))
+            .flatMap { try? EnvironmentResource(equirectangular: $0) }
+        let nightAmbience = makeAmbienceImage(sky: ([0.42, 0.5, 0.72], [0.32, 0.4, 0.68]), ground: ([0.22, 0.25, 0.33], [0.16, 0.18, 0.25]))
+            .flatMap { try? EnvironmentResource(equirectangular: $0) }
+        if let environment = dayAmbience ?? nightAmbience {
             ambience.components.set(ImageBasedLightComponent(source: .single(environment)))
             root.components.set(ImageBasedLightReceiverComponent(imageBasedLight: ambience))
         }
@@ -91,13 +119,17 @@ enum SkyBox {
         sky.components.set(SkyComponent(
             clock: SkyClock(),
             sunlight: sunlight,
+            moonlight: moonlight,
             gradient: gradient,
             sun: sun,
+            sunHalo: sunHalo,
             moon: moon,
             moonGlow: moonGlow,
             stars: stars,
             clouds: clouds,
-            ambience: ambience
+            ambience: ambience,
+            dayAmbience: dayAmbience,
+            nightAmbience: nightAmbience
         ))
         return sky
     }
@@ -166,16 +198,20 @@ enum SkyBox {
         return try? TextureResource(image: image, options: .init(semantic: .color, mipmapsMode: .none))
     }
 
-    /// What the soft light from all round comes from: a pale sky over
-    /// green and brown ground.
-    private static func makeAmbienceImage() -> CGImage? {
+    /// What the soft light from all round comes from: a sky, from its colour
+    /// at the horizon to its colour straight up, over ground, from its
+    /// colour at the horizon to its colour straight down.
+    private static func makeAmbienceImage(
+        sky: (horizon: SIMD3<Float>, top: SIMD3<Float>),
+        ground: (horizon: SIMD3<Float>, bottom: SIMD3<Float>)
+    ) -> CGImage? {
         let width = 64, height = 32
         var pixels = [UInt8](repeating: 255, count: width * height * 4)
         for row in 0..<height {
             let up = 1 - Float(row) / Float(height - 1) * 2 // 1 at the top, -1 at the bottom
             let color = up > 0
-                ? mix(SIMD3<Float>(0.78, 0.84, 0.9), SIMD3(0.55, 0.7, 0.92), up)
-                : mix(SIMD3<Float>(0.5, 0.52, 0.42), SIMD3(0.35, 0.32, 0.26), -up)
+                ? mix(sky.horizon, sky.top, up)
+                : mix(ground.horizon, ground.bottom, -up)
             for column in 0..<width {
                 let index = (row * width + column) * 4
                 pixels[index] = UInt8(color.x * 255)
@@ -269,24 +305,135 @@ enum SkyBox {
         return sky
     }
 
-    /// A round disc of radius 1, facing +z, for the sun and the moon.
-    private static func makeDisc() -> MeshResource {
-        var batch = MeshBatch(parts: 1)
-        let sides = 32
-        for side in 0..<sides {
-            let a = Float(side) / Float(sides) * 2 * .pi, b = Float(side + 1) / Float(sides) * 2 * .pi
-            batch.addTriangle(.zero, [cos(a), sin(a), 0], [cos(b), sin(b), 0], facing: [0, 0, 1], part: 0)
+    // MARK: The sun and the moon
+
+    /// A ball of radius 1 for the sun and the moon, its front (+z) to face
+    /// the middle of the lot, with its face's picture laid over it as seen
+    /// from straight in front, so the face looks as drawn from there.
+    private static func makeBall() -> MeshResource {
+        let rings = 24, segments = 32
+        var positions: [SIMD3<Float>] = [], coordinates: [SIMD2<Float>] = []
+        var indices: [UInt32] = []
+        for ring in 0...rings {
+            let polar = Float(ring) / Float(rings) * .pi // from straight up
+            for segment in 0...segments {
+                let around = Float(segment) / Float(segments) * 2 * .pi
+                let point = SIMD3<Float>(sin(polar) * sin(around), cos(polar), sin(polar) * cos(around))
+                positions.append(point)
+                coordinates.append([point.x * 0.5 + 0.5, point.y * 0.5 + 0.5])
+            }
         }
-        return batch.makeMesh(named: "Disc") ?? .generatePlane(width: 2, height: 2, cornerRadius: 1)
+        for ring in 0..<rings {
+            for segment in 0..<segments {
+                let a = UInt32(ring * (segments + 1) + segment), b = a + 1
+                let c = a + UInt32(segments + 1), d = c + 1
+                for triangle in [[a, b, c], [b, d, c]] {
+                    let corners = triangle.map { positions[Int($0)] }
+                    let cross = simd_cross(corners[1] - corners[0], corners[2] - corners[0])
+                    // The points at the poles.
+                    guard simd_length_squared(cross) > 1e-12 else { continue }
+                    // Wound to face outwards.
+                    let outward = corners[0] + corners[1] + corners[2]
+                    indices += simd_dot(cross, outward) > 0 ? triangle : [triangle[0], triangle[2], triangle[1]]
+                }
+            }
+        }
+        var descriptor = MeshDescriptor(name: "Ball")
+        descriptor.positions = MeshBuffers.Positions(positions)
+        descriptor.normals = MeshBuffers.Normals(positions)
+        descriptor.textureCoordinates = MeshBuffers.TextureCoordinates(coordinates)
+        descriptor.primitives = .triangles(indices)
+        return (try? MeshResource.generate(from: [descriptor])) ?? .generateSphere(radius: 1)
     }
 
-    /// Puts the sun's or the moon's disc on the sky where it is seen in
+    /// How many pixels across the pictures of the sun's and the moon's
+    /// faces are.
+    nonisolated private static let faceSize = 128
+
+    /// Where a pixel of a face's picture is on the face, from -1 to 1
+    /// across and up, and how far from its middle, out to 1 at its edge.
+    nonisolated private static func faceSpot(_ column: Int, _ row: Int) -> (x: Float, y: Float, out: Float) {
+        let x = (Float(column) + 0.5) / Float(faceSize) * 2 - 1
+        let y = 1 - (Float(row) + 0.5) / Float(faceSize) * 2
+        return (x, y, min(1, (x * x + y * y).squareRoot()))
+    }
+
+    /// The sun's face: brightest in the middle, a little dimmer towards its
+    /// edge, as the real one is.
+    nonisolated private static func sunFace(_ column: Int, _ row: Int) -> Float {
+        let out = faceSpot(column, row).out
+        return 0.8 + 0.2 * pow(max(0, 1 - out * out), 0.4)
+    }
+
+    /// The darker seas on the moon's face, and a bright crater or two: where
+    /// each is, how far it reaches, and how much darker it makes the moon.
+    nonisolated private static let maria: [(x: Float, y: Float, reach: Float, depth: Float)] = [
+        (-0.25, 0.3, 0.3, 0.22), (0.15, 0.4, 0.22, 0.18), (0.3, 0.05, 0.25, 0.2),
+        (-0.05, -0.15, 0.2, 0.15), (-0.4, -0.2, 0.18, 0.14), (0.2, -0.45, 0.14, 0.12),
+        (0.05, -0.7, 0.07, -0.12), (-0.55, 0.45, 0.05, -0.08),
+    ]
+
+    /// The moon's face: pale grey, with its darker seas, a fine grain, and
+    /// shading towards its edge, so it looks like a ball rather than a disc.
+    nonisolated private static func moonFace(_ column: Int, _ row: Int) -> Float {
+        let (x, y, out) = faceSpot(column, row)
+        var dark: Float = 0
+        for sea in maria {
+            let gap = ((x - sea.x) * (x - sea.x) + (y - sea.y) * (y - sea.y)) / (sea.reach * sea.reach)
+            dark += sea.depth * exp(-gap)
+        }
+        let hash = (column &* 73_856_093) ^ (row &* 19_349_663)
+        let grain = Float((hash >> 3) & 255) / 255 * 0.06 - 0.03
+        let edge = 0.78 + 0.22 * max(0, 1 - out * out).squareRoot()
+        return (0.92 - min(0.35, dark) + grain) * edge
+    }
+
+    /// What the sun or the moon is drawn in: its face, lit by itself, not
+    /// toned down with the rest of the scene. It doesn't mark how near it
+    /// is, so the world on the walls, drawn after it, covers it.
+    private static func makeFace(_ face: TextureResource?) -> UnlitMaterial {
+        var material = UnlitMaterial(applyPostProcessToneMap: false)
+        if let face {
+            material.color = .init(tint: .white, texture: .init(face))
+        }
+        material.writesDepth = false
+        return material
+    }
+
+    /// Hangs the sun or the moon where it is seen in `direction` from the
+    /// middle of the lot, as big as it looks from there, as far out as it
+    /// goes while keeping clear of the walls and the top of the sky, and
+    /// turned to face the middle of the lot, upright.
+    nonisolated static func place(_ body: Entity, toward direction: SIMD3<Float>, size: Float) {
+        let way = simd_normalize(direction), centre = HorizonPlan.skyCentre
+        let half = HorizonPlan.halfWidth
+        // How far it is from the middle, for each unit of its radius.
+        let radius = size / 2
+        // As far as it goes before it comes within its own radius, and a
+        // little more, of the top or any wall.
+        let gaps: [(room: Float, along: Float)] = [
+            (HorizonPlan.wallHeight - centre.y, max(0, way.y)),
+            (half - centre.x * (way.x < 0 ? -1 : 1), abs(way.x)),
+            (half - centre.z * (way.z < 0 ? -1 : 1), abs(way.z)),
+        ]
+        let distance = gaps.map { ($0.room - bodyInset) / ($0.along + radius) }.min() ?? 1
+        body.position = centre + way * distance
+        body.scale = .one * (radius * distance)
+
+        // Its front to the middle of the lot, its top up.
+        let front = -way
+        let up: SIMD3<Float> = abs(front.y) > 0.99 ? [1, 0, 0] : [0, 1, 0]
+        let side = simd_normalize(simd_cross(up, front))
+        body.orientation = simd_quatf(simd_float3x3(side, simd_cross(front, side), front))
+    }
+
+    /// Paints a halo on the sky round where the sun or the moon is seen in
     /// `direction`, as big as it looks from the middle of the lot.
-    nonisolated static func paint(_ body: Entity, toward direction: SIMD3<Float>, size: Float) {
+    nonisolated static func paint(_ halo: Entity, toward direction: SIMD3<Float>, size: Float) {
         let (point, inward) = HorizonPlan.skyPoint(direction: direction)
-        body.position = point + inward * bodyInset
-        body.orientation = facing(inward)
-        body.scale = .one * (size / 2 * simd_distance(point, HorizonPlan.skyCentre))
+        halo.position = point + inward * bodyInset
+        halo.orientation = facing(inward)
+        halo.scale = .one * (size / 2 * simd_distance(point, HorizonPlan.skyCentre))
     }
 
     /// Turns something facing +z to face `inward`.
@@ -294,24 +441,27 @@ enum SkyBox {
         inward.z < -0.5 ? simd_quatf(angle: .pi, axis: [0, 1, 0]) : simd_quatf(from: [0, 0, 1], to: inward)
     }
 
-    /// A soft glow round the moon, as a child of its disc, a little behind
-    /// it.
-    private static func makeMoonGlow() -> ModelEntity {
+    /// A soft halo in `tint`, `size` times as wide as the sun or the moon it
+    /// goes round, painted on the sky behind it. It is clear over the sun or
+    /// the moon itself, which is drawn after it, so it never washes over its
+    /// face, and fades out from its edge.
+    private static func makeHalo(named name: String, size: Float, tint: SIMD3<Float>) -> ModelEntity {
         var material = UnlitMaterial(applyPostProcessToneMap: false)
-        material.color = .init(tint: PlatformColor(SIMD3(0.75, 0.8, 1)))
-        let size = 64
-        let falloff = makeGrey(width: size, height: size) { column, row in
-            let x = (Float(column) + 0.5) / Float(size) * 2 - 1, y = (Float(row) + 0.5) / Float(size) * 2 - 1
-            let t = min(1, (x * x + y * y).squareRoot())
-            return (1 - t) * (1 - t)
+        material.color = .init(tint: PlatformColor(tint))
+        material.writesDepth = false
+        let pixels = 64, inner = 1 / size
+        let falloff = makeGrey(width: pixels, height: pixels) { column, row in
+            let x = (Float(column) + 0.5) / Float(pixels) * 2 - 1, y = (Float(row) + 0.5) / Float(pixels) * 2 - 1
+            let out = min(1, (x * x + y * y).squareRoot())
+            let fade = max(0, 1 - (out - inner) / (1 - inner))
+            return smoothstep(inner * 0.8, inner, out) * fade * fade
         }
         if let falloff {
             material.blending = .transparent(opacity: .init(scale: 0, texture: .init(falloff)))
         }
-        let glow = ModelEntity(mesh: .generatePlane(width: 2 * moonGlowSize, height: 2 * moonGlowSize), materials: [material])
-        glow.name = "Moon glow"
-        glow.position = [0, 0, -0.004]
-        return glow
+        let halo = ModelEntity(mesh: .generatePlane(width: 2 * size, height: 2 * size), materials: [material])
+        halo.name = name
+        return halo
     }
 
     // MARK: Clouds
@@ -476,18 +626,25 @@ struct SkyComponent: Component {
     /// The time of day the sky shows: the lot's day for the usage window,
     /// easing over to a new one when it changes.
     var clock: SkyClock
-    /// The light from the sun by day, and from the moon by night.
+    /// The light from the sun by day, which casts the shadows.
     let sunlight: DirectionalLight
+    /// The dim blue light from the moon by night.
+    let moonlight: DirectionalLight
     /// The sky's colours, drawn again as the day goes on.
     let gradient: TextureResource?
     let sun: ModelEntity
+    /// The soft halo round the sun.
+    let sunHalo: ModelEntity
     let moon: ModelEntity
     /// The soft glow round the moon.
     let moonGlow: ModelEntity
     let stars: ModelEntity
     let clouds: ModelEntity
-    /// The soft light from all round.
+    /// The soft light from all round, and what it comes from by day and by
+    /// night, which it blends between.
     let ambience: Entity
+    let dayAmbience: EnvironmentResource?
+    let nightAmbience: EnvironmentResource?
     /// When the sky was last brought up to date.
     var updated: Date?
     /// How far round the stars were turned when they were last painted.

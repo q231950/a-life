@@ -87,7 +87,7 @@ enum BoxEdges {
         }
         edges.components.set(BoxEdgesComponent())
         edges.components.set(DynamicLightShadowComponent(castsShadow: false))
-        edges.components.set(ModelSortGroupComponent(group: SkyBox.order, order: 4))
+        edges.components.set(ModelSortGroupComponent(group: SkyBox.order, order: SkyBox.edgeOrder))
         return edges
     }
 
