@@ -74,8 +74,10 @@ final class World {
 
         let sun = Self.makeSun()
         root.addChild(sun)
+        let moon = Self.makeMoon()
+        root.addChild(moon)
         root.addChild(Horizon.make())
-        let sky = SkyBox.make(sunlight: sun, root: root)
+        let sky = SkyBox.make(sunlight: sun, moonlight: moon, root: root)
         self.sky = sky
         root.addChild(sky)
         root.addChild(BoxEdges.make())
@@ -802,14 +804,28 @@ final class World {
         return sheep
     }
 
-    /// The sunlight, which `DaySystem` moves across the sky and turns into
-    /// moonlight at night.
+    /// The sunlight, which `DaySystem` moves across the sky with the sun and
+    /// fades out once it has set. It shines on top of the soft light from
+    /// all round, and is the only light that casts shadows.
     private static func makeSun() -> DirectionalLight {
         let sun = DirectionalLight()
-        sun.light.intensity = 4000
+        sun.name = "Sunlight"
+        sun.light.intensity = 2800
         sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: 80, depthBias: 2)
         sun.look(at: .zero, from: [6, 10, 4], relativeTo: nil)
         return sun
+    }
+
+    /// The moonlight, dim and blue, which `DaySystem` moves across the sky
+    /// with the moon and fades in at night, on top of the soft light from
+    /// all round. It casts no shadows.
+    private static func makeMoon() -> DirectionalLight {
+        let moon = DirectionalLight()
+        moon.name = "Moonlight"
+        moon.light.intensity = 0
+        moon.light.color = PlatformColor(SIMD3<Float>(0.62, 0.72, 1))
+        moon.look(at: .zero, from: [-6, 10, -4], relativeTo: nil)
+        return moon
     }
 }
 

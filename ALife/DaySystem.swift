@@ -152,11 +152,13 @@ struct PaintComponent: Component {
 }
 
 /// Twice a second, brings the day up to date from `DayClock`: the sun
-/// crossing the sky from east to west, warm at dawn and dusk, the moon and
-/// the stars coming out at night with a dim blue moonlight, the sky's
-/// colours, the clouds' light, the light on the world painted on the walls
-/// and on the box's edges, the city's windows lighting up, and the bulb over
-/// your head coming on from 7pm until 6am. The clouds
+/// crossing the sky from east to west with its light, warm at dawn and
+/// dusk, the moon and the stars coming out at night with a dim blue
+/// moonlight, both on top of a soft light from all round that dims and
+/// turns blue at night but never goes dark, the sky's colours, the clouds'
+/// light, the light on the world painted on the walls and on the box's
+/// edges, the city's windows lighting up, and the bulb over your head
+/// coming on from 7pm until 6am. The clouds
 /// drift every frame, so they glide rather than step. While the sky eases
 /// over to a new usage window, it is brought up to date every frame, so the
 /// sun sweeps rather than steps.
@@ -170,9 +172,14 @@ struct DaySystem: System {
     /// hours, so the sun moves only a little in between.
     private static let interval: TimeInterval = 0.5
 
-    /// How bright the sunlight is at noon, and the moonlight at midnight, in lux.
-    private static let sunlight: Float = 4000
-    private static let moonlight: Float = 350
+    /// How bright the sunlight is at noon, and the moonlight at midnight, in
+    /// lux, on top of the soft light from all round.
+    private static let sunlight: Float = 2800
+    private static let moonlight: Float = 500
+    /// How much the soft light from all round dims at night, as an exponent
+    /// of 2, and how much of that the moon gives back once it's up.
+    private static let nightDimming: Float = -1
+    private static let moonBrightening: Float = 0.25
 
     init(scene: RealityKit.Scene) {}
 
@@ -242,19 +249,34 @@ struct DaySystem: System {
             try? gradient.replace(withImage: image, options: .init(semantic: .color, mipmapsMode: .none))
         }
 
-        // The sun's disc, and the moon's, painted on the sky.
+        // The sun and the moon, each a ball hanging just inside the sky,
+        // with its halo painted on the sky behind it.
+        let sunColor = SkyBox.sunColor(in: sky)
         state.sun.isEnabled = sunElevation > -5
-        SkyBox.paint(state.sun, toward: sun, size: SkyBox.sunSize)
-        var sunMaterial = UnlitMaterial(applyPostProcessToneMap: false)
-        sunMaterial.color = .init(tint: PlatformColor(SkyBox.sunColor(in: sky)))
-        state.sun.model?.materials = [sunMaterial]
+        state.sunHalo.isEnabled = state.sun.isEnabled
+        SkyBox.place(state.sun, toward: sun, size: SkyBox.sunSize)
+        SkyBox.paint(state.sunHalo, toward: sun, size: SkyBox.sunSize)
+        if var face = state.sun.model?.materials.first as? UnlitMaterial {
+            face.color.tint = PlatformColor(sunColor)
+            state.sun.model?.materials = [face]
+        }
+        if var halo = state.sunHalo.model?.materials.first as? UnlitMaterial, case .transparent(var opacity) = halo.blending {
+            halo.color.tint = PlatformColor(sunColor)
+            opacity.scale = 0.45 + 0.2 * Float(sky.glow)
+            halo.blending = .transparent(opacity: opacity)
+            state.sunHalo.model?.materials = [halo]
+        }
 
         state.moon.isEnabled = sunElevation < 5
-        SkyBox.paint(state.moon, toward: moon, size: SkyBox.moonSize)
-        var moonMaterial = UnlitMaterial(applyPostProcessToneMap: false)
-        moonMaterial.color = .init(tint: PlatformColor(SIMD3(0.92, 0.93, 0.98)))
-        moonMaterial.blending = .transparent(opacity: .init(floatLiteral: 1 - 0.75 * daylight))
-        state.moon.model?.materials = [moonMaterial]
+        state.moonGlow.isEnabled = state.moon.isEnabled
+        SkyBox.place(state.moon, toward: moon, size: SkyBox.moonSize)
+        SkyBox.paint(state.moonGlow, toward: moon, size: SkyBox.moonSize)
+        if var face = state.moon.model?.materials.first as? UnlitMaterial {
+            // Faint against the sky while it's light, as if see-through.
+            let behind = SkyBox.color(at: asin(max(-1, min(1, moon.y))), in: sky)
+            face.color.tint = PlatformColor(SkyBox.mix(behind, SIMD3(0.92, 0.93, 0.98), 1 - 0.75 * daylight))
+            state.moon.model?.materials = [face]
+        }
         if var glow = state.moonGlow.model?.materials.first as? UnlitMaterial, case .transparent(var opacity) = glow.blending {
             opacity.scale = 0.32 * (1 - daylight)
             glow.blending = .transparent(opacity: opacity)
@@ -285,32 +307,40 @@ struct DaySystem: System {
             state.clouds.model?.materials = [clouds]
         }
 
-        // The light on the lot: the sun's, warm while it is low, until it
-        // is well down, then the moon's, dim and blue. It never comes from
-        // lower than a little over the horizon, so shadows don't stretch
-        // right across the lot.
-        let light = state.sunlight
-        let isSunlit = sunElevation > -6
-        let from = isSunlit ? sun : moon
-        let lowest: Float = 12 * .pi / 180
-        let flat = simd_normalize(SIMD3(from.x, 0, from.z) + [0.0001, 0, 0])
-        let elevation = max(asin(max(-1, min(1, from.y))), lowest)
-        let direction = flat * cos(elevation) + [0, sin(elevation), 0]
-        light.look(at: .zero, from: direction * 10, relativeTo: light.parent)
-        if isSunlit {
-            let height = SkyBox.smoothstep(0, 35, sunElevation)
-            light.light.intensity = Self.sunlight * (0.4 + 0.6 * height) * daylight
-            light.light.color = PlatformColor(SkyBox.mix(SIMD3(1, 0.68, 0.45), SIMD3(1, 0.98, 0.94), SkyBox.smoothstep(2, 25, sunElevation)))
-        } else {
-            light.light.intensity = Self.moonlight * moonlight * SkyBox.smoothstep(-6, -12, sunElevation)
-            light.light.color = PlatformColor(SIMD3(0.62, 0.72, 1))
-        }
+        // The sun's light, warm while it is low, which goes out once the sun
+        // is well down, and the moon's, dim and blue, which comes up with
+        // the moon at night. Each comes from its own body, on top of the
+        // soft light from all round.
+        aim(state.sunlight, from: sun)
+        let height = SkyBox.smoothstep(0, 35, sunElevation)
+        state.sunlight.light.intensity = Self.sunlight * (0.4 + 0.6 * height) * daylight
+        state.sunlight.light.color = PlatformColor(SkyBox.mix(SIMD3(1, 0.68, 0.45), SIMD3(1, 0.98, 0.94), SkyBox.smoothstep(2, 25, sunElevation)))
 
-        // The soft light from all round: full by day, a little at night.
+        aim(state.moonlight, from: moon)
+        state.moonlight.light.intensity = Self.moonlight * moonlight * (1 - daylight)
+
+        // The soft light from all round, the main light at every hour: pale
+        // and full by day, a cooler blue and somewhat dimmer at night, a
+        // little brighter while the moon is up.
         if var ambience = state.ambience.components[ImageBasedLightComponent.self] {
-            ambience.intensityExponent = -2.6 * (1 - daylight) + 0.6 * moonlight * (1 - daylight)
+            let night = 1 - daylight
+            if let day = state.dayAmbience, let dark = state.nightAmbience {
+                ambience.source = .blend(day, dark, night)
+            }
+            ambience.intensityExponent = (Self.nightDimming + Self.moonBrightening * moonlight) * night
             state.ambience.components.set(ambience)
         }
+    }
+
+    /// Points `light` at the lot from `direction`, but never from lower than
+    /// a little over the horizon, so shadows don't stretch right across the
+    /// lot.
+    private func aim(_ light: DirectionalLight, from direction: SIMD3<Float>) {
+        let lowest: Float = 12 * .pi / 180
+        let flat = simd_normalize(SIMD3(direction.x, 0, direction.z) + [0.0001, 0, 0])
+        let elevation = max(asin(max(-1, min(1, direction.y))), lowest)
+        let from = flat * cos(elevation) + [0, sin(elevation), 0]
+        light.look(at: .zero, from: from * 10, relativeTo: light.parent)
     }
 
     /// Slides the clouds round the sky as far as they have drifted.
