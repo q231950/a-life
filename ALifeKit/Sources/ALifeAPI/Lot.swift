@@ -228,10 +228,27 @@ public struct Lot: Codable, Equatable, Sendable {
     public var items: [LotItem]
     /// What couldn't be put on the lot, and why, one line per file.
     public var problems: [String]
+    /// The buildings you have chosen a spot for, which the Builder is yet to
+    /// build. Their tiles are kept for them. Empty from servers from before
+    /// there were blueprints.
+    public var blueprints: [Blueprint]
 
-    public init(revision: Int = 0, items: [LotItem] = [], problems: [String] = []) {
+    public init(revision: Int = 0, items: [LotItem] = [], problems: [String] = [], blueprints: [Blueprint] = []) {
         self.revision = revision
         self.items = items
         self.problems = problems
+        self.blueprints = blueprints
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case revision, items, problems, blueprints
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        revision = try container.decode(Int.self, forKey: .revision)
+        items = try container.decode([LotItem].self, forKey: .items)
+        problems = try container.decode([String].self, forKey: .problems)
+        blueprints = try container.decodeIfPresent([Blueprint].self, forKey: .blueprints) ?? []
     }
 }
