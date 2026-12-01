@@ -112,14 +112,64 @@ public final class AgentSession {
 
     // MARK: Talking to the character
 
-    /// Says something to the character. Works while it is busy, too: it
-    /// answers at its next step.
-    public func send(_ text: String) async {
+    /// Says something to the character, and hands it `attachments`, if any:
+    /// each is uploaded first, then the message goes with them. Works while
+    /// it is busy, too: it answers at its next step.
+    ///
+    /// If a file is too big, or can't be uploaded, nothing is sent, and
+    /// `lastError` says which file and why. Returns whether it was sent, so
+    /// the draft and the attachments can stay if it wasn't.
+    @discardableResult
+    public func send(_ text: String, attachments: [PendingAttachment] = []) async -> Bool {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty || !attachments.isEmpty else { return false }
+        if let tooBig = attachments.first(where: { Upload.isTooBig($0.data.count) }) {
+            lastError = Upload.tooBig(tooBig.filename, size: tooBig.data.count)
+            return false
+        }
         isCatchingUp = false // you're back with it
         finishedWhileAway = []
-        await perform { try await $0.sendMessage(text, to: self.id) }
+        guard let client else {
+            lastError = "Not connected to a server."
+            return false
+        }
+        var ids: [String] = []
+        for attachment in attachments {
+            do {
+                let upload = try await client.upload(attachment.data, filename: attachment.filename, contentType: attachment.contentType, to: id)
+                ids.append(upload.id)
+            } catch {
+                lastError = "Couldn't hand over “\(attachment.filename)”: \(error.localizedDescription)"
+                return false
+            }
+        }
+        await perform { try await $0.sendMessage(text, attachments: ids, to: self.id) }
+        return lastError == nil
+    }
+
+    /// Says that the file you picked, `filename`, of `size` bytes, is too
+    /// big to hand over, before it is even read.
+    public func refuse(_ filename: String, size: Int) {
+        lastError = Upload.tooBig(filename, size: size)
+    }
+
+    /// Says that the file you picked, `filename`, couldn't be read, and why.
+    public func couldNotRead(_ filename: String, because error: Error) {
+        lastError = "Couldn't read “\(filename)”: \(error.localizedDescription)"
+    }
+
+    /// Where a file handed over in this conversation can be fetched from,
+    /// or `nil` while there's no server.
+    public func url(of upload: Upload) -> URL? {
+        client?.uploadURL(upload.id, in: id)
+    }
+
+    /// A file handed over in this conversation, fetched from the server.
+    /// Throws once the conversation has been started over, or with no
+    /// server.
+    public func contents(of upload: Upload) async throws -> Data {
+        guard let client else { throw ALifeClientError.server(status: 0, reason: "Not connected to a server.") }
+        return try await client.uploadedFile(upload.id, in: id)
     }
 
     /// Stops whatever the character is doing.

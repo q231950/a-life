@@ -521,6 +521,10 @@ private struct ConversationView: View {
     @Environment(\.narrator) private var narrator
     let session: AgentSession
     @State private var draft = ""
+    /// The pictures, videos and files to hand over with what you say next.
+    @State private var attachments: [PendingAttachment] = []
+    /// Whether the files are on their way, which takes a moment.
+    @State private var isSending = false
     @FocusState private var draftIsFocused: Bool
 
     private var isConnected: Bool { server.phase == .live }
@@ -579,19 +583,26 @@ private struct ConversationView: View {
                 .disabled(session.isWaitingForYou || !isConnected)
             }
 
+            // What you picked to hand over with your next message.
+            if !attachments.isEmpty {
+                AttachmentChips(attachments: $attachments)
+                    .disabled(isSending)
+            }
+
             HStack {
                 // Works while the character is busy, too: it answers at its
                 // next step. Not while it waits for an answer, though.
                 Group {
+                    AttachButton(session: session, attachments: $attachments)
                     TextField(prompt, text: $draft)
                         .textFieldStyle(.roundedBorder)
                         .focused($draftIsFocused)
                         .onSubmit(send)
                     Button("Send", systemImage: "paperplane.fill", action: send)
                         .labelStyle(.iconOnly)
-                        .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(!canSend)
                 }
-                .disabled(session.isWaitingForYou)
+                .disabled(session.isWaitingForYou || isSending)
                 // Stopping while it waits withdraws the request, too.
                 if session.status == .running || session.isWaitingForYou {
                     Button("Stop", systemImage: "stop.fill") {
@@ -604,13 +615,29 @@ private struct ConversationView: View {
         }
     }
 
+    /// Whether there is anything to send: something said, files, or both.
+    private var canSend: Bool {
+        !draft.trimmingCharacters(in: .whitespaces).isEmpty || !attachments.isEmpty
+    }
+
+    /// Sends what you said and the files you picked. If they can't be sent,
+    /// they're put back, for you to try again.
     private func send() {
+        guard canSend, !isSending else { return }
         let text = draft
-        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        let files = attachments
         draft = ""
+        attachments = []
         // Something new to do: whatever it rang about can wait.
         narrator?.hangUp(on: session.id)
-        Task { await session.send(text) }
+        isSending = !files.isEmpty // uploading takes a moment
+        Task {
+            let sent = await session.send(text, attachments: files)
+            isSending = false
+            guard !sent else { return }
+            if draft.isEmpty { draft = text }
+            if attachments.isEmpty { attachments = files }
+        }
     }
 }
 
@@ -698,6 +725,8 @@ private struct ConversationHistory: View {
                                 ApprovalRow(session: session, approval: approval, outcome: outcome, canAnswer: server.phase == .live) {
                                     shownStep = ShownStep(id: entry.id)
                                 }
+                            case .upload(let upload):
+                                UploadRow(session: session, upload: upload) { shownStep = ShownStep(id: entry.id) }
                             }
                         }
                         .id(entry.id)
@@ -879,9 +908,10 @@ private struct ShownStep: Identifiable {
     let id: String
 }
 
-/// A step the character took, in full: a tool it used, or a request for a
-/// yes or no and what became of it, which can be answered here too while it
-/// waits. It follows the conversation, so an answer given elsewhere shows.
+/// A step the character took, in full: a tool it used, a request for a yes
+/// or no and what became of it, which can be answered here too while it
+/// waits, or a file handed over, by you or by the character. It follows the
+/// conversation, so an answer given elsewhere shows.
 private struct StepDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let session: AgentSession
@@ -912,6 +942,8 @@ private struct StepDetailView: View {
                             ApprovalButtons(session: session, approval: approval) { dismiss() }
                                 .disabled(!canAnswer)
                         }
+                    } else if case .upload(let upload)? = entry {
+                        UploadDetail(session: session, upload: upload)
                     } else {
                         // Messages are shown in full already; this is one
                         // that went when the character started over.
@@ -941,15 +973,18 @@ private struct StepDetailView: View {
 }
 
 /// What a step was, and its input in full, with a button to copy it as
-/// written, Markdown's marks and all.
-private struct StepInput: View {
+/// written, Markdown's marks and all. Also shows a text file handed over,
+/// without a title.
+struct StepInput: View {
     let title: String
     let input: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .scaledFont(.headline)
+            if !title.isEmpty {
+                Text(title)
+                    .scaledFont(.headline)
+            }
             if input.isEmpty {
                 Text("Nothing more to show.")
                     .scaledFont(.footnote)

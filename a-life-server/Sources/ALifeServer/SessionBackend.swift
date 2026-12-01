@@ -6,10 +6,12 @@ import ALifeAPI
 /// `ClaudeCharacter` runs a Claude Code session and translates what it does
 /// into events. `DummyCharacter` plays a script instead, without a model.
 protocol SessionBackend: Sendable {
-    /// Something said to the character. Must not wait for the work to
-    /// finish. Throws if the session can't take a message right now, such as
-    /// while it waits for an approval.
-    func handleMessage(_ text: String) async throws
+    /// Something said to the character, with the files handed to it with
+    /// it, in order; with files, `text` may be empty. Each file is in the
+    /// conversation straight before what was said. Must not wait for the
+    /// work to finish. Throws if the session can't take a message right
+    /// now, such as while it waits for an approval.
+    func handleMessage(_ text: String, attachments: [UploadStore.Stored]) async throws
     /// Stops whatever the character is doing.
     func interrupt() async
     /// Answers a tool call that is waiting for approval. Throws if there is
@@ -32,6 +34,11 @@ protocol SessionBackend: Sendable {
 
 extension SessionBackend {
     func shutdown() async {}
+
+    /// Something said to the character, without any files.
+    func handleMessage(_ text: String) async throws {
+        try await handleMessage(text, attachments: [])
+    }
 }
 
 /// One session the server hosts: a character's event log, and what does

@@ -7,6 +7,7 @@ extension Usage: @retroactive Content {}
 extension ModelOption: @retroactive Content {}
 extension DeviceRegistration: @retroactive Content {}
 extension InitialState: @retroactive Content {}
+extension Upload: @retroactive Content {}
 
 func routes(
     _ app: Application,
@@ -15,7 +16,8 @@ func routes(
     usage: UsageHub = UsageHub(file: nil),
     models: ModelCatalog = ModelCatalog(),
     voice: URL? = nil,
-    push: PushNotifier = PushNotifier(registry: DeviceRegistry(file: nil), sender: nil, topic: nil)
+    push: PushNotifier = PushNotifier(registry: DeviceRegistry(file: nil), sender: nil, topic: nil),
+    uploads: UploadStore? = nil
 ) {
     /// The session a request names in its path.
     @Sendable func session(_ request: Request) async throws -> HostedSession {
@@ -82,13 +84,66 @@ func routes(
         }
     }
 
+    // Something said to the character, with the files uploaded for it, if
+    // any; with files, the text may be empty.
     one.post("messages") { request -> HTTPStatus in
-        let backend = try await session(request).backend
+        let hosted = try await session(request)
         let body = try request.content.decode(SendMessageRequest.self)
         let text = body.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { throw Abort(.badRequest, reason: "The message is empty") }
-        try await backend.handleMessage(text)
+        guard !text.isEmpty || !body.attachments.isEmpty else { throw Abort(.badRequest, reason: "The message is empty") }
+        var attachments: [UploadStore.Stored] = []
+        for id in body.attachments {
+            guard let found = await uploads?.find(id, of: hosted.id) else {
+                throw Abort(.badRequest, reason: "There's no upload \(id) in this conversation. Upload it again.")
+            }
+            attachments.append(found)
+        }
+        try await hosted.backend.handleMessage(text, attachments: attachments)
         return .accepted
+    }
+
+    // A file for the character, to go with a message: the file itself is the
+    // body, streamed to disk as it comes in, and refused once it passes
+    // `Upload.maxSize`.
+    //   ?filename=<name>          its name (or a Content-Disposition's filename)
+    //   Content-Type              what kind of file it is
+    // Kept for as long as the conversation lasts, and answered with what was
+    // kept. It isn't in the conversation until a message names it.
+    one.on(.POST, "uploads", body: .stream) { request -> Upload in
+        let hosted = try await session(request)
+        guard let uploads else {
+            throw Abort(.notFound, reason: "This server doesn't keep files.")
+        }
+        let filename = (try? request.query.get(String.self, at: "filename"))
+            ?? request.headers.contentDisposition?.filename
+            ?? "upload"
+        if let length = request.headers.first(name: .contentLength).flatMap(Int.init), Upload.isTooBig(length) {
+            throw Abort(.payloadTooLarge, reason: Upload.tooBig(filename, size: length))
+        }
+        var contentType = request.headers.contentType.map { "\($0.type)/\($0.subType)" } ?? ""
+        if contentType.isEmpty || contentType == "application/octet-stream" {
+            contentType = UploadStore.contentType(of: filename)
+        }
+        let reservation = try await uploads.reserve(filename: filename, contentType: contentType, for: hosted.id)
+        do {
+            let size = try await receive(request.body, into: reservation.file, named: filename)
+            return try await uploads.keep(reservation, size: size)
+        } catch {
+            await uploads.discard(reservation)
+            throw error
+        }
+    }
+
+    // A file handed over in the session's conversation, by you or the
+    // character, for as long as the conversation lasts.
+    one.get("uploads", ":upload") { request -> Response in
+        let hosted = try await session(request)
+        guard let id = request.parameters.get("upload"), let found = await uploads?.find(id, of: hosted.id) else {
+            throw Abort(.notFound, reason: "No such file in this conversation")
+        }
+        let parts = found.upload.contentType.split(separator: "/", maxSplits: 1).map(String.init)
+        let mediaType = parts.count == 2 ? HTTPMediaType(type: parts[0], subType: parts[1]) : nil
+        return try await request.fileio.asyncStreamFile(at: found.file.path, mediaType: mediaType)
     }
 
     one.post("interrupt") { request -> HTTPStatus in
@@ -239,6 +294,26 @@ func voiceFile(at path: String, in voice: URL) -> URL? {
     var isDirectory: ObjCBool = false
     guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory), !isDirectory.boolValue else { return nil }
     return file
+}
+
+/// Writes an upload's body to `file` as it comes in, without holding it all
+/// in memory, and returns how many bytes it was. Throws a 413 as soon as it
+/// passes `Upload.maxSize`.
+private func receive(_ body: Request.Body, into file: URL, named filename: String) async throws -> Int {
+    guard FileManager.default.createFile(atPath: file.path, contents: nil) else {
+        throw Abort(.internalServerError, reason: "Couldn't keep \(filename) on the server.")
+    }
+    let handle = try FileHandle(forWritingTo: file)
+    defer { try? handle.close() }
+    var size = 0
+    for try await chunk in body {
+        size += chunk.readableBytes
+        guard !Upload.isTooBig(size) else {
+            throw Abort(.payloadTooLarge, reason: Upload.tooBig(filename, size: size))
+        }
+        try handle.write(contentsOf: Data(chunk.readableBytesView))
+    }
+    return size
 }
 
 /// A `text/event-stream` response with a frame for each of `events`, and a

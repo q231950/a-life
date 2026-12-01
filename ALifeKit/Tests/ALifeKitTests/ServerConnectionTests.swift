@@ -627,6 +627,75 @@ final class ServerConnectionTests: XCTestCase {
         XCTAssertNil(server.session("gardener")?.lastError)
         server.disconnect()
     }
+
+    func testFilesAreUploadedThenSentWithTheMessage() async throws {
+        let (server, _) = makeConnection()
+        server.connect()
+        await wait(for: "live") { server.phase == .live }
+        let builder = try XCTUnwrap(server.session("builder"))
+        let picture = PendingAttachment(filename: "sketch.png", contentType: "image/png", data: Data(repeating: 7, count: 2048))
+        let notes = PendingAttachment(filename: "notes.txt", contentType: "text/plain", data: Data("A shed".utf8))
+
+        let sent = await builder.send("  Build this ", attachments: [picture, notes])
+        XCTAssertTrue(sent)
+        XCTAssertNil(builder.lastError)
+        let posts = StubServer.requests.filter { $0.method == "POST" }
+        XCTAssertEqual(posts.map(\.url.path), [
+            "/v1/sessions/builder/uploads",
+            "/v1/sessions/builder/uploads",
+            "/v1/sessions/builder/messages",
+        ])
+        XCTAssertEqual(posts[0].url.query, "filename=sketch.png")
+        XCTAssertEqual(posts[0].body, picture.data)
+        let message = try JSONDecoder().decode(SendMessageRequest.self, from: XCTUnwrap(posts[2].body))
+        XCTAssertEqual(message.text, "Build this")
+        XCTAssertEqual(message.attachments.count, 2)
+        XCTAssertTrue(message.attachments.allSatisfy { $0.hasPrefix("upload-") })
+
+        // Files alone, without a word, go too.
+        let alone = await builder.send("", attachments: [notes])
+        XCTAssertTrue(alone)
+        // But nothing at all doesn't.
+        let nothing = await builder.send("  ")
+        XCTAssertFalse(nothing)
+        XCTAssertEqual(StubServer.requests.filter { $0.method == "POST" }.count, 5)
+
+        // Where the detail sheet fetches a file from.
+        let upload = Upload(id: "u1", filename: "plan.pdf", contentType: "application/pdf", size: 10, speaker: "Builder", path: "/x")
+        XCTAssertEqual(builder.url(of: upload)?.absoluteString, "https://stub.invalid/v1/sessions/builder/uploads/u1")
+        server.disconnect()
+    }
+
+    func testAFileOverFifteenMegabytesIsNeverUploaded() async throws {
+        let (server, _) = makeConnection()
+        server.connect()
+        await wait(for: "live") { server.phase == .live }
+        let builder = try XCTUnwrap(server.session("builder"))
+        let film = PendingAttachment(filename: "film.mov", contentType: "video/quicktime", data: Data(count: Upload.maxSize + 1))
+        let sent = await builder.send("Watch this", attachments: [film])
+        XCTAssertFalse(sent)
+        XCTAssertEqual(builder.lastError, "“film.mov” is over 15 MB; files can be 15 MB at most.")
+        XCTAssertTrue(StubServer.requests.filter { $0.method == "POST" }.isEmpty)
+
+        // One too big to read at all is refused by its size alone.
+        builder.refuse("huge.mov", size: 200 * 1024 * 1024)
+        XCTAssertEqual(builder.lastError, "“huge.mov” is 200 MB; files can be 15 MB at most.")
+        server.disconnect()
+    }
+
+    func testAFailedUploadSendsNothing() async throws {
+        let (server, _) = makeConnection()
+        server.connect()
+        await wait(for: "live") { server.phase == .live }
+        let builder = try XCTUnwrap(server.session("builder"))
+        StubServer.failPosts = (413, "Files can be 15 MB at most")
+        let notes = PendingAttachment(filename: "notes.txt", contentType: "text/plain", data: Data("A shed".utf8))
+        let sent = await builder.send("Read this", attachments: [notes])
+        XCTAssertFalse(sent)
+        XCTAssertEqual(builder.lastError, "Couldn't hand over “notes.txt”: Files can be 15 MB at most (HTTP 413)")
+        XCTAssertFalse(StubServer.requests.contains { $0.url.path.hasSuffix("/messages") })
+        server.disconnect()
+    }
 }
 
 /// Stands in for an a-life-server.
@@ -844,6 +913,15 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             respond(204, body: "")
         } else if let failure = Self.failPosts {
             respond(failure.status, body: #"{"error":true,"reason":"\#(failure.reason)"}"#)
+        } else if method == "POST", url.path.hasSuffix("/uploads") {
+            // Kept under an id of its own, as the server does.
+            let filename = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "filename" }?.value ?? "upload"
+            let upload = Upload(
+                id: "upload-\(Self.requests.count)", filename: filename,
+                contentType: request.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream",
+                size: body?.count ?? 0, speaker: "You", path: "/uploads/\(filename)"
+            )
+            respond(200, body: String(decoding: try! JSONEncoder().encode(upload), as: UTF8.self))
         } else {
             respond(202, body: "{}")
         }

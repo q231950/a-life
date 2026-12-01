@@ -194,6 +194,13 @@ struct PushSetup: Sendable {
 /// voice model either, with no `stateDirectory` nothing is remembered, and
 /// with no `push` no notifications are sent.
 ///
+/// The files handed over in the conversations are kept in
+/// `uploadsDirectory`: if `nil`, `ALIFE_UPLOADS_DIR`, or `uploads` in the
+/// state directory. With neither, no files can be handed over. Those of
+/// conversations that ended while the server wasn't running are thrown away
+/// before anything else happens, but those of the characters waiting for
+/// the usage limit, who carry on in their conversations.
+///
 /// A `cast` that is given is everyone there is, and nobody joins or leaves
 /// the lot unless `addedAgentsFile` names a file to watch, every
 /// `teamWatchInterval`, for agents the Team Lead adds.
@@ -205,6 +212,7 @@ func configure(
     lotDirectory: URL? = nil,
     voiceDirectory: URL? = nil,
     stateDirectory: URL? = nil,
+    uploadsDirectory: URL? = nil,
     push pushGiven: PushSetup? = nil,
     lotSurveyInterval: Duration = .seconds(1),
     teamWatchInterval: Duration = .seconds(1)
@@ -257,6 +265,24 @@ func configure(
         app.logger.notice("Waiting for the usage limit to reset, from \(file.path): \(waiting.keys.sorted().joined(separator: ", "))")
     }
 
+    // The files handed over in the conversations, kept for as long as each
+    // lasts. Those of the conversations that ended while the server wasn't
+    // running go now, but those of the characters still waiting for the
+    // usage limit, who carry on in theirs.
+    var uploadsDirectory = uploadsDirectory
+    if uploadsDirectory == nil, let stateDirectory {
+        uploadsDirectory = playersGiven == nil
+            ? UploadStore.directory(state: stateDirectory)
+            : stateDirectory.appendingPathComponent("uploads", isDirectory: true)
+    }
+    let uploads = uploadsDirectory.map { UploadStore(directory: $0, logger: app.logger) }
+    if let uploads {
+        app.logger.notice("The files handed over in the conversations are kept in \(uploads.directory.path), for as long as each conversation lasts")
+        let castIDs = Set(cast.map(\.id))
+        let carriedOn = waiting.filter { castIDs.contains($0.key) }.compactMapValues(\.conversationID)
+        await uploads.sweep(keeping: carriedOn)
+    }
+
     // How much of the 5-hour usage window is used, as the characters' runs
     // say, and as it was when the server stopped. The dummies' made-up
     // readings aren't kept.
@@ -302,10 +328,10 @@ func configure(
             }
             backend = ClaudeCharacter(
                 character, hub: hub, claudeCode: launcher, logger: app.logger, continues: continues, usage: usage,
-                model: model, choices: choices, models: models
+                model: model, choices: choices, models: models, uploads: uploads
             )
         case .dummies(let step):
-            backend = DummyCharacter(character, hub: hub, step: step, usage: usage)
+            backend = DummyCharacter(character, hub: hub, step: step, usage: usage, uploads: uploads)
         }
         await backend.reset() // starts the first conversation, and forgets what it waited for
         if !joining, let claude = backend as? ClaudeCharacter, let entry = waiting[character.id] {
@@ -336,7 +362,11 @@ func configure(
         sessions: sessions, cast: layers, ownSource: Cast.file(in: ProcessInfo.processInfo.environment).path, addedFile: addedFile,
         make: { await makeSession($0, joining: true) },
         joined: { await push.follow([$0]) },
-        left: { await push.unfollow($0.id) },
+        left: { session in
+            await push.unfollow(session.id)
+            // Its files go with it.
+            await uploads?.remove(character: session.id)
+        },
         logger: app.logger
     )
     if let addedFile {
@@ -345,7 +375,7 @@ func configure(
     }
 
     app.lifecycle.use(EndSessionsOnShutdown(team: team, lot: lot, usage: usage, push: push))
-    routes(app, team: team, lot: lot, usage: usage, models: models, voice: voiceDirectory, push: push)
+    routes(app, team: team, lot: lot, usage: usage, models: models, voice: voiceDirectory, push: push, uploads: uploads)
 }
 
 /// The cast: the built-in agents, the agents file's (see `Cast.file(in:)`)
