@@ -18,6 +18,12 @@ import Vapor
 /// - When it sends a subagent off (a call to the `Agent` tool), that is a
 ///   helper out, until the subagent reports back. Each character has one
 ///   subagent of its own, defined with `--agents`: see `Character.helper`.
+/// - Files go both ways, kept in the conversation's folder in the
+///   `UploadStore`, which the CLI is given with `--add-dir`. What you hand
+///   it comes with what you say: a picture block for each picture Claude can
+///   look at, and a line saying where each file is. What it saves in the
+///   folder's `for-you` is handed to you after each tool's result and at the
+///   end of each turn. It is told how in its system prompt, with its role.
 ///
 /// The CLI runs where the character works: on the lot, in the a*life
 /// checkout for the Engineer, or in a project of its own
@@ -133,6 +139,16 @@ actor ClaudeCharacter: SessionBackend {
     /// Whether this CLI refused to say, so it isn't asked again.
     private var contextRefused = false
 
+    /// Where the files handed over in the character's conversations are
+    /// kept, if anywhere.
+    private let uploads: UploadStore?
+    /// The folder of the conversation's files, which the CLI is given with
+    /// `--add-dir`, once it has started with one.
+    private var uploadsFolder: URL?
+    /// What a*life has to tell the character with whatever it is told next,
+    /// such as a file it saved for you that was too big to hand over.
+    private var notesForNextTurn: [String] = []
+
     private struct HelperOut {
         /// The kind of subagent, such as `construction-worker`.
         var agentType: String?
@@ -152,7 +168,8 @@ actor ClaudeCharacter: SessionBackend {
         usage: UsageHub? = nil,
         model: ClaudeModel? = nil,
         choices: ModelChoices? = nil,
-        models: ModelCatalog? = nil
+        models: ModelCatalog? = nil,
+        uploads: UploadStore? = nil
     ) {
         self.character = character
         self.hub = hub
@@ -164,11 +181,16 @@ actor ClaudeCharacter: SessionBackend {
         self.model = model
         self.choices = choices
         self.models = models
+        self.uploads = uploads
     }
 
     /// The CLI's arguments.
     var arguments: [String] {
         let agents: JSONValue = [character.helper.name: character.helper.definition]
+        var role = character.role
+        if let uploadsFolder {
+            role += "\n\n" + Self.handingOver(in: uploadsFolder)
+        }
         var arguments = [
             "--print",
             "--input-format", "stream-json",
@@ -177,9 +199,14 @@ actor ClaudeCharacter: SessionBackend {
             // Permission requests come to this server, over stdio.
             "--permission-prompt-tool", "stdio",
             "--permission-mode", character.permissionMode,
-            "--append-system-prompt", character.role,
+            "--append-system-prompt", role,
             "--agents", String(decoding: (try? agents.encoded()) ?? Data("{}".utf8), as: UTF8.self),
         ]
+        if let uploadsFolder {
+            // So it reads what you hand it, and saves what it hands you, as
+            // it would in its own workspace.
+            arguments += ["--add-dir", uploadsFolder.path]
+        }
         if let model {
             arguments += ["--model", model.rawValue]
         }
@@ -189,30 +216,54 @@ actor ClaudeCharacter: SessionBackend {
         return arguments
     }
 
+    /// What the character is told about handing files over, with its
+    /// conversation's folder for them, `folder`.
+    static func handingOver(in folder: URL) -> String {
+        let outbox = folder.appendingPathComponent(UploadStore.handBackFolderName, isDirectory: true).path
+        return """
+            # Files in this conversation
+            The person you work for can hand you pictures, videos and other files. They're kept in \(folder.path), and each message they come with says where; you can read them there without asking.
+            To hand a file to the person, save it in \(outbox); it shows up in the conversation, for them to open and save. It is taken from there as soon as the step that saved it is done, so save it finished, in one go, and save it again to hand over a new version. A file can be \(Upload.describe(size: Upload.maxSize)) at most. Files are kept only for as long as this conversation lasts.
+            """
+    }
+
     // MARK: SessionBackend
 
-    func handleMessage(_ text: String) async throws {
+    func handleMessage(_ text: String, attachments: [UploadStore.Stored]) async throws {
         guard approvals.isEmpty else {
             throw Abort(.conflict, reason: "\(character.name) is waiting for an answer to its request")
         }
         await stopWaitingForLimit() // you've said what to do next
-        try await say(text, as: "You")
+        try await say(text, as: "You", attachments: attachments.map(\.upload))
     }
 
-    /// Tells the character `text`, as `speaker`, starting its CLI if needed.
-    private func say(_ text: String, as speaker: String) async throws {
+    /// Tells the character `text`, as `speaker`, with the files
+    /// `attachments`, starting its CLI if needed.
+    private func say(_ text: String, as speaker: String, attachments: [Upload] = []) async throws {
+        if connection == nil, let uploads {
+            // Its folder for the files, for the CLI about to start.
+            uploadsFolder = await uploads.folder(of: character.id)
+        }
         let connection = try startIfNeeded()
         let startsTurn = !turnActive
         turnActive = true
-        await hub.emit(.message(Message(kind: .user, speaker: speaker, text: text)))
+        // Each file where it was handed over: straight before what was said.
+        for upload in attachments {
+            await hub.emit(.uploaded(upload))
+        }
+        if !text.isEmpty {
+            await hub.emit(.message(Message(kind: .user, speaker: speaker, text: text)))
+        }
         if startsTurn {
             await hub.emit(.statusChanged(.running, stopReason: nil))
         }
+        let notes = notesForNextTurn
+        notesForNextTurn = []
         // Said mid-turn, Claude Code takes it up at its next step.
         do {
             try connection.send([
                 "type": "user",
-                "message": ["role": "user", "content": .string(text)],
+                "message": ["role": "user", "content": Self.content(text, attachments: attachments, notes: notes)],
                 "parent_tool_use_id": .null,
                 "session_id": "",
             ])
@@ -300,8 +351,14 @@ actor ClaudeCharacter: SessionBackend {
         lastCalls = [:]
         turnWindow = nil
         compactionWindow = nil
+        uploadsFolder = nil
+        notesForNextTurn = []
         await callEveryoneBack()
         await hub.startConversation()
+        // The files of the conversation that ended go with it.
+        if let uploads, let conversation = await hub.state.conversationID {
+            await uploads.begin(conversation, for: character.id)
+        }
     }
 
     func shutdown() async {
@@ -317,8 +374,13 @@ actor ClaudeCharacter: SessionBackend {
     /// Waits for the limit `waiting` ran into before the server restarted,
     /// and carries on in its Claude Code session after it resets: straight
     /// after starting if it has reset already.
+    /// It carries on with the files of the conversation it was in, too,
+    /// which the server kept when it started.
     func carryOn(after waiting: PendingContinues.Entry) async {
         claudeSessionID = waiting.claudeSessionID
+        if let uploads, let conversation = waiting.conversationID {
+            await uploads.begin(conversation, for: character.id)
+        }
         let soonest = clock.now().addingTimeInterval(Self.afterStart)
         let resumesAt = max(waiting.resetsAt.addingTimeInterval(Self.afterReset), soonest)
         await wait(until: resumesAt, for: waiting)
@@ -485,6 +547,10 @@ actor ClaudeCharacter: SessionBackend {
         if sawResult, message["parent_tool_use_id"]?.string == nil {
             await setActivity(helpers.values.contains { !$0.inBackground } ? "agent" : nil)
         }
+        if sawResult {
+            // A tool, its own or a helper's, may have saved a file for you.
+            await collectHandedBack()
+        }
     }
 
     /// Claude Code's own reports. The ones about tasks follow subagents,
@@ -533,6 +599,7 @@ actor ClaudeCharacter: SessionBackend {
 
     /// The end of a turn.
     private func handleResult(_ message: JSONValue) async {
+        await collectHandedBack()
         if let window = Self.contextWindow(in: message["modelUsage"], for: context.model) {
             turnWindow = window
             context.contextWindow = compactionWindow ?? window
@@ -566,7 +633,9 @@ actor ClaudeCharacter: SessionBackend {
            let resetsAt = UsageLimit.fiveHourReset(info: rateLimit, text: limitNotice ?? result, now: clock.now())
         {
             let at = resetsAt.addingTimeInterval(Self.afterReset)
-            await wait(until: at, for: PendingContinues.Entry(character: character.id, claudeSessionID: claudeSessionID, resetsAt: resetsAt))
+            // Its files are kept for it across a restart, too.
+            let conversation = await uploads?.conversation(of: character.id)
+            await wait(until: at, for: PendingContinues.Entry(character: character.id, claudeSessionID: claudeSessionID, resetsAt: resetsAt, conversationID: conversation))
             await usage?.record(UsageWindow(utilization: 1, resetsAt: resetsAt, readAt: clock.now())) // all used
             logger.notice("\(character.name) ran into the 5-hour usage limit, which resets at \(resetsAt), and carries on at \(at)")
             resumesAt = at
@@ -852,6 +921,44 @@ actor ClaudeCharacter: SessionBackend {
         guard activity != self.activity else { return }
         self.activity = activity
         await hub.emit(.activityChanged(activity))
+    }
+
+    // MARK: Files handed over
+
+    /// Hands you whatever the character has saved for you since it was last
+    /// looked at, each where it is in the conversation now. One too big to
+    /// hand over is logged, and the character is told with what it is told
+    /// next. Looked at after each tool's result and at the end of each turn,
+    /// rather than all the time.
+    private func collectHandedBack() async {
+        guard let uploads else { return }
+        let (handed, refused) = await uploads.collectHandedBack(by: character.id, speaker: character.name)
+        for upload in handed {
+            await hub.emit(.uploaded(upload))
+        }
+        notesForNextTurn += refused
+    }
+
+    /// The `content` of a stream-json `user` message: the text alone, as
+    /// ever, if there are no files or notes; otherwise a picture block for
+    /// each file Claude can look at as one, then a text block with what a*life
+    /// has to say, the text, and a line for every file saying where it is.
+    static func content(_ text: String, attachments: [Upload], notes: [String] = []) -> JSONValue {
+        guard !attachments.isEmpty || !notes.isEmpty else { return .string(text) }
+        var blocks: [JSONValue] = []
+        for upload in attachments where upload.isInlineImage {
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: upload.path)) else { continue }
+            blocks.append([
+                "type": "image",
+                "source": ["type": "base64", "media_type": .string(upload.contentType.lowercased()), "data": .string(data.base64EncodedString())],
+            ])
+        }
+        var parts = notes.map { "(From a*life: \($0))" }
+        if !text.isEmpty { parts.append(text) }
+        let lines = attachments.map { "Attached: \($0.filename) (\($0.contentType), \(Upload.describe(size: $0.size))) at \($0.path)" }
+        if !lines.isEmpty { parts.append(lines.joined(separator: "\n")) }
+        blocks.append(["type": "text", "text": .string(parts.joined(separator: "\n\n"))])
+        return .array(blocks)
     }
 
     // MARK: Wire format

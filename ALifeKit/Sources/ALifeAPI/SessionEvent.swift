@@ -38,6 +38,9 @@ public enum SessionEvent: Equatable, Sendable {
     /// changed, such as in a front end's model picker. `nil` is Claude
     /// Code's own default.
     case modelChanged(ClaudeModel?, fileModel: ClaudeModel?)
+    /// A file was handed over: by you, straight before the message it went
+    /// with, or by the character, as it saved it for you.
+    case uploaded(Upload)
     /// An event type this version doesn't know. It is skipped.
     case unknown(type: String)
 
@@ -56,6 +59,7 @@ public enum SessionEvent: Equatable, Sendable {
         case .autoApproveChanged: return "session.auto_approve"
         case .contextChanged: return "session.context"
         case .modelChanged: return "session.model"
+        case .uploaded: return "upload"
         case .unknown(let type): return type
         }
     }
@@ -63,7 +67,7 @@ public enum SessionEvent: Equatable, Sendable {
 
 extension SessionEvent: Codable {
     enum CodingKeys: String, CodingKey {
-        case type, status, activity, message, approval, subagent, outcome, context, model
+        case type, status, activity, message, approval, subagent, outcome, context, model, upload
         case toolUse = "tool_use"
         case conversationID = "conversation_id"
         case stopReason = "stop_reason"
@@ -114,6 +118,8 @@ extension SessionEvent: Codable {
                 (try? container.decodeIfPresent(ClaudeModel.self, forKey: .model)) ?? nil,
                 fileModel: (try? container.decodeIfPresent(ClaudeModel.self, forKey: .fileModel)) ?? nil
             )
+        case "upload":
+            self = .uploaded(try container.decode(Upload.self, forKey: .upload))
         default:
             self = .unknown(type: type)
         }
@@ -151,6 +157,8 @@ extension SessionEvent: Codable {
         case .modelChanged(let model, let fileModel):
             try container.encode(model, forKey: .model)
             try container.encode(fileModel, forKey: .fileModel)
+        case .uploaded(let upload):
+            try container.encode(upload, forKey: .upload)
         case .unknown:
             break
         }
@@ -223,8 +231,8 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
     /// settled is no longer listed here, but stays in `conversation`.
     public var approvals: [Approval] = []
     /// The whole conversation in the order it happened: the messages, the
-    /// tools the character used, and every tool call that asked for a yes or
-    /// no, with how it was settled.
+    /// tools the character used, every tool call that asked for a yes or
+    /// no, with how it was settled, and the files handed over either way.
     public var conversation: [ConversationEntry] = []
     /// The helpers out working for the character right now. One that has
     /// reported back is no longer listed.
@@ -317,6 +325,11 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
         case .modelChanged(let model, let fileModel):
             self.model = model
             self.fileModel = fileModel
+        case .uploaded(let upload):
+            let entry = ConversationEntry.upload(upload)
+            if !conversation.contains(where: { $0.id == entry.id }) {
+                conversation.append(entry)
+            }
         case .unknown:
             break
         }

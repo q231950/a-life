@@ -13,12 +13,14 @@ import Vapor
 ///   {
 ///     "character" : "builder",
 ///     "claude_session_id" : "1f0c…",
+///     "conversation_id" : "8d2e…",
 ///     "resets_at" : 1763820000
 ///   }
 /// ]
 /// ```
 ///
-/// `resets_at` is in seconds since 1970. The file goes once nobody is
+/// `resets_at` is in seconds since 1970. `conversation_id` is the
+/// conversation whose files the character carries on with. The file goes once nobody is
 /// waiting. Without a file, they're kept in memory only.
 actor PendingContinues {
     /// One character waiting for the limit to reset.
@@ -30,11 +32,17 @@ actor PendingContinues {
         var claudeSessionID: String
         /// When the limit resets. The character carries on a minute after.
         var resetsAt: Date
+        /// The conversation whose files the character has (see
+        /// `UploadStore`): they are kept when the server starts again, and
+        /// the character carries on with them. `nil` from servers from
+        /// before files were handed over, and without an upload store.
+        var conversationID: String? = nil
 
         enum CodingKeys: String, CodingKey {
             case character
             case claudeSessionID = "claude_session_id"
             case resetsAt = "resets_at"
+            case conversationID = "conversation_id"
         }
     }
 

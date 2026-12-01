@@ -45,8 +45,36 @@ public struct ALifeServerClient: Sendable {
     /// Says something to a session's character. It works while the character
     /// is busy, too: the character takes it up at its next step. Refused
     /// while the character waits for an approval.
-    public func sendMessage(_ text: String, to sessionID: String) async throws {
-        try await send("POST", path(sessionID, "messages"), body: SendMessageRequest(text: text))
+    /// `attachments` are the ids of files uploaded to go with it, which the
+    /// character is handed with what you say; with some, `text` may be empty.
+    public func sendMessage(_ text: String, attachments: [String] = [], to sessionID: String) async throws {
+        try await send("POST", path(sessionID, "messages"), body: SendMessageRequest(text: text, attachments: attachments))
+    }
+
+    /// Uploads a file to a session's conversation, to go with a message:
+    /// the server keeps it for as long as the conversation lasts, and
+    /// answers with what it kept, whose id `sendMessage` takes. Nothing
+    /// shows in the conversation until the message is sent. The server
+    /// refuses files over `Upload.maxSize`.
+    public func upload(_ data: Data, filename: String, contentType: String, to sessionID: String) async throws -> Upload {
+        var request = makeRequest("POST", path(sessionID, "uploads"), query: [URLQueryItem(name: "filename", value: filename)])
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        request.httpBody = data
+        // A big file over a slow connection takes a while.
+        request.timeoutInterval = 300
+        return try JSONDecoder().decode(Upload.self, from: await perform(request))
+    }
+
+    /// Where a file handed over in a session's conversation can be fetched
+    /// from, for as long as the conversation lasts.
+    public func uploadURL(_ uploadID: String, in sessionID: String) -> URL {
+        baseURL.appendingPathComponent(path(sessionID, "uploads", uploadID))
+    }
+
+    /// A file handed over in a session's conversation, as the server keeps
+    /// it. A 404 once the conversation has been started over.
+    public func uploadedFile(_ uploadID: String, in sessionID: String) async throws -> Data {
+        try await send("GET", path(sessionID, "uploads", uploadID))
     }
 
     /// Stops whatever a session's character is doing.

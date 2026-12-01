@@ -61,23 +61,35 @@ actor DummyCharacter: SessionBackend {
     /// that read the lot.
     private var spentTokens = 0
 
-    init(_ profile: Character, hub: SessionHub, step: Duration, usage: UsageHub? = nil) {
+    /// Where the files handed to it are kept, if anywhere.
+    private let uploads: UploadStore?
+
+    init(_ profile: Character, hub: SessionHub, step: Duration, usage: UsageHub? = nil, uploads: UploadStore? = nil) {
         self.profile = profile
         self.hub = hub
         self.step = step
         self.usage = usage
+        self.uploads = uploads
     }
 
     // MARK: SessionBackend
 
-    func handleMessage(_ text: String) async throws {
+    /// Files handed to it are in the conversation as they would be with a
+    /// Claude Code session, and its script plays for their names if
+    /// nothing was said. It hands nothing back.
+    func handleMessage(_ text: String, attachments: [UploadStore.Stored]) async throws {
         guard pendingApproval == nil else {
             throw Abort(.conflict, reason: "\(profile.name) is waiting for an answer to its request")
         }
-        await hub.emit(.message(Message(kind: .user, speaker: "You", text: text)))
+        for attachment in attachments {
+            await hub.emit(.uploaded(attachment.upload))
+        }
+        if !text.isEmpty {
+            await hub.emit(.message(Message(kind: .user, speaker: "You", text: text)))
+        }
         await usage?.recordMadeUpUse(at: Date())
         await fillContext(by: usedTokens == nil ? Self.startingTokens : Self.tokensPerReply)
-        inbox.append(text)
+        inbox.append(text.isEmpty ? attachments.map(\.upload.filename).joined(separator: ", ") : text)
         if worker == nil {
             let generation = generation
             worker = Task { await self.workThroughInbox(generation) }
@@ -114,6 +126,10 @@ actor DummyCharacter: SessionBackend {
         usedTokens = nil
         spentTokens = 0
         await hub.startConversation()
+        // The files of the conversation that ended go with it.
+        if let uploads, let conversation = await hub.state.conversationID {
+            await uploads.begin(conversation, for: profile.id)
+        }
     }
 
     // MARK: The script
