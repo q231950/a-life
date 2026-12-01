@@ -161,6 +161,19 @@ private enum Draw {
                 s.rect(left, y, width, 0.035, glass)
                 y -= 0.08
             }
+        } else if let shopfront = style.shopfront {
+            // Big lit windows either side of the door, with a coffee machine
+            // shining in each, under a band in the shop's colour.
+            let windowTop = top + 0.07
+            let windowBottom = ground - 0.03
+            let paneWidth = 0.42 - (left + 0.03)
+            for x in [left + 0.03, 0.58] {
+                s.rect(x, windowTop, paneWidth, windowBottom - windowTop, Color(red: 1, green: 0.93, blue: 0.75))
+                let machine = x + paneWidth / 2 - 0.04
+                s.rect(machine, windowBottom - 0.06, 0.08, 0.06, Color(red: 0.78, green: 0.1, blue: 0.12), corner: 0.01)
+                s.rect(machine - 0.005, windowBottom - 0.07, 0.09, 0.012, Color(white: 0.85))
+            }
+            s.rect(left, top, width, 0.05, Color(platform: shopfront))
         } else if !style.isBarn {
             for x in [left + width * 0.12, left + width * 0.88 - 0.1] {
                 s.rect(x, top + height * 0.3, 0.1, 0.09, glass)
