@@ -35,7 +35,8 @@ public enum Earshot {
 /// came; walking away from a character cuts it off. What a character says
 /// while you are out of earshot, or hadn't heard yet when you walked off, is
 /// kept for it, and once its job is done it calls you with it: take the call
-/// to hear the lot in its voice, wherever you are, decline it, or hang up.
+/// to hear the lot in its voice, wherever you are, decline it, or hang up,
+/// before you take it or while it talks.
 /// Each call is written down in the log too, so declining or hanging up
 /// loses nothing.
 ///
@@ -106,6 +107,8 @@ public final class Narrator {
         let messageID: String
         /// Part of a call you took, so said wherever you stand.
         var isCall = false
+        /// Part of a call you hung up on, still stopping.
+        var isHungUp = false
     }
 
     @ObservationIgnored private let engine: any SpeechEngine
@@ -211,8 +214,27 @@ public final class Narrator {
         }
         calls.removeAll { $0.speakerID == speakerID }
         missed[speakerID] = nil
+        endCall(with: speakerID)
+    }
+
+    /// The character whose call you took and are hearing now, or will hear
+    /// once the line being said is done. `nil` while you're on no call.
+    public var callInProgress: String? {
+        if let speaking, speaking.isCall, !speaking.isHungUp {
+            return speaking.speakerID
+        }
+        return waiting.first(where: \.isCall)?.speakerID
+    }
+
+    /// Ends the call you took with `speakerID`, mid-sentence: the rest of
+    /// what it had to say is let go, as heard, and the character is free to
+    /// go back to what it was doing. Unlike `hangUp(on:)`, a call it has
+    /// made since, ringing now, stays, and what you miss of a job it is on
+    /// now is kept, and calls you once that job is done.
+    public func endCall(with speakerID: String) {
         waiting.removeAll { $0.isCall && $0.speakerID == speakerID }
-        if let speaking, speaking.isCall, speaking.speakerID == speakerID {
+        if let line = speaking, line.isCall, !line.isHungUp, line.speakerID == speakerID {
+            speaking?.isHungUp = true
             engine.stop()
         }
     }
@@ -235,7 +257,7 @@ public final class Narrator {
         calls.contains { $0.speakerID == speakerID }
             || missed[speakerID]?.isEmpty == false
             || waiting.contains { $0.speakerID == speakerID }
-            || speaking?.speakerID == speakerID
+            || speaking.map { $0.speakerID == speakerID && !$0.isHungUp } == true
     }
 
     /// Clears `speakerID`'s missed call without calling back, as when you
