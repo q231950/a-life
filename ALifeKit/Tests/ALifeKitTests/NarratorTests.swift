@@ -243,6 +243,83 @@ final class NarratorTests: XCTestCase {
         XCTAssertFalse(narrator.hasSomethingToSay("gardener"))
     }
 
+    func testACallYouTookIsInProgressUntilItsHeardOut() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("1", "Roses."), agent("2", "Tulips.")])], inEarshot: [])
+        XCTAssertNil(narrator.callInProgress) // ringing isn't a call yet
+
+        narrator.take(callFrom: "gardener")
+        XCTAssertEqual(narrator.callInProgress, "gardener")
+        await wait(for: "the first line") { notebook.isSaying }
+        XCTAssertEqual(narrator.callInProgress, "gardener")
+        notebook.finishLine()
+        await wait(for: "the second line") { notebook.said.count == 2 && notebook.isSaying }
+        XCTAssertEqual(narrator.callInProgress, "gardener")
+        notebook.finishLine()
+        await wait(for: "quiet") { narrator.speaking == nil }
+        XCTAssertNil(narrator.callInProgress)
+    }
+
+    func testEndingACallStopsItAtOnceAndLetsTheCharacterGo() async {
+        let store = InMemoryHeardRepliesStore()
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook, heardStore: store)
+        let done = [agent("1", "Roses."), agent("2", "Tulips.")]
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: done)], inEarshot: [])
+        narrator.take(callFrom: "gardener")
+        await wait(for: "the first line") { notebook.isSaying }
+
+        narrator.endCall(with: "gardener")
+        XCTAssertEqual(notebook.stops, 1)
+        XCTAssertNil(narrator.callInProgress) // gone from the panel straight away
+        XCTAssertFalse(narrator.hasSomethingToSay("gardener")) // free to leave its desk
+        narrator.endCall(with: "gardener") // twice does no harm
+        XCTAssertEqual(notebook.stops, 1)
+        await wait(for: "quiet") { narrator.speaking == nil }
+        XCTAssertEqual(notebook.said.map(\.text), ["Roses."])
+
+        // It isn't a missed call later, nor on the next launch.
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: done)], inEarshot: [])
+        XCTAssertTrue(narrator.calls.isEmpty)
+        let nextLaunch = Narrator(engine: Notebook(), heardStore: store)
+        nextLaunch.listen(to: [Narrator.Speaker(id: "gardener", messages: [], finishedWhileAway: done)], inEarshot: [])
+        XCTAssertTrue(nextLaunch.calls.isEmpty)
+    }
+
+    func testEndingACallKeepsWhatYouMissOfTheNextJob() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        let first = [agent("1", "Roses.")]
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: first)], inEarshot: [])
+        narrator.take(callFrom: "gardener")
+        await wait(for: "the line") { notebook.isSaying }
+        let next = first + [agent("2", "Now the tulips.")]
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: next, isWorking: true)], inEarshot: [])
+
+        narrator.endCall(with: "gardener")
+        XCTAssertTrue(narrator.hasSomethingToSay("gardener")) // the tulips, kept
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: next)], inEarshot: [])
+        XCTAssertEqual(narrator.calls.first?.lines, ["Now the tulips."])
+        XCTAssertTrue(narrator.isCalling("gardener"))
+    }
+
+    func testEndingACallLeavesTheOthers() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        let builder = Narrator.Speaker(id: "builder", messages: [agent("b1", "Bricks.")])
+        let gardener = Narrator.Speaker(id: "gardener", messages: [agent("g1", "Roses.")])
+        narrator.listen(to: [builder, gardener], inEarshot: [])
+        narrator.take(callFrom: "gardener")
+        narrator.take(callFrom: "builder")
+        await wait(for: "the first call") { notebook.isSaying }
+
+        narrator.endCall(with: "gardener")
+        await wait(for: "the next call") { notebook.said.count == 2 && notebook.isSaying }
+        XCTAssertEqual(notebook.said.map(\.text), ["Roses.", "Bricks."])
+        XCTAssertEqual(narrator.callInProgress, "builder")
+    }
+
     func testSeveralCallsQueueOneForEachCharacter() {
         let narrator = Narrator(engine: Notebook())
         let builder = Narrator.Speaker(id: "builder", messages: [agent("b1", "Bricks.")], isWorking: true)

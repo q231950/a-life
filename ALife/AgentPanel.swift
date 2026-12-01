@@ -101,6 +101,7 @@ struct AgentPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let session = server.session(selectedBy: selectedID) {
+                OngoingCallBar()
                 IncomingCallBar(take: take(callFrom:))
                 HStack(spacing: 6) {
                     if server.sessions.count > 1 {
@@ -247,6 +248,37 @@ private struct IncomingCallBar: View {
         #if os(iOS)
         PushPermission.removeDelivered(about: id)
         #endif
+    }
+}
+
+/// The call you took, while the character is telling you what you missed,
+/// with a red button underneath to hang up. Hanging up stops it mid-sentence
+/// and lets the rest go, and the character goes back to what it was doing;
+/// what it says in a job it is on now still calls you once that job is done.
+private struct OngoingCallBar: View {
+    @Environment(ServerConnection.self) private var server
+    @Environment(\.narrator) private var narrator
+
+    var body: some View {
+        if let id = narrator?.callInProgress {
+            let name = server.sessions.first { $0.id == id }?.name ?? id
+            CallBar(tint: .green, backgroundOpacity: 0.15) {
+                Image(systemName: "phone.connection.fill")
+                    .foregroundStyle(.green)
+                    .symbolEffect(.variableColor.iterative, options: .repeating)
+                CallText(title: "On a call with \(name)", more: nil)
+            } buttons: {
+                Button(role: .destructive) {
+                    narrator?.endCall(with: id)
+                } label: {
+                    CallButtonLabel(title: "Hang up", systemImage: "phone.down.fill")
+                }
+                .scaledFont(.footnote)
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .accessibilityHint("Stops \(name) telling you what you missed")
+            }
+        }
     }
 }
 
