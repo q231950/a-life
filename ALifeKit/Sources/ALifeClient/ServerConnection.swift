@@ -126,6 +126,32 @@ public final class ServerConnection {
         return true
     }
 
+    // MARK: Blueprints
+
+    /// Puts down a blueprint for a new building, for every front end: see
+    /// `ALifeServerClient.drawBlueprint(_:)`. It shows on the lot once the
+    /// lot comes back with it. Throws if there's no server, or the server
+    /// refuses it, such as with a 409 when the lot has changed.
+    @discardableResult
+    public func drawBlueprint(_ request: DrawBlueprintRequest) async throws -> Blueprint {
+        guard let client else { throw ALifeClientError.server(status: 0, reason: "Not connected to a server") }
+        return try await client.drawBlueprint(request)
+    }
+
+    /// Tears up a blueprint, for every front end: see
+    /// `ALifeServerClient.tearUpBlueprint(_:)`.
+    public func tearUpBlueprint(_ blueprintID: String) async throws {
+        guard let client else { throw ALifeClientError.server(status: 0, reason: "Not connected to a server") }
+        try await client.tearUpBlueprint(blueprintID)
+    }
+
+    /// Whether the lot changed under a blueprint that was being put down,
+    /// as the server says with a 409: its place should be worked out again.
+    public nonisolated static func isConflict(_ error: Error) -> Bool {
+        guard let error = error as? ALifeClientError, case .server(let status, _) = error else { return false }
+        return status == 409
+    }
+
     /// Starts every session over, for every front end.
     public func startEverySessionOver() async {
         for session in sessions {

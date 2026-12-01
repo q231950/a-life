@@ -133,8 +133,9 @@ enum Players: Sendable {
     /// Where the server keeps what it must remember between starts, such as
     /// the characters waiting for the usage limit to reset
     /// (`continues.json`), the last usage reading (`usage.json`), the
-    /// models chosen in the app (`models.json`) and the devices registered
-    /// for notifications (`devices.json`):
+    /// models chosen in the app (`models.json`), the devices registered
+    /// for notifications (`devices.json`) and the blueprints on the lot
+    /// (`blueprints.json`):
     /// `ALIFE_STATE_DIR`, or `~/a-life-state` unless it
     /// is set. It is made when there is something to keep.
     static func stateDirectory(in environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
@@ -250,10 +251,15 @@ func configure(
         }
     }
 
-    // What the characters build and plant shows up in the front ends.
-    let lot = LotHub(directory: lotDirectory)
+    // What the characters build and plant shows up in the front ends, with
+    // the blueprints you put down, which outlast a restart.
+    let lot = LotHub(directory: lotDirectory, blueprintsFile: stateDirectory?.appendingPathComponent("blueprints.json"))
     if let lotDirectory {
         app.logger.notice("The lot is in \(lotDirectory.path). What's built in buildings/ and planted in garden/ there shows in the front ends.")
+        let blueprints = await lot.blueprints
+        if !blueprints.isEmpty {
+            app.logger.notice("Blueprints still to be built: \(blueprints.map { "\($0.name) in \($0.file)" }.joined(separator: ", "))")
+        }
         await lot.survey()
         await lot.watch(every: lotSurveyInterval)
     }

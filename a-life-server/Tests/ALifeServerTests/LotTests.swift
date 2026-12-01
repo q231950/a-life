@@ -253,6 +253,183 @@ final class LotTests: XCTestCase {
         XCTAssertEqual(map[2], " 0 " + String(repeating: ".", count: 64))
     }
 
+    // MARK: Blueprints
+
+    private let luigis = Blueprint(
+        id: "B1", kind: "restaurant", name: "Luigi's", file: "buildings/luigis.md",
+        area: LotArea(x: 38, y: 22, width: 5, depth: 4)
+    )
+
+    func testABlueprintsTilesAreKeptForItsFile() throws {
+        // Something else on its tiles.
+        try write("---\nkind: oak\nx: 40\ny: 23\n---\n", to: "garden/oak.md", secondsAgo: 60)
+        // Its own file, somewhere else.
+        try write("---\nkind: restaurant\nx: 2\ny: 2\nwidth: 5\ndepth: 4\n---\n# Luigi's", to: "buildings/luigis.md")
+
+        var found = LotSurvey.survey(LotSurvey.entries(in: lot), blueprints: [luigis])
+        XCTAssertEqual(found.items, [])
+        XCTAssertEqual(found.built, [])
+        XCTAssertEqual(found.problems, [
+            "buildings/luigis.md: it should stand on its blueprint at x 38 to 42, y 22 to 25 (5 by 4), with exactly that x, y, width and depth.",
+            "garden/oak.md: it is on the blueprint for Luigi's at x 38 to 42, y 22 to 25, which is kept for buildings/luigis.md.",
+        ])
+
+        // Where it should be, it stands, and the blueprint is done with.
+        try write(restaurant, to: "buildings/luigis.md")
+        found = LotSurvey.survey(LotSurvey.entries(in: lot), blueprints: [luigis])
+        XCTAssertEqual(found.items.map(\.id), ["buildings/luigis.md"])
+        XCTAssertEqual(found.built, ["B1"])
+    }
+
+    func testTheReportListsTheBlueprintsWithAPlusOnTheMap() {
+        let report = LotSurvey.report(Lot(revision: 1, blueprints: [luigis]))
+        XCTAssertTrue(report.contains("## Blueprints\n\n"), report)
+        XCTAssertTrue(report.contains("- +: Luigi's, a restaurant, to be built in buildings/luigis.md with x: 38, y: 22, width: 5 and depth: 4, at x 38 to 42, y 22 to 25\n"), report)
+        XCTAssertTrue(report.contains("+ is kept for a blueprint"), report)
+        let map = report.components(separatedBy: "```\n").last { $0.contains("#") }!.split(separator: "\n")
+        func tile(_ x: Int, _ y: Int) -> Swift.Character { Array(map[2 + y])[3 + x] }
+        XCTAssertEqual(tile(38, 22), "+")
+        XCTAssertEqual(tile(42, 25), "+")
+        XCTAssertEqual(tile(43, 25), ".")
+        // Without blueprints, there's no list.
+        XCTAssertFalse(LotSurvey.report(Lot(revision: 1)).contains("## Blueprints"))
+    }
+
+    func testMovingAFileChangesOnlyItsXAndYAndKeepsItsDate() throws {
+        try write(roses, to: "garden/roses.md", secondsAgo: 3600)
+        let file = lot.appendingPathComponent("garden/roses.md")
+        let before = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date)
+
+        try LotFiles.move("garden/roses.md", to: LotArea(x: 5, y: 6, width: 3), in: lot)
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertEqual(text, roses.replacingOccurrences(of: "x: 20\ny: 30", with: "x: 5\ny: 6"))
+        let after = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date)
+        XCTAssertEqual(after.timeIntervalSince1970, before.timeIntervalSince1970, accuracy: 1)
+
+        // Only the lines at the top, not a y: in the text below them.
+        XCTAssertEqual(LotFiles.moving("---\nkind: oak\nx: 1\ny: 2\n---\nx: marks the spot", to: LotArea(x: 7, y: 8)), "---\nkind: oak\nx: 7\ny: 8\n---\nx: marks the spot")
+        XCTAssertNil(LotFiles.moving("# No lines at the top", to: LotArea(x: 7, y: 8)))
+    }
+
+    func testABlueprintsFileIsNamedAfterItAndIsFree() {
+        XCTAssertEqual(LotFiles.freeFile(named: "Luigi's Pizzeria", kind: "restaurant", taken: []), "buildings/luigis-pizzeria.md")
+        XCTAssertEqual(LotFiles.freeFile(named: nil, kind: "restaurant", taken: ["buildings/restaurant.md"]), "buildings/restaurant-2.md")
+        XCTAssertEqual(LotFiles.freeFile(named: "  ", kind: "Ice cream", taken: []), "buildings/ice-cream.md")
+        XCTAssertEqual(LotFiles.freeFile(named: "!!", kind: "??", taken: []), "buildings/building.md")
+    }
+
+    func testTheBuilderIsToldWhereToBuild() {
+        XCTAssertEqual(
+            LotFiles.request(for: luigis),
+            "Build a restaurant called Luigi's on its blueprint: buildings/luigis.md, at x 38 to 42, y 22 to 25 (5 by 4). Build it exactly there."
+        )
+        XCTAssertEqual(LotFiles.tornUp(luigis), "The blueprint for Luigi's was torn up: don't build it.")
+
+        // The Builder knows what that means, and its construction worker
+        // where to find the blueprints.
+        XCTAssertTrue(Character.builder.role.contains(LotFiles.request(for: luigis)), Character.builder.role)
+        XCTAssertTrue(Character.builder.role.contains("If you're told a blueprint was torn up, don't build it."))
+        let worker = Character.builder.helper.prompt
+        XCTAssertTrue(worker.contains("lot.md lists the blueprints under Blueprints, with + on the map"), worker)
+        XCTAssertTrue(worker.contains("x, y, width and depth exactly as it says, and don't look for another spot"), worker)
+    }
+
+    func testABlueprintPushesAsideWhatIsInTheWay() async throws {
+        try write(roses, to: "garden/roses.md", secondsAgo: 3600) // x 20 to 22, y 30
+        let hub = LotHub(directory: lot, blueprintsFile: lot.appendingPathComponent("state/blueprints.json"))
+        await hub.survey()
+
+        let area = LotArea(x: 18, y: 28, width: 5, depth: 4)
+        let before = await hub.lot
+        let arrangement = try XCTUnwrap(MakeRoom.arrangement(for: area, on: before))
+        let moved = try XCTUnwrap(arrangement.moves["garden/roses.md"])
+        let blueprint = try await hub.draw(DrawBlueprintRequest(kind: "Cafe", name: "Bean there", area: area, moves: arrangement.moves))
+        XCTAssertEqual(blueprint.kind, "cafe")
+        XCTAssertEqual(blueprint.file, "buildings/bean-there.md")
+        XCTAssertEqual(blueprint.area, area)
+
+        let now = await hub.lot
+        XCTAssertEqual(now.blueprints, [blueprint])
+        XCTAssertEqual(now.items.first?.area, moved)
+        XCTAssertEqual(now.problems, [])
+        let report = try String(contentsOf: lot.appendingPathComponent("lot.md"), encoding: .utf8)
+        XCTAssertTrue(report.contains("Bean there, a cafe, to be built in buildings/bean-there.md"), report)
+        await hub.stop()
+    }
+
+    func testABlueprintIsRefusedWhereItCantGoOrWhenTheLotHasChanged() async throws {
+        try write(roses, to: "garden/roses.md")
+        let hub = LotHub(directory: lot)
+        await hub.survey()
+
+        // On the office.
+        do {
+            _ = try await hub.draw(DrawBlueprintRequest(kind: "shed", area: LotArea(x: 30, y: 28, width: 2, depth: 2)))
+            XCTFail("A blueprint went on the office")
+        } catch let refusal as LotHub.Refusal {
+            guard case .conflict = refusal else { return XCTFail("\(refusal)") }
+        }
+        // Over the roses, but saying nothing moves: the lot has changed since.
+        do {
+            _ = try await hub.draw(DrawBlueprintRequest(kind: "shed", area: LotArea(x: 20, y: 29, width: 2, depth: 2)))
+            XCTFail("A blueprint went down over the roses")
+        } catch let refusal as LotHub.Refusal {
+            XCTAssertEqual(refusal, .conflict("The lot changed while you were placing it; have another look."))
+        }
+        // Nothing changed.
+        let now = await hub.lot
+        XCTAssertEqual(now.blueprints, [])
+        XCTAssertEqual(now.items.first?.area, LotArea(x: 20, y: 30, width: 3, depth: 1))
+        // Without a lot, there's nowhere to build.
+        do {
+            _ = try await LotHub(directory: nil).draw(DrawBlueprintRequest(kind: "shed", area: LotArea(x: 2, y: 2)))
+            XCTFail("A blueprint went down without a lot")
+        } catch let refusal as LotHub.Refusal {
+            XCTAssertEqual(refusal, .noLot)
+        }
+        await hub.stop()
+    }
+
+    func testBlueprintsOutlastARestartUntilTheyAreBuiltOrTornUp() async throws {
+        let file = lot.appendingPathComponent("state/blueprints.json")
+        let first = LotHub(directory: lot, blueprintsFile: file)
+        await first.survey()
+        let shed = try await first.draw(DrawBlueprintRequest(kind: "shed", area: LotArea(x: 2, y: 2, width: 2, depth: 2)))
+        let cafe = try await first.draw(DrawBlueprintRequest(kind: "cafe", area: LotArea(x: 10, y: 2, width: 4, depth: 4)))
+        XCTAssertEqual(shed.file, "buildings/shed.md")
+        await first.stop()
+
+        // The server starts again.
+        let second = LotHub(directory: lot, blueprintsFile: file)
+        await second.survey()
+        var now = await second.lot
+        XCTAssertEqual(now.blueprints, [shed, cafe])
+
+        // The shed is built where it should be.
+        try write("---\nkind: shed\nx: 2\ny: 2\nwidth: 2\ndepth: 2\n---\n# Shed", to: "buildings/shed.md")
+        await second.survey()
+        now = await second.lot
+        XCTAssertEqual(now.blueprints, [cafe])
+        XCTAssertEqual(now.items.map(\.id), ["buildings/shed.md"])
+
+        // The cafe is torn up.
+        let tornUp = try await second.tearUp(cafe.id)
+        XCTAssertEqual(tornUp, cafe)
+        now = await second.lot
+        XCTAssertEqual(now.blueprints, [])
+        do {
+            _ = try await second.tearUp(cafe.id)
+            XCTFail("A blueprint was torn up twice")
+        } catch let refusal as LotHub.Refusal {
+            guard case .notFound = refusal else { return XCTFail("\(refusal)") }
+        }
+        await second.stop()
+
+        let third = LotHub(directory: lot, blueprintsFile: file)
+        let kept = await third.blueprints
+        XCTAssertEqual(kept, [])
+    }
+
     // MARK: The hub
 
     func testTheHubTellsItsClientsWhenSomethingChanges() async throws {
@@ -332,6 +509,62 @@ final class LotTests: XCTestCase {
             XCTAssertEqual(server.lot.items.map(\.name), ["Luigi's", "The old oak"])
             XCTAssertEqual(server.lot.revision, 2)
             server.disconnect()
+        } catch {
+            XCTFail("\(error)")
+        }
+        try await app.asyncShutdown()
+    }
+
+    func testABlueprintGoesDownOverHTTPAndTheBuilderIsTold() async throws {
+        try write(roses, to: "garden/roses.md") // x 20 to 22, y 30
+
+        let app = try await Application.make(Environment(name: "testing", arguments: ["vapor"]))
+        do {
+            try await configure(app, players: .dummies(step: .milliseconds(20)), lotDirectory: lot, lotSurveyInterval: .milliseconds(20))
+            app.http.server.configuration.hostname = "127.0.0.1"
+            app.http.server.configuration.port = 0 // any free port
+            try await app.startup()
+            let port = try XCTUnwrap(app.http.server.shared.localAddress?.port)
+            let baseURL = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)"))
+            let client = ALifeServerClient(baseURL: baseURL, urlSession: URLSession(configuration: .ephemeral))
+
+            let before = try await client.lot()
+            let area = LotArea(x: 18, y: 28, width: 5, depth: 4)
+            let arrangement = try XCTUnwrap(MakeRoom.arrangement(for: area, on: before))
+            XCTAssertEqual(Array(arrangement.moves.keys), ["garden/roses.md"])
+            let blueprint = try await client.drawBlueprint(DrawBlueprintRequest(kind: "restaurant", name: "Luigi's", area: area, moves: arrangement.moves))
+            XCTAssertEqual(blueprint.file, "buildings/luigis.md")
+
+            let after = try await client.lot()
+            XCTAssertEqual(after.blueprints, [blueprint])
+            XCTAssertEqual(after.items.first?.area, arrangement.moves["garden/roses.md"])
+
+            // The Builder is told, as if you had said it.
+            let told = LotFiles.request(for: blueprint)
+            var builder = try await client.state(of: Blueprint.builderID)
+            for _ in 0..<100 where !builder.messages.contains(where: { $0.text == told }) {
+                try await Task.sleep(nanoseconds: 10_000_000)
+                builder = try await client.state(of: Blueprint.builderID)
+            }
+            XCTAssertTrue(builder.messages.contains { $0.kind == .user && $0.text == told })
+
+            // Nothing else can go on it.
+            do {
+                _ = try await client.drawBlueprint(DrawBlueprintRequest(kind: "shed", area: LotArea(x: 19, y: 29, width: 2, depth: 2)))
+                XCTFail("A blueprint went down on another")
+            } catch ALifeClientError.server(let status, _) {
+                XCTAssertEqual(status, 409)
+            }
+
+            try await client.tearUpBlueprint(blueprint.id)
+            let tornUp = try await client.lot()
+            XCTAssertEqual(tornUp.blueprints, [])
+            do {
+                try await client.tearUpBlueprint(blueprint.id)
+                XCTFail("A blueprint was torn up twice")
+            } catch ALifeClientError.server(let status, _) {
+                XCTAssertEqual(status, 404)
+            }
         } catch {
             XCTFail("\(error)")
         }
