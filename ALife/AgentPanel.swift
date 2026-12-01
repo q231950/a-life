@@ -129,7 +129,11 @@ struct AgentPanel: View {
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                 }
-                if isExpanded {
+                if let placing, placing.placement != nil {
+                    // Choosing where the Builder builds takes the place of
+                    // the conversation, so more of the lot shows.
+                    PlacementBar(placing: placing)
+                } else if isExpanded {
                     // A fresh view per character, so a half-typed message can't
                     // end up with someone it wasn't meant for.
                     ConversationView(session: session)
@@ -160,6 +164,98 @@ struct AgentPanel: View {
     }
 
     @Environment(\.narrator) private var narrator
+    /// Choosing where the Builder builds, if the lot offers it.
+    @Environment(Placing.self) private var placing: Placing?
+}
+
+/// Choosing where a building goes, in place of the conversation while you
+/// drag its hologram about the lot: what it is, its name, its size, which
+/// way round it stands, what moves aside for it, and Build here, which puts
+/// a blueprint down for the Builder to build exactly there.
+private struct PlacementBar: View {
+    @Environment(ServerConnection.self) private var server
+    let placing: Placing
+
+    var body: some View {
+        if let placement = placing.placement {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    KindPicture(thing: .building(placement.building))
+                        .frame(width: 48, height: 40)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Where should the \(LotSuggestion(.building(placement.building)).title.lowercased()) go?")
+                            .scaledFont(.subheadline, weight: .semibold)
+                        Text(hint)
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                TextField("Name it (\(LotSuggestion(.building(placement.building)).title))", text: Binding(
+                    get: { placing.placement?.name ?? "" },
+                    set: { placing.rename($0) }
+                ))
+                .textFieldStyle(.roundedBorder)
+
+                HStack(spacing: 12) {
+                    Stepper("Width \(placement.area.width)", value: Binding(
+                        get: { placement.area.width },
+                        set: { placing.resize(width: $0, depth: placement.area.depth, on: server.lot) }
+                    ), in: 1...LotPlan.largestSide)
+                    .fixedSize()
+                    Stepper("Depth \(placement.area.depth)", value: Binding(
+                        get: { placement.area.depth },
+                        set: { placing.resize(width: placement.area.width, depth: $0, on: server.lot) }
+                    ), in: 1...LotPlan.largestSide)
+                    .fixedSize()
+                    Button("Turn", systemImage: "rotate.right") {
+                        placing.turn(on: server.lot)
+                    }
+                    .help("Turn it a quarter round (R)")
+                }
+                .scaledFont(.footnote)
+
+                Text(placing.problem ?? placement.whatMoves(on: server.lot))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(placing.problem != nil || placement.arrangement == nil ? Color.red : Color.secondary)
+
+                HStack {
+                    Button("Cancel", role: .cancel) {
+                        placing.cancel()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    Spacer()
+                    if placing.isSending {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Button("Build here") {
+                        Task { await placing.build(with: server) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!placing.canBuild || server.phase != .live || builderIsWaiting)
+                }
+            }
+        }
+    }
+
+    /// How to move it, on this device.
+    private var hint: String {
+        #if os(macOS)
+        return "Drag it, or click a tile, or use the arrow keys. What's in the way moves aside."
+        #else
+        return "Drag it, or tap a tile. What's in the way moves aside."
+        #endif
+    }
+
+    /// Whether the Builder is waiting for your answer, and can't be told
+    /// to build until you've given it.
+    private var builderIsWaiting: Bool {
+        server.session(Blueprint.builderID)?.isWaitingForYou == true
+    }
 }
 
 /// Auto approve for the character you're talking to: while it's on, its
@@ -558,6 +654,8 @@ private struct ConversationView: View {
     /// Whether the files are on their way, which takes a moment.
     @State private var isSending = false
     @FocusState private var draftIsFocused: Bool
+    /// Choosing where the Builder builds, if the lot offers it.
+    @Environment(Placing.self) private var placing: Placing?
 
     private var isConnected: Bool { server.phase == .live }
 
@@ -612,6 +710,25 @@ private struct ConversationView: View {
                     draft = suggestion.request
                     draftIsFocused = true
                 }
+                .disabled(session.isWaitingForYou || !isConnected)
+            }
+
+            // Or choose exactly where a building goes, with its hologram
+            // on the lot, for the Builder to build there.
+            if session.id == Blueprint.builderID, let placing {
+                Menu {
+                    ForEach(LotItem.Building.allCases, id: \.self) { building in
+                        Button(LotSuggestion(.building(building)).title) {
+                            placing.request(building)
+                        }
+                    }
+                } label: {
+                    Label("Choose where to build", systemImage: "mappin.and.ellipse")
+                        .scaledFont(.footnote)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.borderless)
+                .fixedSize()
                 .disabled(session.isWaitingForYou || !isConnected)
             }
 
