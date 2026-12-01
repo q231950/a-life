@@ -4,7 +4,8 @@ import RealityKit
 
 /// The Builder's buildings, drawn by their kind: a house has a pitched red
 /// roof and a chimney, a restaurant is of glass with a terrace and a bar
-/// under lanterns upstairs, a cafe has a striped awning, an office bands of
+/// under lanterns upstairs, a cafe has a striped awning, a shop sells barista
+/// coffee machines that shine behind its big windows, an office bands of
 /// windows, a church a spire, a tower is a wind turbine, a barn comes with
 /// its farmyard and horses (see `Barn`), and so on. A kind it doesn't know is
 /// a plain building. Each has its name over it.
@@ -26,6 +27,10 @@ enum Buildings {
         }
         if style.isRestaurant {
             addRestaurant(to: building, item: item, width: width, depth: depth)
+            return building
+        }
+        if let shopfront = style.shopfront {
+            addShop(to: building, item: item, style: style, shopfront: shopfront, width: width, depth: depth)
             return building
         }
 
@@ -140,6 +145,9 @@ enum Buildings {
         var isBarn = false
         /// A restaurant of glass with a terrace upstairs, drawn by `addRestaurant`.
         var isRestaurant = false
+        /// A shop selling barista coffee machines, with big windows and a
+        /// band in this colour over its shopfront, drawn by `addShop`.
+        var shopfront: PlatformColor?
 
         init(walls: PlatformColor, roof: Roof, height: Float) {
             self.walls = walls
@@ -165,8 +173,8 @@ enum Buildings {
             case .shed:
                 self.init(walls: rgb(0.6, 0.45, 0.3), roof: .pitched(rgb(0.38, 0.28, 0.2)), height: 0.8)
             case .shop:
-                self.init(walls: rgb(0.88, 0.88, 0.9), roof: .flat(rgb(0.35, 0.38, 0.45)), height: 1.1)
-                awning = rgb(0.2, 0.45, 0.82)
+                self.init(walls: rgb(0.88, 0.88, 0.9), roof: .flat(rgb(0.35, 0.38, 0.45)), height: 1.4)
+                shopfront = rgb(0.2, 0.45, 0.82)
             case .tower:
                 self.init(walls: rgb(0.95, 0.95, 0.96), roof: .flat(rgb(0.95, 0.95, 0.96)), height: 5)
                 isWindTurbine = true
@@ -421,6 +429,283 @@ enum Buildings {
         building.addChild(fin)
 
         addLabel(item.name, to: building, at: finHeight + 0.4)
+    }
+
+    /// A shop selling barista coffee machines, on `width` by `depth` metres:
+    /// a shopfront of big windows either side of a glass door, under a band
+    /// in the `shopfront` colour with ESPRESSO on it, and a big window down
+    /// each side. Inside, polished espresso machines stand on a long counter
+    /// at the back, with grinders on a shelf over them, and one on a plinth
+    /// in each front window. Downlights in the ceiling, a spotlight on the
+    /// counter and a warm light by the windows make them shine through the
+    /// glass, by day and by night.
+    private static func addShop(to building: Entity, item: LotItem, style: Style, shopfront: PlatformColor, width: Float, depth: Float) {
+        func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> PlatformColor { PlatformColor(red: r, green: g, blue: b, alpha: 1) }
+        /// A box `size` across, its middle at `position`.
+        func box(_ size: SIMD3<Float>, at position: SIMD3<Float>, _ material: some Material, cornerRadius: Float = 0) {
+            let part = ModelEntity(mesh: .generateBox(width: size.x, height: size.y, depth: size.z, cornerRadius: cornerRadius), materials: [material])
+            part.position = position
+            building.addChild(part)
+        }
+        /// A pane of glass `size` across, its middle at `position`, which
+        /// lets the sun in so the machines can be seen.
+        func pane(_ size: SIMD3<Float>, at position: SIMD3<Float>) {
+            let glass = ModelEntity(mesh: .generateBox(width: size.x, height: size.y, depth: size.z), materials: [glassMaterial])
+            glass.position = position
+            glass.components.set(DynamicLightShadowComponent(castsShadow: false))
+            building.addChild(glass)
+        }
+
+        let w = max(width - 0.2, 0.6)
+        let d = max(depth - 0.2, 0.6)
+        let h = style.height
+        let left = -w / 2, right = w / 2, back = -d / 2, front = d / 2
+        let wall: Float = 0.05
+        let sill: Float = 0.1
+        let fascia: Float = 0.24 // the band over the shopfront, with the sign on it
+        let lintel: Float = 0.14 // over the windows down the sides
+        let doorWidth = min(0.42, w * 0.3)
+
+        let walls = material(style.walls)
+        let steel = material(rgb(0.16, 0.16, 0.18), roughness: 0.3)
+        let stone = material(rgb(0.93, 0.92, 0.9), roughness: 0.2)
+        let band = material(shopfront, roughness: 0.4)
+        let warm = UnlitMaterial(color: rgb(1, 0.9, 0.7))
+
+        // A polished stone floor, which picks up the light.
+        box([w, 0.02, d], at: [0, 0.01, 0], stone)
+
+        // A solid back wall, with the counter and the shelf against it.
+        box([w, h, wall], at: [0, h / 2, back + wall / 2], walls)
+
+        // Down each side, a window from the sill nearly to the roof.
+        let sideDepth = d - wall
+        let sideMiddle = back + wall + sideDepth / 2
+        for x in [left + wall / 2, right - wall / 2] {
+            box([wall, sill, sideDepth], at: [x, sill / 2, sideMiddle], walls)
+            box([wall, lintel, sideDepth], at: [x, h - lintel / 2, sideMiddle], walls)
+            pane([0.03, h - sill - lintel, sideDepth], at: [x, sill + (h - sill - lintel) / 2, sideMiddle])
+        }
+
+        // The shopfront: a window either side of a glass door, and the band
+        // over them.
+        let glassTop = h - fascia
+        let windowWidth = w / 2 - doorWidth / 2
+        for side: Float in [-1, 1] {
+            let x = side * (doorWidth / 2 + windowWidth / 2)
+            box([windowWidth, sill, wall], at: [x, sill / 2, front - wall / 2], walls)
+            pane([windowWidth, glassTop - sill, 0.03], at: [x, sill + (glassTop - sill) / 2, front - wall / 2])
+            building.addChild(line(from: [side * doorWidth / 2, 0, front], to: [side * doorWidth / 2, glassTop, front], thickness: 0.035, steel))
+        }
+        pane([doorWidth, glassTop, 0.03], at: [0, glassTop / 2, front - wall / 2])
+        building.addChild(line(from: [doorWidth * 0.3, glassTop * 0.35, front - 0.005], to: [doorWidth * 0.3, glassTop * 0.6, front - 0.005], thickness: 0.015, steel))
+        box([w + 0.02, fascia, wall + 0.02], at: [0, h - fascia / 2, front - wall / 2], band)
+        let signMesh = MeshResource.generateText(
+            "ESPRESSO",
+            extrusionDepth: 0.005,
+            font: .boldSystemFont(ofSize: 0.13),
+            containerFrame: .zero,
+            alignment: .center,
+            lineBreakMode: .byTruncatingTail
+        )
+        let fit = min(1, w * 0.7 / max(signMesh.bounds.extents.x, 0.01)) // narrow shops get a smaller sign
+        let sign = ModelEntity(mesh: signMesh, materials: [UnlitMaterial(color: .white)])
+        sign.scale = SIMD3(repeating: fit)
+        sign.position = [-signMesh.bounds.center.x * fit, h - fascia / 2 - signMesh.bounds.center.y * fit, front + 0.012]
+        building.addChild(sign)
+
+        // Steel at the corners, and a flat roof.
+        for x in [left, right] {
+            for z in [back, front] {
+                building.addChild(line(from: [x, 0, z], to: [x, h, z], thickness: 0.06, steel))
+            }
+        }
+        let roofColor: PlatformColor
+        switch style.roof {
+        case .flat(let color), .pitched(let color):
+            roofColor = color
+        }
+        box([w + 0.1, 0.08, d + 0.1], at: [0, h + 0.04, 0], material(roofColor))
+
+        // The counter along the back, white stone on dark steel, with up to
+        // four machines along it.
+        let counterWidth = max(w - 0.4, 0.4)
+        let counterDepth: Float = 0.3
+        let counterHeight: Float = 0.42
+        let counterZ = back + wall + counterDepth / 2 + 0.02
+        box([counterWidth, counterHeight, counterDepth], at: [0, counterHeight / 2, counterZ], steel, cornerRadius: 0.02)
+        box([counterWidth + 0.04, 0.03, counterDepth + 0.04], at: [0, counterHeight + 0.015, counterZ], stone)
+        let counterTop = counterHeight + 0.03
+        let machines = max(1, min(4, Int(counterWidth / 0.5)))
+        for index in 0..<machines {
+            let x = -counterWidth / 2 + counterWidth * (Float(index) + 0.5) / Float(machines)
+            let machine = espressoMachine(body: machineColours[index % machineColours.count])
+            machine.position = [x, counterTop, counterZ - 0.03]
+            building.addChild(machine)
+        }
+
+        // A shelf over the counter with a grinder over each machine, and a
+        // warm strip of light under it, shining down on them.
+        let shelfHeight = min(counterTop + 0.42, h - fascia - 0.1)
+        box([counterWidth, 0.025, 0.16], at: [0, shelfHeight, back + wall + 0.08], walls)
+        building.addChild(line(from: [-counterWidth / 2 + 0.05, shelfHeight - 0.02, back + wall + 0.14], to: [counterWidth / 2 - 0.05, shelfHeight - 0.02, back + wall + 0.14], thickness: 0.015, warm))
+        for index in 0..<machines {
+            let x = -counterWidth / 2 + counterWidth * (Float(index) + 0.5) / Float(machines)
+            let grinder = coffeeGrinder()
+            grinder.position = [x, shelfHeight + 0.0125, back + wall + 0.08]
+            building.addChild(grinder)
+        }
+
+        // A machine on a plinth in each front window, if there's room
+        // between the counter and the glass.
+        var windowMachines: [SIMD3<Float>] = []
+        if windowWidth >= 0.4 && front - (counterZ + counterDepth / 2) > 0.8 {
+            for (index, side) in [Float(-1), 1].enumerated() {
+                let plinthHeight: Float = 0.32
+                let at = SIMD3<Float>(side * (doorWidth / 2 + windowWidth / 2), 0, front - wall - 0.25)
+                box([0.38, plinthHeight, 0.3], at: at + [0, plinthHeight / 2, 0], walls, cornerRadius: 0.02)
+                box([0.4, 0.02, 0.32], at: at + [0, plinthHeight + 0.01, 0], stone)
+                let machine = espressoMachine(body: machineColours[(machines + index) % machineColours.count])
+                machine.position = at + [0, plinthHeight + 0.02, -0.03]
+                building.addChild(machine)
+                windowMachines.append(machine.position)
+            }
+        }
+
+        // Downlights in the ceiling over every machine, glowing discs you
+        // can see through the glass.
+        let downlight = MeshResource.generateCylinder(height: 0.015, radius: 0.045)
+        let ceiling = h - 0.01
+        var lit: [SIMD3<Float>] = []
+        for index in 0..<machines {
+            lit.append(SIMD3<Float>(-counterWidth / 2 + counterWidth * (Float(index) + 0.5) / Float(machines), ceiling, counterZ))
+        }
+        for machine in windowMachines {
+            lit.append(SIMD3<Float>(machine.x, ceiling, machine.z))
+        }
+        for spot in lit {
+            let disc = ModelEntity(mesh: downlight, materials: [warm])
+            disc.position = spot
+            building.addChild(disc)
+        }
+
+        // A spotlight aimed at the counter, so the chrome and the paint
+        // catch it, and a warm light by the front windows.
+        let spotlight = SpotLight()
+        spotlight.light.color = rgb(1, 0.92, 0.8)
+        spotlight.light.intensity = 8000
+        spotlight.light.innerAngleInDegrees = 60
+        spotlight.light.outerAngleInDegrees = 100
+        spotlight.light.attenuationRadius = max(w, 2.5)
+        let spotFrom = SIMD3<Float>(0, h - 0.08, counterZ + 0.5)
+        let spotTo = SIMD3<Float>(0, counterTop + 0.12, counterZ)
+        spotlight.position = spotFrom
+        spotlight.orientation = simd_quatf(from: [0, 0, -1], to: simd_normalize(spotTo - spotFrom)) // a spotlight shines down its -z
+        building.addChild(spotlight)
+
+        let glow = PointLight()
+        glow.light.color = rgb(1, 0.85, 0.65)
+        glow.light.intensity = 3000
+        glow.light.attenuationRadius = max(w, d)
+        glow.position = [0, h - 0.25, front - 0.5]
+        building.addChild(glow)
+
+        addLabel(item.name, to: building, at: h + 0.08 + 0.45)
+    }
+
+    /// The colours the espresso machines are painted in, one after the other.
+    private static let machineColours: [PlatformColor] = [
+        PlatformColor(red: 0.78, green: 0.1, blue: 0.12, alpha: 1),
+        PlatformColor(red: 0.08, green: 0.08, blue: 0.09, alpha: 1),
+        PlatformColor(red: 0.93, green: 0.89, blue: 0.8, alpha: 1),
+        PlatformColor(red: 0.45, green: 0.75, blue: 0.7, alpha: 1),
+        PlatformColor(red: 0.2, green: 0.32, blue: 0.55, alpha: 1),
+    ]
+
+    /// Chrome, which mirrors whatever light falls on it.
+    private static let chrome = SimpleMaterial(color: PlatformColor(white: 0.9, alpha: 1), roughness: .float(0.05), isMetallic: true)
+
+    /// Glossy paint in `color`, under a clear coat that shines.
+    private static func lacquer(_ color: PlatformColor) -> PhysicallyBasedMaterial {
+        var paint = PhysicallyBasedMaterial()
+        paint.baseColor = .init(tint: color)
+        paint.roughness = 0.15
+        paint.metallic = 0.3
+        paint.clearcoat = 1.0
+        paint.clearcoatRoughness = 0.05
+        return paint
+    }
+
+    /// A barista's espresso machine, painted `body` and trimmed in chrome,
+    /// standing on the floor and facing the front: two group heads with
+    /// their portafilters and a cup under each, a drip tray, a steam wand,
+    /// a pressure gauge, a little green light that says it's on, and cups
+    /// warming on top.
+    private static func espressoMachine(body: PlatformColor) -> Entity {
+        let machine = Entity()
+        let paint = lacquer(body)
+        let black = material(PlatformColor(white: 0.08, alpha: 1), roughness: 0.35)
+        let porcelain = material(PlatformColor(white: 0.97, alpha: 1), roughness: 0.25)
+        func add(_ mesh: MeshResource, _ material: some Material, at position: SIMD3<Float>) {
+            let part = ModelEntity(mesh: mesh, materials: [material])
+            part.position = position
+            machine.addChild(part)
+        }
+        let width: Float = 0.3, height: Float = 0.2, depth: Float = 0.2
+        let foot: Float = 0.03 // the chrome base it stands on
+        let face = depth / 2
+
+        // The chrome base, reaching forward under the drip tray, the body
+        // on it and a chrome tray on top.
+        add(.generateBox(width: width + 0.02, height: foot, depth: depth + 0.1, cornerRadius: 0.008), chrome, at: [0, foot / 2, 0.04])
+        add(.generateBox(width: width, height: height, depth: depth, cornerRadius: 0.02), paint, at: [0, foot + height / 2, 0])
+        add(.generateBox(width: width, height: 0.012, depth: depth, cornerRadius: 0.004), chrome, at: [0, foot + height + 0.006, 0])
+        add(.generateBox(width: width - 0.04, height: 0.012, depth: 0.08), chrome, at: [0, foot + 0.006, face + 0.045])
+
+        // Two group heads, each with its portafilter and a cup under it.
+        let cup = MeshResource.generateCylinder(height: 0.032, radius: 0.018)
+        for x: Float in [-0.07, 0.07] {
+            add(.generateCylinder(height: 0.035, radius: 0.026), chrome, at: [x, foot + 0.1, face + 0.026])
+            machine.addChild(line(from: [x, foot + 0.085, face + 0.03], to: [x, foot + 0.075, face + 0.13], thickness: 0.016, black))
+            add(cup, porcelain, at: [x, foot + 0.012 + 0.016, face + 0.04])
+        }
+
+        // A steam wand down the right-hand side.
+        machine.addChild(line(from: [width / 2 - 0.025, foot + 0.15, face + 0.01], to: [width / 2 - 0.005, foot + 0.04, face + 0.07], thickness: 0.008, chrome))
+
+        // A pressure gauge in a chrome bezel, and a green light.
+        let gauge = Entity()
+        gauge.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0]) // facing the front
+        gauge.position = [0, foot + height - 0.05, face + 0.004]
+        let bezel = ModelEntity(mesh: .generateCylinder(height: 0.008, radius: 0.028), materials: [chrome])
+        gauge.addChild(bezel)
+        let dial = ModelEntity(mesh: .generateCylinder(height: 0.004, radius: 0.022), materials: [UnlitMaterial(color: PlatformColor(white: 0.97, alpha: 1))])
+        dial.position = [0, 0.004, 0] // just proud of the bezel
+        gauge.addChild(dial)
+        machine.addChild(gauge)
+        add(.generateSphere(radius: 0.008), UnlitMaterial(color: PlatformColor(red: 0.3, green: 1, blue: 0.4, alpha: 1)), at: [-width / 2 + 0.035, foot + height - 0.035, face + 0.002])
+
+        // Cups warming on top.
+        for x: Float in [-0.08, 0, 0.08] {
+            add(cup, porcelain, at: [x, foot + height + 0.012 + 0.016, -0.02])
+        }
+        return machine
+    }
+
+    /// A coffee grinder standing on its base: a chrome body with a hopper
+    /// of beans on top.
+    private static func coffeeGrinder() -> Entity {
+        let grinder = Entity()
+        let body = ModelEntity(mesh: .generateCylinder(height: 0.11, radius: 0.04), materials: [chrome])
+        body.position = [0, 0.055, 0]
+        grinder.addChild(body)
+        let beans = ModelEntity(mesh: .generateCylinder(height: 0.08, radius: 0.05), materials: [material(PlatformColor(red: 0.3, green: 0.17, blue: 0.08, alpha: 1), roughness: 0.4)])
+        beans.position = [0, 0.11 + 0.04, 0]
+        grinder.addChild(beans)
+        let lid = ModelEntity(mesh: .generateCylinder(height: 0.012, radius: 0.053), materials: [chrome])
+        lid.position = [0, 0.11 + 0.08 + 0.006, 0]
+        grinder.addChild(lid)
+        return grinder
     }
 
     /// The colours of the lanterns, one after the other.
