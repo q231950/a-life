@@ -971,3 +971,26 @@ in ALifeKit and tested there, with the `StubServer` `URLProtocol` that
   Live Activities and their topic), and `about` in "The agents file"; the
   Layout table for `AccessToken.swift` and `LiveActivityNotifier.swift`.
 - `a-life-server/.env.example` for `ALIFE_TOKEN`.
+
+## Milestones
+
+Phase 1 goes in as a stack of pull requests, each cut from the one before,
+that is merged as one:
+
+1. **M1, `siri/1-ios-26`**: the move to iOS 26 and macOS 26 (deployment
+   targets, CI's Xcode, README.md), and this plan.
+2. **M2**: the server's access token, with its docs: `ALIFE_TOKEN`,
+   `AccessTokenMiddleware`, `token_required` on `/health`, `.env.example`,
+   `docker-entrypoint.sh` and the server's README.
+3. **M3**: the access token in ALifeKit and the app: the client, the
+   keychain store, `.needsToken`, the Settings field, and the pictures and
+   the voice model loading with it.
+4. **M4**: `via` on messages, the "misheard" note, and "You, through Siri".
+5. **M5**: the ALifeClient pieces, with tests: `AppGroupServerURLStore`,
+   `AgentDirectory`, `AgentMatcher`, `ErrandSender`, `Errand`, `TaskSummary`.
+6. **M6**: the app's App Intents: `AgentEntity` and `AgentQuery`,
+   `SendAgentOnTaskIntent`, `SentTaskSnippet`, `OnDeviceModel`,
+   `OpenAgentIntent` and `AppRouter`, `ALifeShortcuts`, the App Group
+   entitlements and the spoken names in `ALife-Info.plist`.
+
+Phases 2 to 5 follow later.
