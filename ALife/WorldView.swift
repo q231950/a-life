@@ -76,8 +76,9 @@ struct WorldView: View {
         .onChange(of: speakers) { _, speakers in
             narrator?.listen(to: speakers, inEarshot: world?.residentsInEarshot() ?? [])
         }
-        .task(id: server.serverURL) {
-            voices.load(from: server.voiceModelURL)
+        // Again for another server, or once its access token is in.
+        .task(id: [server.serverURL?.absoluteString, server.accessToken]) {
+            voices.load(from: server.serverClient)
         }
         .task {
             await keepEarshot()
@@ -137,6 +138,10 @@ struct WorldView: View {
         .task {
             server.connect()
             showsSettings = server.phase == .needsServer
+        }
+        .onChange(of: server.phase) { _, phase in
+            // Settings is where the access token goes, as the address does.
+            if phase == .needsToken { showsSettings = true }
         }
         #if os(macOS)
         .onAppear(perform: startScrollZoom)

@@ -18,11 +18,23 @@ public enum ALifeClientError: Error, Equatable, LocalizedError {
 /// The HTTP calls an a-life-server offers.
 public struct ALifeServerClient: Sendable {
     private let baseURL: URL
+    private let token: String?
     private let urlSession: URLSession
 
-    public init(baseURL: URL, urlSession: URLSession = .shared) {
+    /// `token` is the server's access token, if it has one: every request,
+    /// the event streams and uploads included, sends it as
+    /// `Authorization: Bearer`. A server that wants one and doesn't get it
+    /// (or gets a wrong one) answers 401.
+    public init(baseURL: URL, token: String? = nil, urlSession: URLSession = .shared) {
         self.baseURL = baseURL
+        self.token = token.flatMap { $0.isEmpty ? nil : $0 }
         self.urlSession = urlSession
+    }
+
+    /// Whether the server is there, and whether it wants an access token.
+    /// The only call that never needs one.
+    public func health() async throws -> ServerHealth {
+        try JSONDecoder().decode(ServerHealth.self, from: await send("GET", "/health"))
     }
 
     /// Everything on the server as it is right now: every session, the lot
@@ -65,8 +77,9 @@ public struct ALifeServerClient: Sendable {
         return try JSONDecoder().decode(Upload.self, from: await perform(request))
     }
 
-    /// Where a file handed over in a session's conversation can be fetched
-    /// from, for as long as the conversation lasts.
+    /// Where a file handed over in a session's conversation is, for as long
+    /// as the conversation lasts. Fetching it from this address alone is
+    /// refused by a server that wants its access token: use `uploadedFile`.
     public func uploadURL(_ uploadID: String, in sessionID: String) -> URL {
         baseURL.appendingPathComponent(path(sessionID, "uploads", uploadID))
     }
@@ -194,6 +207,14 @@ public struct ALifeServerClient: Sendable {
         baseURL.appendingPathComponent("v1/voice", isDirectory: true)
     }
 
+    /// The request for one of the voice model's files, by its path in the
+    /// bundle (`bundle.json`, or one of the files it lists), with the access
+    /// token on it. Whoever downloads the model uses this rather than
+    /// `voiceModelURL` alone.
+    public func voiceModelRequest(_ path: String) -> URLRequest {
+        makeRequest("GET", "/v1/voice/" + path)
+    }
+
     // MARK: Plumbing
 
     /// `/v1/sessions/{id}`, then `components`.
@@ -211,6 +232,7 @@ public struct ALifeServerClient: Sendable {
         if !query.isEmpty { components.queryItems = query }
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         return request
     }
 
@@ -330,5 +352,18 @@ private final class EventStreamConnection<Element: Decodable & Sendable>: NSObje
         }
         events = nil
         session.finishTasksAndInvalidate() // the session holds its delegate until then
+    }
+}
+
+/// What a server says about itself at `GET /health`, which it says to anyone.
+public struct ServerHealth: Decodable, Equatable, Sendable {
+    public let status: String?
+    /// Whether the server wants its access token. `nil` from servers from
+    /// before they had one, which want none.
+    public let tokenRequired: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case tokenRequired = "token_required"
     }
 }

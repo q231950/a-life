@@ -365,7 +365,7 @@ To set one up:
 
 1. Make a token: `openssl rand -hex 32`.
 2. Set it as `ALIFE_TOKEN`: in `.env` for Docker (`docker-compose.yml` passes `.env` in; then `docker compose up -d`), in `/home/alife/a-life.env` under systemd, or in the shell you run the server in on a Mac. Restart the server.
-3. Put the same token in each front end that uses the server. A front end without it gets `401` from every route but `/health`.
+3. Put the same token in each front end that uses the server: in the a*life app, in Settings, under Access token. A front end without it gets `401` from every route but `/health`.
 
 Treat it like `CLAUDE_CODE_OAUTH_TOKEN`: keep `.env` readable only by you, and if it gets out, make a new one and set it everywhere again. It is only as private as the connection, so it goes with Tailscale (or HTTPS), not instead of it.
 

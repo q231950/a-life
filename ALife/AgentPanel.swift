@@ -58,6 +58,7 @@ struct SessionStatusBar: View {
     private var statusText: String {
         switch server.phase {
         case .needsServer: return "Set a server to meet the characters"
+        case .needsToken: return "This server needs its access token. See Settings"
         case .connecting: return "Connecting…"
         case .reconnecting(let reason): return "Reconnecting… \(reason)"
         case .disconnected: return "Disconnected"
@@ -79,7 +80,7 @@ struct SessionStatusBar: View {
     private var statusColor: Color {
         switch server.phase {
         case .live: return !waiting.isEmpty ? .orange : !working.isEmpty ? .green : .secondary
-        case .needsServer, .reconnecting: return .orange
+        case .needsServer, .needsToken, .reconnecting: return .orange
         default: return .yellow
         }
     }

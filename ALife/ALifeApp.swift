@@ -22,7 +22,10 @@ struct ALifeApp: App {
     #endif
 
     init() {
-        let server = ServerConnection()
+        // The access token is in the keychain, in the group the app's
+        // extensions share, which the Info.plist names.
+        let group = Bundle.main.object(forInfoDictionaryKey: "ALifeKeychainAccessGroup") as? String
+        let server = ServerConnection(accessTokenStore: KeychainAccessTokenStore(accessGroup: group))
         _server = State(initialValue: server)
         #if os(iOS)
         _registration = State(initialValue: PushRegistration(
@@ -82,6 +85,10 @@ struct ALifeApp: App {
                 }
                 .onChange(of: server.serverURL) {
                     // Moves the registration to the new server.
+                    Task { await registration.refresh() }
+                }
+                .onChange(of: server.accessToken) {
+                    // A server that wanted its token may take the registration now.
                     Task { await registration.refresh() }
                 }
                 #endif

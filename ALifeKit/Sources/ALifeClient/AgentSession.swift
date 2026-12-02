@@ -158,8 +158,9 @@ public final class AgentSession {
         lastError = "Couldn't read “\(filename)”: \(error.localizedDescription)"
     }
 
-    /// Where a file handed over in this conversation can be fetched from,
-    /// or `nil` while there's no server.
+    /// Where a file handed over in this conversation is, or `nil` while
+    /// there's no server. A server that wants its access token refuses a
+    /// fetch from this address alone: use `contents(of:)`.
     public func url(of upload: Upload) -> URL? {
         client?.uploadURL(upload.id, in: id)
     }

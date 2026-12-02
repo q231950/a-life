@@ -704,6 +704,8 @@ final class StubServer: URLProtocol, @unchecked Sendable {
         let method: String
         let url: URL
         let body: Data?
+        /// What the request said in its `Authorization` header.
+        var authorization: String? = nil
     }
 
     private static let lock = NSLock()
@@ -720,6 +722,7 @@ final class StubServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var _hasInit = true
     nonisolated(unsafe) private static var _lot = Lot()
     nonisolated(unsafe) private static var _usage = Usage()
+    nonisolated(unsafe) private static var _requiredToken: String?
 
     static var requests: [Recorded] { lock.withLock { _requests } }
     /// The sessions as the server has them, which `GET /v1/init` and
@@ -780,6 +783,14 @@ final class StubServer: URLProtocol, @unchecked Sendable {
         set { lock.withLock { _usage = newValue } }
     }
 
+    /// The access token it wants, as `Authorization: Bearer`: every request
+    /// but `GET /health` without it is answered with 401. `nil` for a server
+    /// that wants none.
+    static var requiredToken: String? {
+        get { lock.withLock { _requiredToken } }
+        set { lock.withLock { _requiredToken = newValue } }
+    }
+
     /// Whether it says it sends notifications when a device registers.
     static var pushEnabled: Bool {
         get { lock.withLock { _pushEnabled } }
@@ -800,6 +811,7 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             _hasInit = true
             _lot = Lot()
             _usage = Usage()
+            _requiredToken = nil
         }
     }
 
@@ -874,9 +886,14 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             input.close()
             body = data
         }
-        Self.lock.withLock { Self._requests.append(Recorded(method: method, url: url, body: body)) }
+        let authorization = request.value(forHTTPHeaderField: "Authorization")
+        Self.lock.withLock { Self._requests.append(Recorded(method: method, url: url, body: body, authorization: authorization)) }
 
-        if method == "GET", url.path == "/v1/lot/events", !Self.hasLot {
+        if method == "GET", url.path == "/health" {
+            respond(200, body: #"{"status":"ok","token_required":\#(Self.requiredToken != nil)}"#)
+        } else if let token = Self.requiredToken, authorization != "Bearer \(token)" {
+            respond(401, body: #"{"error":true,"reason":"This server needs its access token."}"#)
+        } else if method == "GET", url.path == "/v1/lot/events", !Self.hasLot {
             respond(404, body: #"{"error":true,"reason":"Not Found"}"#)
         } else if method == "GET", url.path == "/v1/usage/events", !Self.hasUsage {
             respond(404, body: #"{"error":true,"reason":"Not Found"}"#)
