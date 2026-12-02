@@ -2,6 +2,23 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleSpokenName</key>
+	<string>a life</string>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>A Life</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>a life</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Alife</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>a life</string>
+		</dict>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
