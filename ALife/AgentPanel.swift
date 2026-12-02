@@ -826,7 +826,7 @@ private struct MessageRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(message.speaker)
+            Text(message.shownSpeaker)
                 .scaledFont(.caption, weight: .bold)
                 .foregroundStyle(message.kind == .user ? Color.accentColor : Color.secondary)
             Text(ShownText.from(message.text))

@@ -11,7 +11,14 @@ protocol SessionBackend: Sendable {
     /// conversation straight before what was said. Must not wait for the
     /// work to finish. Throws if the session can't take a message right
     /// now, such as while it waits for an approval.
-    func handleMessage(_ text: String, attachments: [UploadStore.Stored]) async throws
+    ///
+    /// The message gets `id` if there is one (or an id of its own), and
+    /// `via` says how it got here. If the conversation has a message with
+    /// `id` already, nothing is said again, and the answer is the same.
+    /// Answers with the message and the conversation it is in: no message
+    /// for files with no text.
+    @discardableResult
+    func handleMessage(_ text: String, attachments: [UploadStore.Stored], id: String?, via: MessageOrigin?) async throws -> SentMessage
     /// Stops whatever the character is doing.
     func interrupt() async
     /// Answers a tool call that is waiting for approval. Throws if there is
@@ -35,9 +42,11 @@ protocol SessionBackend: Sendable {
 extension SessionBackend {
     func shutdown() async {}
 
-    /// Something said to the character, without any files.
-    func handleMessage(_ text: String) async throws {
-        try await handleMessage(text, attachments: [])
+    /// Something said to the character, with the files handed to it, if any,
+    /// and no id or origin.
+    @discardableResult
+    func handleMessage(_ text: String, attachments: [UploadStore.Stored] = []) async throws -> SentMessage {
+        try await handleMessage(text, attachments: attachments, id: nil, via: nil)
     }
 }
 
