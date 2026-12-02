@@ -9,6 +9,18 @@ extension DeviceRegistration: @retroactive Content {}
 extension InitialState: @retroactive Content {}
 extension Upload: @retroactive Content {}
 
+/// What `GET /health` says: that the server is up, and whether its routes need
+/// the access token.
+struct Health: Content {
+    var status: String
+    var tokenRequired: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case tokenRequired = "token_required"
+    }
+}
+
 func routes(
     _ app: Application,
     team: Team,
@@ -17,7 +29,8 @@ func routes(
     models: ModelCatalog = ModelCatalog(),
     voice: URL? = nil,
     push: PushNotifier = PushNotifier(registry: DeviceRegistry(file: nil), sender: nil, topic: nil),
-    uploads: UploadStore? = nil
+    uploads: UploadStore? = nil,
+    token: String? = nil
 ) {
     /// The session a request names in its path.
     @Sendable func session(_ request: Request) async throws -> HostedSession {
@@ -27,14 +40,24 @@ func routes(
         return session
     }
 
+    // Open to everyone, so a front end can tell a wrong address from a
+    // server that wants its access token.
     app.get("health") { _ in
-        ["status": "ok"]
+        Health(status: "ok", tokenRequired: token != nil)
+    }
+
+    // Everything else is for those with the access token, if there is one.
+    let api: any RoutesBuilder
+    if let token {
+        api = app.grouped(AccessTokenMiddleware(token: token))
+    } else {
+        api = app
     }
 
     // Everything as it is right now: every session, the lot and the usage.
     // Front ends take it on in one go when they launch or reconnect, then
     // follow each session's events from the `last_seq` it gives.
-    app.get("v1", "init") { _ -> InitialState in
+    api.get("v1", "init") { _ -> InitialState in
         var states: [SessionState] = []
         for session in await team.sessions {
             states.append(await session.hub.state)
@@ -42,7 +65,7 @@ func routes(
         return InitialState(sessions: states, lot: await lot.lot, usage: await usage.usage)
     }
 
-    let all = app.grouped("v1", "sessions")
+    let all = api.grouped("v1", "sessions")
 
     // Every session as it is right now, one per character. Front ends read
     // this to learn who is on the lot, then follow each session's events.
@@ -183,18 +206,18 @@ func routes(
 
     // The models a character can be switched to, strongest first, with the
     // versions they stand for once Claude Code has said.
-    app.get("v1", "models") { _ -> [ModelOption] in
+    api.get("v1", "models") { _ -> [ModelOption] in
         await models.optionsWhenKnown()
     }
 
     // Everything the characters have built and planted on the lot.
-    app.get("v1", "lot") { _ in
+    api.get("v1", "lot") { _ in
         await lot.lot
     }
 
     // Server-sent events: the lot as it is now, then the whole lot again
     // each time something on it changes.
-    app.get("v1", "lot", "events") { _ -> Response in
+    api.get("v1", "lot", "events") { _ -> Response in
         eventStream(await lot.subscribe()) { lot in
             try serverSentEvent(id: lot.revision, type: "lot", data: lot)
         }
@@ -202,13 +225,13 @@ func routes(
 
     // How much of Claude's 5-hour usage window is used, as the server last
     // heard from its characters' runs.
-    app.get("v1", "usage") { _ in
+    api.get("v1", "usage") { _ in
         await usage.usage
     }
 
     // Server-sent events: the usage as it is now, then again each time it
     // changes.
-    app.get("v1", "usage", "events") { _ -> Response in
+    api.get("v1", "usage", "events") { _ -> Response in
         eventStream(await usage.subscribe()) { usage in
             try serverSentEvent(id: usage.revision, type: "usage", data: usage)
         }
@@ -218,7 +241,7 @@ func routes(
     // its APNs token in hex. Registering again updates it and says it was
     // seen, so the app does it on every launch. Taken while notifications
     // are off, too, so the devices are there once they're on.
-    let device = app.grouped("v1", "devices", ":token")
+    let device = api.grouped("v1", "devices", ":token")
 
     /// The token a request names in its path, if it looks like one.
     @Sendable func deviceToken(_ request: Request) throws -> String {
@@ -271,7 +294,7 @@ func routes(
     // The voice model the front ends speak the characters' lines with: a
     // Phonon model bundle, `bundle.json` and the files it lists, served as
     // they are from `voice`. Not found if there's no model there.
-    app.get("v1", "voice", "**") { request -> Response in
+    api.get("v1", "voice", "**") { request -> Response in
         guard let voice, let file = voiceFile(at: request.url.path, in: voice) else {
             throw Abort(.notFound, reason: "The server has no voice model. See Voices in a-life-server/README.md.")
         }
