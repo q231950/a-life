@@ -398,6 +398,8 @@ final class ALifeServerTests: XCTestCase {
     func testHealth() async throws {
         let (data, response) = try await URLSession(configuration: .ephemeral).data(from: baseURL.appendingPathComponent("health"))
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-        XCTAssertEqual(String(decoding: data, as: UTF8.self), #"{"status":"ok"}"#)
+        let health = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(health["status"] as? String, "ok")
+        XCTAssertEqual(health["token_required"] as? Bool, false)
     }
 }

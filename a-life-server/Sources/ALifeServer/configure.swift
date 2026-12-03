@@ -185,14 +185,17 @@ struct PushSetup: Sendable {
 /// Sets the server up with a session per character in `cast`, played by
 /// `players`, the lot in `lotDirectory`, the voice model in
 /// `voiceDirectory`, what it remembers between starts in `stateDirectory`,
-/// and push notifications as `push` says. Each is as the environment says
+/// push notifications as `push` says, and the access token as `accessToken`
+/// says. Each is as the environment says
 /// if `nil`: the cast is the built-in agents, the agents file's and the
 /// added agents file's (see `Cast`), the lot is `ALIFE_LOT_DIR`, the voice
 /// model `ALIFE_VOICE_DIR`, the state `ALIFE_STATE_DIR` and push
-/// notifications the `ALIFE_APNS_*` settings. Given `players` but no
+/// notifications the `ALIFE_APNS_*` settings and the access token
+/// `ALIFE_TOKEN`. Given `players` but no
 /// `lotDirectory`, the lot stays empty, with no `voiceDirectory` there's no
 /// voice model either, with no `stateDirectory` nothing is remembered, and
-/// with no `push` no notifications are sent.
+/// with no `push` no notifications are sent, and with no `accessToken` the
+/// server is open to everyone.
 ///
 /// The files handed over in the conversations are kept in
 /// `uploadsDirectory`: if `nil`, `ALIFE_UPLOADS_DIR`, or `uploads` in the
@@ -214,6 +217,7 @@ func configure(
     stateDirectory: URL? = nil,
     uploadsDirectory: URL? = nil,
     push pushGiven: PushSetup? = nil,
+    accessToken accessTokenGiven: String? = nil,
     lotSurveyInterval: Duration = .seconds(1),
     teamWatchInterval: Duration = .seconds(1)
 ) async throws {
@@ -240,6 +244,14 @@ func configure(
         players = try Players.fromEnvironment(for: cast, lot: directory, logger: app.logger)
     }
     let pushSetup = pushGiven ?? (playersGiven == nil ? PushSetup.fromEnvironment(app) : .off)
+
+    // Who may use the server: those with `ALIFE_TOKEN`, if it is set.
+    let accessToken = accessTokenGiven ?? (playersGiven == nil ? AccessToken.fromEnvironment() : nil)
+    if accessToken != nil {
+        app.logger.notice("The access token is on: every request except /health needs it")
+    } else {
+        app.logger.warning("ALIFE_TOKEN isn't set: anyone who can reach this server can use it. See Access token in a-life-server/README.md.")
+    }
 
     // The characters' voices, for the front ends to download.
     if let voiceDirectory {
@@ -375,7 +387,7 @@ func configure(
     }
 
     app.lifecycle.use(EndSessionsOnShutdown(team: team, lot: lot, usage: usage, push: push))
-    routes(app, team: team, lot: lot, usage: usage, models: models, voice: voiceDirectory, push: push, uploads: uploads)
+    routes(app, team: team, lot: lot, usage: usage, models: models, voice: voiceDirectory, push: push, uploads: uploads, token: accessToken)
 }
 
 /// The cast: the built-in agents, the agents file's (see `Cast.file(in:)`)

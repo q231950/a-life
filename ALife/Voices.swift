@@ -2,6 +2,7 @@ import ALifeClient
 #if os(iOS)
 import AVFoundation
 #endif
+import CryptoKit
 import Foundation
 import Observation
 import PhononTTS
@@ -45,9 +46,9 @@ final class Voices: SpeechEngine {
     @ObservationIgnored private var playback: Task<Void, Never>?
     @ObservationIgnored private var loading: Task<Void, Never>?
 
-    /// Fetches the model from `server`, unless this device has it already,
+    /// Fetches the model from `server`, with its access token, unless this device has it already,
     /// and loads it. Once loaded, it stays loaded.
-    func load(from server: URL?) {
+    func load(from server: ALifeServerClient?) {
         guard tts == nil, loading == nil else { return }
         loading = Task {
             await prepare(from: server)
@@ -55,12 +56,12 @@ final class Voices: SpeechEngine {
         }
     }
 
-    private func prepare(from server: URL?) async {
+    private func prepare(from server: ALifeServerClient?) async {
         var models: URL?
         if let server {
             status = .downloading(0)
             do {
-                models = try await PhononModels.download(from: server) { [weak self] fraction in
+                models = try await VoiceModelDownload.run(from: server) { [weak self] fraction in
                     Task { @MainActor in
                         if case .downloading = self?.status { self?.status = .downloading(fraction) }
                     }
@@ -162,5 +163,114 @@ final class Voices: SpeechEngine {
         playback?.cancel()
         playback = nil
         player?.stop()
+    }
+}
+
+/// Fetches the voice model from the server with the access token, which
+/// `PhononModels.download(from:)` can't send: it reads through
+/// `URLSession.shared` and takes only an address. Otherwise it does what
+/// that does: every file is checked against the size and SHA-256 that
+/// `bundle.json` lists, a download that stops resumes from the files that are
+/// in, and the model only replaces an installed one once every file is.
+private enum VoiceModelDownload {
+    struct Manifest: Decodable {
+        struct File: Decodable {
+            let path: String
+            let size: Int
+            let sha256: String
+        }
+        let built: Int
+        let files: [File]
+    }
+
+    struct Failure: LocalizedError {
+        let errorDescription: String?
+        init(_ description: String) { errorDescription = description }
+    }
+
+    static func manifest(at directory: URL) -> Manifest? {
+        (try? Data(contentsOf: directory.appending(path: "bundle.json")))
+            .flatMap { try? JSONDecoder().decode(Manifest.self, from: $0) }
+    }
+
+    static func run(
+        from client: ALifeServerClient,
+        to directory: URL = PhononModels.defaultDirectory,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
+        let fileManager = FileManager.default
+        let (data, response) = try await URLSession.shared.data(for: client.voiceModelRequest("bundle.json"))
+        try check(response, "bundle.json")
+        let want = try JSONDecoder().decode(Manifest.self, from: data)
+        if PhononModels.isInstalled(at: directory), manifest(at: directory)?.built == want.built {
+            progress(1)
+            return directory
+        }
+        // Staged beside the destination, so the last move is a rename.
+        let staging = directory.deletingLastPathComponent()
+            .appending(path: "\(directory.lastPathComponent).partial-\(want.built)")
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
+        let total = Double(max(want.files.reduce(0) { $0 + $1.size }, 1))
+        var done = 0.0
+        for file in want.files {
+            let destination = staging.appending(path: file.path)
+            if !matches(destination, file) {
+                let before = done
+                let (temporary, response) = try await URLSession.shared.download(
+                    for: client.voiceModelRequest(file.path),
+                    delegate: BytesDone { progress((before + Double($0)) / total) }
+                )
+                try check(response, file.path)
+                guard matches(temporary, file) else {
+                    try? fileManager.removeItem(at: temporary)
+                    throw Failure("\(file.path) does not match its size or SHA-256")
+                }
+                try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? fileManager.removeItem(at: destination)
+                try fileManager.moveItem(at: temporary, to: destination)
+            }
+            done += Double(file.size)
+            progress(done / total)
+        }
+        try data.write(to: staging.appending(path: "bundle.json"))
+        try? fileManager.removeItem(at: directory)
+        try fileManager.moveItem(at: staging, to: directory)
+        var kept = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true // as Phonon's own download does
+        try? kept.setResourceValues(values)
+        return directory
+    }
+
+    private static func check(_ response: URLResponse, _ what: String) throws {
+        guard let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else { return }
+        if http.statusCode == 401 { throw Failure("\(what): the server needs its access token (HTTP 401)") }
+        throw Failure("\(what): HTTP \(http.statusCode)")
+    }
+
+    private static func matches(_ url: URL, _ file: Manifest.File) -> Bool {
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size == file.size,
+              let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try? handle.read(upToCount: 8 << 20), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined() == file.sha256
+    }
+
+    /// Byte progress of one download.
+    private final class BytesDone: NSObject, URLSessionDownloadDelegate, Sendable {
+        let report: @Sendable (Int64) -> Void
+        init(_ report: @escaping @Sendable (Int64) -> Void) { self.report = report }
+
+        func urlSession(
+            _ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+            totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
+        ) {
+            report(totalBytesWritten)
+        }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
     }
 }
