@@ -179,67 +179,103 @@ private struct PlacementBar: View {
     var body: some View {
         if let placement = placing.placement {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    KindPicture(thing: .building(placement.building))
-                        .frame(width: 48, height: 40)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Where should the \(LotSuggestion(.building(placement.building)).title.lowercased()) go?")
-                            .scaledFont(.subheadline, weight: .semibold)
-                        Text(hint)
-                            .scaledFont(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-
-                TextField("Name it (\(LotSuggestion(.building(placement.building)).title))", text: Binding(
-                    get: { placing.placement?.name ?? "" },
-                    set: { placing.rename($0) }
-                ))
-                .textFieldStyle(.roundedBorder)
-
-                HStack(spacing: 12) {
-                    Stepper("Width \(placement.area.width)", value: Binding(
-                        get: { placement.area.width },
-                        set: { placing.resize(width: $0, depth: placement.area.depth, on: server.lot) }
-                    ), in: 1...LotPlan.largestSide)
-                    .fixedSize()
-                    Stepper("Depth \(placement.area.depth)", value: Binding(
-                        get: { placement.area.depth },
-                        set: { placing.resize(width: placement.area.width, depth: $0, on: server.lot) }
-                    ), in: 1...LotPlan.largestSide)
-                    .fixedSize()
-                    Button("Turn", systemImage: "rotate.right") {
-                        placing.turn(on: server.lot)
-                    }
-                    .help("Turn it a quarter round (R)")
-                }
-                .scaledFont(.footnote)
-
+                header(for: placement)
+                TextField("Name it (\(title(of: placement)))", text: name)
+                    .textFieldStyle(.roundedBorder)
+                sizeControls(for: placement)
                 Text(placing.problem ?? placement.whatMoves(on: server.lot))
                     .scaledFont(.footnote)
-                    .foregroundStyle(placing.problem != nil || placement.arrangement == nil ? Color.red : Color.secondary)
-
-                HStack {
-                    Button("Cancel", role: .cancel) {
-                        placing.cancel()
-                    }
-                    .keyboardShortcut(.cancelAction)
-                    Spacer()
-                    if placing.isSending {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    Button("Build here") {
-                        Task { await placing.build(with: server) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!placing.canBuild || server.phase != .live || builderIsWaiting)
-                }
+                    .foregroundStyle(canGoThere(placement) ? Color.secondary : Color.red)
+                buttons
             }
         }
+    }
+
+    /// What is being placed, with its picture, and how to move it.
+    private func header(for placement: Placement) -> some View {
+        HStack(spacing: 8) {
+            KindPicture(thing: .building(placement.building))
+                .frame(width: 48, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Where should the \(title(of: placement).lowercased()) go?")
+                    .scaledFont(.subheadline, weight: .semibold)
+                Text(hint)
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// How wide and deep it is, and a button to turn it.
+    private func sizeControls(for placement: Placement) -> some View {
+        HStack(spacing: 12) {
+            Stepper("Width \(placement.area.width)", value: width(of: placement), in: 1...LotPlan.largestSide)
+                .fixedSize()
+            Stepper("Depth \(placement.area.depth)", value: depth(of: placement), in: 1...LotPlan.largestSide)
+                .fixedSize()
+            Button("Turn", systemImage: "rotate.right") {
+                placing.turn(on: server.lot)
+            }
+            .help("Turn it a quarter round (R)")
+        }
+        .scaledFont(.footnote)
+    }
+
+    /// Cancel, and Build here, which puts the blueprint down.
+    private var buttons: some View {
+        HStack {
+            Button("Cancel", role: .cancel) {
+                placing.cancel()
+            }
+            .keyboardShortcut(.cancelAction)
+            Spacer()
+            if placing.isSending {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            Button("Build here") {
+                Task { await placing.build(with: server) }
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut(.defaultAction)
+            .disabled(!placing.canBuild || server.phase != .live || builderIsWaiting)
+        }
+    }
+
+    /// The name of the kind of building being placed.
+    private func title(of placement: Placement) -> String {
+        LotSuggestion(.building(placement.building)).title
+    }
+
+    /// Whether it can go where it is, with nothing wrong with the spot.
+    private func canGoThere(_ placement: Placement) -> Bool {
+        placing.problem == nil && placement.arrangement != nil
+    }
+
+    /// What you call it.
+    private var name: Binding<String> {
+        Binding(
+            get: { placing.placement?.name ?? "" },
+            set: { placing.rename($0) }
+        )
+    }
+
+    /// How wide it is, in tiles.
+    private func width(of placement: Placement) -> Binding<Int> {
+        Binding(
+            get: { placement.area.width },
+            set: { placing.resize(width: $0, depth: placement.area.depth, on: server.lot) }
+        )
+    }
+
+    /// How deep it is, in tiles.
+    private func depth(of placement: Placement) -> Binding<Int> {
+        Binding(
+            get: { placement.area.depth },
+            set: { placing.resize(width: placement.area.width, depth: $0, on: server.lot) }
+        )
     }
 
     /// How to move it, on this device.
