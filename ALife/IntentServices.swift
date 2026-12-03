@@ -25,6 +25,39 @@ enum IntentServices {
         ErrandSender(serverURL: AppGroupServerURLStore(), tokens: tokens)
     }
 
+    /// The tasks sent from this device, kept in the App Group for the app, the
+    /// intents and its extensions to share, or in memory where there is none.
+    static var errands: any ErrandStoring {
+        FileErrandStore.appGroup() ?? fallbackErrands
+    }
+
+    private static let fallbackErrands = InMemoryErrandStore()
+
+    /// A client for the server, for the one or two plain requests an intent
+    /// makes, with the short timeout of `ErrandSender`.
+    static func client() throws -> ALifeServerClient {
+        guard let url = AppGroupServerURLStore().load() else { throw IntentFailure(ErrandFailure.noServer) }
+        return ALifeServerClient(baseURL: url, token: tokens.load(for: url), urlSession: ErrandSender.quickSession)
+    }
+
+    /// How `errand` is getting on now, and the session it is in, from the
+    /// server.
+    static func progress(of errand: Errand) async throws -> (progress: ErrandProgress, state: SessionState) {
+        do {
+            let state = try await client().state(of: errand.sessionID)
+            return (ErrandProgress.of(errand, in: state), state)
+        } catch let failure as IntentFailure {
+            throw failure
+        } catch {
+            throw IntentFailure(ErrandFailure(error, agentName: errand.agentName))
+        }
+    }
+
+    /// A time of day, as Siri and the cards say it.
+    static func time(_ date: Date) -> String {
+        date.formatted(date: .omitted, time: .shortened)
+    }
+
     /// The characters on the lot now, the ones free to work first. When who
     /// is on the lot differs from what Siri was last told, tells it, so that
     /// it hears "Ask the Conservationist …" for an agent who joined an hour

@@ -5,8 +5,7 @@ import AppIntents
 /// parameter, an entity, never free text: hence "Ask the Builder in a*life",
 /// and Siri asking for the task. The characters' names are as they are on
 /// the lot: see `ALifeShortcuts.updateAppShortcutParameters()`, which the
-/// app calls whenever it changes. The phrases for checking on a task, who is
-/// on the lot and stopping a character come with their intents.
+/// app calls whenever it changes.
 struct ALifeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -18,6 +17,31 @@ struct ALifeShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Send an Agent",
             systemImageName: "figure.walk"
+        )
+        AppShortcut(
+            intent: CheckOnTaskIntent(),
+            phrases: [
+                "How's \(\.$agent) getting on in \(.applicationName)",
+                "Check on my task in \(.applicationName)",
+            ],
+            shortTitle: "Check on a Task",
+            systemImageName: "hourglass"
+        )
+        AppShortcut(
+            intent: ListAgentsIntent(),
+            phrases: [
+                "Who's on the lot in \(.applicationName)",
+            ],
+            shortTitle: "Who's on the Lot",
+            systemImageName: "person.3"
+        )
+        AppShortcut(
+            intent: StopAgentIntent(),
+            phrases: [
+                "Stop \(\.$agent) in \(.applicationName)",
+            ],
+            shortTitle: "Stop an Agent",
+            systemImageName: "stop.circle"
         )
     }
 }

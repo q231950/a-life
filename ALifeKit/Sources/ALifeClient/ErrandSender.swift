@@ -34,6 +34,30 @@ public enum ErrandFailure: Error, Equatable, LocalizedError, Sendable {
     }
 }
 
+extension ErrandFailure {
+    /// What to say about `error`, which came from talking to the server about
+    /// the character `agentName` (or, when uploading, about the file
+    /// `filename`): a server that wants its token, a character that has left
+    /// or waits for you, a file that is too big, or one that can't be reached.
+    public init(_ error: Error, agentName: String, filename: String? = nil) {
+        if let failure = error as? ErrandFailure {
+            self = failure
+        } else if let error = error as? ALifeClientError, case .server(let status, let reason) = error {
+            switch status {
+            case 401: self = .needsToken
+            case 404: self = .notOnTheLot(agentName)
+            case 409: self = .waitingForYou(agentName)
+            case 413: self = .tooBig(filename ?? "That file")
+            default: self = .server(reason)
+            }
+        } else if error is URLError {
+            self = .unreachable
+        } else {
+            self = .server(error.localizedDescription)
+        }
+    }
+}
+
 /// The whole of sending a task to a character without opening the app:
 /// uploads the files, then sends the message, and says what was sent. It
 /// is what the App Intents, and later the share extension, do. Nothing is
@@ -118,17 +142,6 @@ public struct ErrandSender: Sendable {
     }
 
     private static func failure(_ error: Error, agent: LotAgent, filename: String?) -> ErrandFailure {
-        if let failure = error as? ErrandFailure { return failure }
-        if let error = error as? ALifeClientError, case .server(let status, let reason) = error {
-            switch status {
-            case 401: return .needsToken
-            case 404: return .notOnTheLot(agent.name)
-            case 409: return .waitingForYou(agent.name)
-            case 413: return .tooBig(filename ?? "That file")
-            default: return .server(reason)
-            }
-        }
-        if error is URLError { return .unreachable }
-        return .server(error.localizedDescription)
+        ErrandFailure(error, agentName: agent.name, filename: filename)
     }
 }
