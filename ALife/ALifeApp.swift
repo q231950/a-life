@@ -22,10 +22,12 @@ struct ALifeApp: App {
     #endif
 
     init() {
-        // The access token is in the keychain, in the group the app's
-        // extensions share, which the Info.plist names.
-        let group = Bundle.main.object(forInfoDictionaryKey: "ALifeKeychainAccessGroup") as? String
-        let server = ServerConnection(accessTokenStore: KeychainAccessTokenStore(accessGroup: group))
+        // The server's address is in the App Group and the access token in
+        // the keychain, both of which the intents read too.
+        let server = ServerConnection(
+            serverURLStore: AppGroupServerURLStore(),
+            accessTokenStore: KeychainAccessTokenStore(accessGroup: IntentServices.keychainAccessGroup)
+        )
         _server = State(initialValue: server)
         #if os(iOS)
         _registration = State(initialValue: PushRegistration(
@@ -76,8 +78,12 @@ struct ALifeApp: App {
             WorldView()
                 .environment(server)
                 .environment(voices)
+                .environment(AppRouter.shared)
+                // Siri hears the characters' names as they are on the lot.
+                .task(id: server.sessions.map(\.id)) {
+                    ALifeShortcuts.updateAppShortcutParameters()
+                }
                 #if os(iOS)
-                .environment(appDelegate.router)
                 .environment(registration)
                 .task {
                     appDelegate.attach(server: server, registration: registration)
