@@ -8,6 +8,12 @@ import FoundationNetworking
 final class ErrandSenderTests: XCTestCase {
     private let stub = URL(string: "https://stub.invalid")!
     private let at = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// A clock that stands still at `at`.
+    private var clock: @Sendable () -> Date {
+        let fixed = at
+        return { fixed }
+    }
     private let builder = LotAgent(id: "builder", name: "Builder", color: "#F2A633")
 
     private func sender(
@@ -19,7 +25,7 @@ final class ErrandSenderTests: XCTestCase {
         let queue = IDs(ids)
         return ErrandSender(
             serverURL: InMemoryServerURLStore(url), tokens: tokens, urlSession: URLSession(configuration: configuration),
-            now: { [at] in at }, makeID: { queue.next() }
+            now: clock, makeID: { queue.next() }
         )
     }
 
