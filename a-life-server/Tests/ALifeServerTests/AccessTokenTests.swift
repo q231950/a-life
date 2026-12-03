@@ -78,6 +78,7 @@ final class AccessTokenTests: XCTestCase {
     private let paths: [(method: String, path: String, body: String?)] = [
         ("GET", "v1/init", nil),
         ("GET", "v1/sessions", nil),
+        ("GET", "v1/agents", nil),
         ("GET", "v1/sessions/events", nil),
         ("GET", "v1/sessions/builder", nil),
         ("GET", "v1/sessions/builder/events", nil),

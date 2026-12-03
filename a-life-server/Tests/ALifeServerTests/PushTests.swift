@@ -629,3 +629,41 @@ final class PushRoutesTests: XCTestCase {
         XCTAssertEqual(after, before)
     }
 }
+
+// MARK: The actions a notification offers
+
+final class PushCategoryTests: XCTestCase {
+    private func aps(_ notice: PushNotice) throws -> [String: Any] {
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: notice.payload()) as? [String: Any])
+        return try XCTUnwrap(json["aps"] as? [String: Any])
+    }
+
+    private func notice(_ kind: PushRoute.Kind) -> PushNotice {
+        PushNotice.job(
+            name: "Engineer", summary: "Worked on “Tidy up”.", fallback: "Engineer finished their work.",
+            route: PushRoute(serverID: "6B0E", session: "engineer", conversation: "1F3C", message: "9A21", seq: 482, kind: kind)
+        )
+    }
+
+    func testAFinishedJobsNotificationIsOfTheFinishedCategory() throws {
+        XCTAssertEqual(try aps(notice(.finished))["category"] as? String, "alife.finished")
+    }
+
+    func testAnErrorsNotificationIsOfTheErrorCategory() throws {
+        XCTAssertEqual(try aps(notice(.error))["category"] as? String, "alife.error")
+    }
+
+    func testAKindThisVersionDoesntKnowHasNoCategory() throws {
+        XCTAssertNil(try aps(notice(.unknown))["category"])
+    }
+
+    func testTheTestNotificationHasNoCategory() throws {
+        XCTAssertNil(try aps(PushNotice.test)["category"])
+    }
+
+    func testTheRouteIsTheSameWhateverTheCategory() throws {
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: notice(.finished).payload()) as? [String: Any])
+        let alife = try XCTUnwrap(json["alife"] as? [String: Any])
+        XCTAssertEqual(Set(alife.keys), ["server_id", "session", "conversation", "message", "seq", "kind"])
+    }
+}

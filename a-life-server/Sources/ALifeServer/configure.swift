@@ -324,7 +324,7 @@ func configure(
         if model != character.model, let model {
             app.logger.notice("\(character.name) runs on \(model.rawValue), as chosen in the app, rather than the agents file's \(character.model?.rawValue ?? "default")")
         }
-        let hub = SessionHub(id: character.id, name: character.name, color: character.color, model: model, fileModel: character.model)
+        let hub = SessionHub(id: character.id, name: character.name, color: character.color, about: character.about, model: model, fileModel: character.model)
         // The one place that chooses what plays each character.
         let backend: any SessionBackend
         switch players {
