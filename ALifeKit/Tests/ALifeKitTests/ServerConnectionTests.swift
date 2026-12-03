@@ -723,6 +723,7 @@ final class StubServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var _lot = Lot()
     nonisolated(unsafe) private static var _usage = Usage()
     nonisolated(unsafe) private static var _requiredToken: String?
+    nonisolated(unsafe) private static var _answersWithSentMessage = false
 
     static var requests: [Recorded] { lock.withLock { _requests } }
     /// The sessions as the server has them, which `GET /v1/init` and
@@ -791,6 +792,13 @@ final class StubServer: URLProtocol, @unchecked Sendable {
         set { lock.withLock { _requiredToken = newValue } }
     }
 
+    /// Whether it answers a message with `{"message_id", "conversation_id"}`
+    /// as servers do now, rather than with nothing, as older ones did.
+    static var answersWithSentMessage: Bool {
+        get { lock.withLock { _answersWithSentMessage } }
+        set { lock.withLock { _answersWithSentMessage = newValue } }
+    }
+
     /// Whether it says it sends notifications when a device registers.
     static var pushEnabled: Bool {
         get { lock.withLock { _pushEnabled } }
@@ -812,6 +820,7 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             _lot = Lot()
             _usage = Usage()
             _requiredToken = nil
+            _answersWithSentMessage = false
         }
     }
 
@@ -923,6 +932,13 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             }
         } else if method == "GET", url.path == "/v1/sessions" {
             respond(200, body: String(decoding: try! JSONEncoder().encode(Self.roster), as: UTF8.self))
+        } else if method == "GET", url.pathComponents.count == 4, url.path.hasPrefix("/v1/sessions/") {
+            // One session, as it is now.
+            if let state = Self.roster.first(where: { $0.id == url.lastPathComponent }) {
+                respond(200, body: String(decoding: try! JSONEncoder().encode(state), as: UTF8.self))
+            } else {
+                respond(404, body: #"{"error":true,"reason":"No such session"}"#)
+            }
         } else if method == "PUT", url.path.hasPrefix("/v1/devices/") {
             // Each address is a server of its own, with its host for its id.
             respond(200, body: #"{"server_id":"\#(url.host ?? "")","push_enabled":\#(Self.pushEnabled)}"#)
@@ -930,6 +946,9 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             respond(204, body: "")
         } else if let failure = Self.failPosts {
             respond(failure.status, body: #"{"error":true,"reason":"\#(failure.reason)"}"#)
+        } else if method == "POST", url.path.hasSuffix("/messages"), Self.answersWithSentMessage {
+            let sent = body.flatMap { try? JSONDecoder().decode(SendMessageRequest.self, from: $0) }
+            respond(202, body: #"{"message_id":"\#(sent?.id ?? "made-up")","conversation_id":"c-stub"}"#)
         } else if method == "POST", url.path.hasSuffix("/uploads") {
             // Kept under an id of its own, as the server does.
             let filename = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "filename" }?.value ?? "upload"

@@ -10,7 +10,7 @@ import UserNotifications
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     /// Where a tapped notification leads, for `WorldView` to follow.
-    let router = NotificationRouter()
+    let router = AppRouter.shared
     private weak var server: ServerConnection?
     private var registration: PushRegistration?
     /// A token that came before the registration was attached.
