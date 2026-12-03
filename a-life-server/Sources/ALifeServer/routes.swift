@@ -8,6 +8,7 @@ extension ModelOption: @retroactive Content {}
 extension DeviceRegistration: @retroactive Content {}
 extension InitialState: @retroactive Content {}
 extension Upload: @retroactive Content {}
+extension SentMessage: @retroactive Content {}
 
 /// What `GET /health` says: that the server is up, and whether its routes need
 /// the access token.
@@ -109,7 +110,11 @@ func routes(
 
     // Something said to the character, with the files uploaded for it, if
     // any; with files, the text may be empty.
-    one.post("messages") { request -> HTTPStatus in
+    // `id` is one the sender chose, and `via` how it got here. A message
+    // with an `id` the conversation has already is not said again, and is
+    // answered as the first time. Answers with the message's id and the
+    // conversation's.
+    one.post("messages") { request -> Response in
         let hosted = try await session(request)
         let body = try request.content.decode(SendMessageRequest.self)
         let text = body.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -121,8 +126,10 @@ func routes(
             }
             attachments.append(found)
         }
-        try await hosted.backend.handleMessage(text, attachments: attachments)
-        return .accepted
+        let sent = try await hosted.backend.handleMessage(text, attachments: attachments, id: body.id, via: body.via)
+        let response = Response(status: .accepted)
+        try response.content.encode(sent)
+        return response
     }
 
     // A file for the character, to go with a message: the file itself is the

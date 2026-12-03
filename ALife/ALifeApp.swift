@@ -22,7 +22,12 @@ struct ALifeApp: App {
     #endif
 
     init() {
-        let server = ServerConnection()
+        // The server's address is in the App Group and the access token in
+        // the keychain, both of which the intents read too.
+        let server = ServerConnection(
+            serverURLStore: AppGroupServerURLStore(),
+            accessTokenStore: KeychainAccessTokenStore(accessGroup: IntentServices.keychainAccessGroup)
+        )
         _server = State(initialValue: server)
         #if os(iOS)
         _registration = State(initialValue: PushRegistration(
@@ -73,8 +78,12 @@ struct ALifeApp: App {
             WorldView()
                 .environment(server)
                 .environment(voices)
+                .environment(AppRouter.shared)
+                // Siri hears the characters' names as they are on the lot.
+                .task(id: server.sessions.map(\.id)) {
+                    ALifeShortcuts.updateAppShortcutParameters()
+                }
                 #if os(iOS)
-                .environment(appDelegate.router)
                 .environment(registration)
                 .task {
                     appDelegate.attach(server: server, registration: registration)
@@ -82,6 +91,10 @@ struct ALifeApp: App {
                 }
                 .onChange(of: server.serverURL) {
                     // Moves the registration to the new server.
+                    Task { await registration.refresh() }
+                }
+                .onChange(of: server.accessToken) {
+                    // A server that wanted its token may take the registration now.
                     Task { await registration.refresh() }
                 }
                 #endif

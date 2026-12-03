@@ -192,7 +192,7 @@ public final class PushRegistration {
     public func sendTest() async -> String? {
         guard let token = deviceToken, let url = server.serverURL else { return "There's no device token or server yet." }
         do {
-            try await ALifeServerClient(baseURL: url, urlSession: urlSession).sendTestNotification(token: token)
+            try await server.client(for: url, urlSession: urlSession).sendTestNotification(token: token)
             return nil
         } catch {
             return error.localizedDescription
@@ -222,7 +222,7 @@ public final class PushRegistration {
         // What was registered before and isn't wanted any more goes, as
         // best it can: the old server may be out of reach.
         if let record = store.load(), record.token != token || record.serverURL != url {
-            try? await ALifeServerClient(baseURL: record.serverURL, urlSession: urlSession).unregisterDevice(token: record.token)
+            try? await server.client(for: record.serverURL, urlSession: urlSession).unregisterDevice(token: record.token)
             store.save(nil)
             serverID = nil
         }
@@ -234,7 +234,7 @@ public final class PushRegistration {
         status = .registering
         do {
             let request = DeviceRegistrationRequest(environment: environment, bundleID: bundleID, name: deviceName)
-            let answer = try await ALifeServerClient(baseURL: url, urlSession: urlSession).registerDevice(token: token, request)
+            let answer = try await server.client(for: url, urlSession: urlSession).registerDevice(token: token, request)
             store.save(PushRegistrationRecord(token: token, serverURL: url, serverID: answer.serverID))
             serverID = answer.serverID
             status = answer.pushEnabled ? .registered : .serverHasNoPush

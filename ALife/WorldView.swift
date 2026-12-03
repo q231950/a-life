@@ -1,4 +1,5 @@
 import ALifeClient
+import AppIntents
 import RealityKit
 import SwiftUI
 #if os(macOS)
@@ -16,7 +17,7 @@ struct WorldView: View {
     #endif
     /// Where a tapped notification leads, and this device's registration
     /// for them. Only the iPhone and iPad app has them.
-    @Environment(NotificationRouter.self) private var router: NotificationRouter?
+    @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(PushRegistration.self) private var registration: PushRegistration?
     @State private var world: World?
     /// Says the characters' lines out loud while you stand near them.
@@ -73,11 +74,19 @@ struct WorldView: View {
         .task(id: router?.pending) {
             await followTappedNotification()
         }
+        .task(id: router?.opening) {
+            await followOpening()
+        }
+        // Siri, Shortcuts and Spotlight opening a character's conversation.
+        .onAppIntentExecution(OpenAgentIntent.self) { intent in
+            router?.open(session: intent.target.id)
+        }
         .onChange(of: speakers) { _, speakers in
             narrator?.listen(to: speakers, inEarshot: world?.residentsInEarshot() ?? [])
         }
-        .task(id: server.serverURL) {
-            voices.load(from: server.voiceModelURL)
+        // Again for another server, or once its access token is in.
+        .task(id: [server.serverURL?.absoluteString, server.accessToken]) {
+            voices.load(from: server.serverClient)
         }
         .task {
             await keepEarshot()
@@ -138,6 +147,10 @@ struct WorldView: View {
             server.connect()
             showsSettings = server.phase == .needsServer
         }
+        .onChange(of: server.phase) { _, phase in
+            // Settings is where the access token goes, as the address does.
+            if phase == .needsToken { showsSettings = true }
+        }
         #if os(macOS)
         .onAppear(perform: startScrollZoom)
         .onDisappear(perform: stopScrollZoom)
@@ -172,7 +185,22 @@ struct WorldView: View {
         guard server.session(route.session) != nil else { return }
         selectedID = route.session
         panelIsExpanded = true
-        router.reply = route.message.map { NotificationRouter.Reply(session: route.session, message: $0) }
+        router.reply = route.message.map { AppRouter.Reply(session: route.session, message: $0) }
+    }
+
+    /// Opens the conversation an intent asked for, once the server has listed
+    /// that character: on a cold launch that waits for the connection, for ten
+    /// seconds at most.
+    private func followOpening() async {
+        guard let router, let opening = router.opening else { return }
+        for _ in 0..<100 where server.session(opening.session) == nil {
+            try? await Task.sleep(for: .milliseconds(100))
+            if Task.isCancelled { return }
+        }
+        router.opening = nil
+        guard server.session(opening.session) != nil else { return }
+        selectedID = opening.session
+        panelIsExpanded = true
     }
 
     /// The character you are talking to.
