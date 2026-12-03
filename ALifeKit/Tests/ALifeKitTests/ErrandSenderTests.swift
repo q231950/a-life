@@ -67,6 +67,18 @@ final class ErrandSenderTests: XCTestCase {
         XCTAssertTrue(sent.attachments.isEmpty)
     }
 
+    func testSomethingTypedYourselfGoesWithNoOrigin() async throws {
+        StubServer.reset()
+        StubServer.answersWithSentMessage = true
+        let errand = try await sender(ids: ["id-2"]).send(task: "And a pond", via: nil, to: builder)
+        XCTAssertEqual(errand.messageID, "id-2")
+        let post = try XCTUnwrap(messagePosts.first)
+        let sent = try JSONDecoder().decode(SendMessageRequest.self, from: XCTUnwrap(post.body))
+        XCTAssertNil(sent.via)
+        XCTAssertEqual(sent.text, "And a pond")
+        XCTAssertEqual(sent.id, "id-2")
+    }
+
     func testEachSendHasAnIdOfItsOwn() async throws {
         StubServer.reset()
         StubServer.answersWithSentMessage = true

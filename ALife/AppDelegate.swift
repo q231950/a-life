@@ -20,7 +20,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        UNUserNotificationCenter.current().delegate = self
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories(Self.categories)
         return true
     }
 
@@ -45,6 +47,36 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         registration?.couldNotGetToken(error.localizedDescription)
     }
 
+    // MARK: Actions on notifications
+
+    /// The category of a notification for a job that finished, which offers
+    /// Reply and Open (the server sets it as `aps.category`).
+    nonisolated static let finishedCategory = "alife.finished"
+    /// The category of one for a job that stopped on an error, which offers
+    /// Open.
+    nonisolated static let errorCategory = "alife.error"
+    private nonisolated static let replyAction = "alife.reply"
+    private nonisolated static let openAction = "alife.open"
+    /// Marks a notification the app made itself, to say a reply couldn't be
+    /// sent, so it is shown even while the app is open.
+    private nonisolated static let localKey = "alifeLocal"
+
+    /// What notifications offer. Each action asks for the device to be
+    /// unlocked first, since a reply tells a character what to do, and the
+    /// device holds the server's token. There is no action that allows a
+    /// request: that is done in the app, where it can be read.
+    static var categories: Set<UNNotificationCategory> {
+        let reply = UNTextInputNotificationAction(
+            identifier: replyAction, title: "Reply", options: [.authenticationRequired],
+            textInputButtonTitle: "Send", textInputPlaceholder: "Say something…"
+        )
+        let open = UNNotificationAction(identifier: openAction, title: "Open", options: [.authenticationRequired, .foreground])
+        return [
+            UNNotificationCategory(identifier: finishedCategory, actions: [reply, open], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: errorCategory, actions: [open], intentIdentifiers: [], options: []),
+        ]
+    }
+
     // MARK: Notifications
 
     /// While you're in the app, a notification from the server you're
@@ -56,25 +88,75 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         let route = PushRoute(userInfo: notification.request.content.userInfo)
+        let isLocal = notification.request.content.userInfo[Self.localKey] != nil
         Task { @MainActor in
-            completionHandler(self.presentation(of: route))
+            completionHandler(isLocal ? [.banner, .list, .sound] : self.presentation(of: route))
         }
     }
 
-    /// A tapped notification: the app opens on that character, at its reply.
+    /// A tapped notification, or its Open action: the app opens on that
+    /// character, at its reply. Its Reply action sends what you typed to the
+    /// character, without opening the app.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let route = PushRoute(userInfo: response.notification.request.content.userInfo)
-        let opened = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        let action = response.actionIdentifier
+        let opened = action == UNNotificationDefaultActionIdentifier || action == Self.openAction
+        let reply = action == Self.replyAction ? (response as? UNTextInputNotificationResponse)?.userText : nil
         Task { @MainActor in
             if opened, let route {
                 self.router.pending = route
+            } else if let reply, let route {
+                await Self.send(reply, to: route)
             }
             completionHandler()
         }
+    }
+
+    /// Sends `text` to the character a notification is about, as the app's
+    /// own message field would (it is typed, so with no `via`), through the
+    /// same `ErrandSender` the intents use, and keeps it with the tasks. If it
+    /// can't go, says so in a notification of its own, which opens the
+    /// conversation when tapped.
+    private static func send(_ text: String, to route: PushRoute) async {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        // Only to the server it came from, which is the one the app is set to.
+        guard UserDefaultsPushRegistrationStore().load()?.serverID == route.serverID else {
+            await tellReplyFailed(to: route.session, "That notification is from another server than the one a*life is set to.", route: route)
+            return
+        }
+        let lookup = await IntentServices.directory.agent(withID: route.session)
+        let agent = lookup?.agent ?? LotAgent(id: route.session, name: route.session)
+        do {
+            if lookup?.isOnTheLot == false { throw ErrandFailure.notOnTheLot(agent.name) }
+            var errand = try await IntentServices.sender.send(task: text, via: nil, to: agent)
+            errand.summary = TaskSummary.make(task: text, agentName: agent.name, suggested: await OnDeviceModel.summarise(text))
+            IntentServices.errands.add(errand)
+            PushPermission.removeDelivered(about: route.session)
+        } catch {
+            await tellReplyFailed(to: agent.name, ErrandFailure(error, agentName: agent.name).localizedDescription, route: route)
+        }
+    }
+
+    /// A notification that says a reply wasn't sent, and why.
+    private static func tellReplyFailed(to name: String, _ reason: String, route: PushRoute) async {
+        let content = UNMutableNotificationContent()
+        content.title = "Couldn't send your reply to \(name)"
+        content.body = reason
+        content.threadIdentifier = route.session
+        content.sound = .default
+        var userInfo: [AnyHashable: Any] = [localKey: true]
+        if let data = try? JSONEncoder().encode(route), let json = try? JSONSerialization.jsonObject(with: data) {
+            userInfo["alife"] = json // a tap opens the conversation
+        }
+        content.userInfo = userInfo
+        try? await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        )
     }
 
     private func presentation(of route: PushRoute?) -> UNNotificationPresentationOptions {
