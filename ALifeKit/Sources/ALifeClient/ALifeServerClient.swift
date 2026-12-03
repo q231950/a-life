@@ -59,8 +59,21 @@ public struct ALifeServerClient: Sendable {
     /// while the character waits for an approval.
     /// `attachments` are the ids of files uploaded to go with it, which the
     /// character is handed with what you say; with some, `text` may be empty.
-    public func sendMessage(_ text: String, attachments: [String] = [], to sessionID: String) async throws {
-        try await send("POST", path(sessionID, "messages"), body: SendMessageRequest(text: text, attachments: attachments))
+    /// `id` is one you choose for the message (a UUID): the server gives the
+    /// message that id and adds nothing for an id it has already, so trying
+    /// again is safe. `via` says how it got here, if not from the app's own
+    /// message field.
+    ///
+    /// Returns what the server says it made of it, or `nil` from a server
+    /// from before it said, which answers with nothing.
+    @discardableResult
+    public func sendMessage(
+        _ text: String, attachments: [String] = [], id: String? = nil, via: MessageOrigin? = nil, to sessionID: String
+    ) async throws -> SentMessage? {
+        let answer = try await send(
+            "POST", path(sessionID, "messages"), body: SendMessageRequest(text: text, attachments: attachments, id: id, via: via)
+        )
+        return try? JSONDecoder().decode(SentMessage.self, from: answer)
     }
 
     /// Uploads a file to a session's conversation, to go with a message:

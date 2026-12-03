@@ -733,7 +733,7 @@ private struct ConversationHistory: View {
     /// The tool call or request being seen in full, once it's tapped.
     @State private var shownStep: ShownStep?
     /// Where a tapped notification leads, on the iPhone and iPad.
-    @Environment(NotificationRouter.self) private var router: NotificationRouter?
+    @Environment(AppRouter.self) private var router: AppRouter?
 
     /// The row of the reply a tapped notification asked to show, once it is
     /// in this conversation.
@@ -826,7 +826,7 @@ private struct MessageRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(message.speaker)
+            Text(message.shownSpeaker)
                 .scaledFont(.caption, weight: .bold)
                 .foregroundStyle(message.kind == .user ? Color.accentColor : Color.secondary)
             Text(ShownText.from(message.text))

@@ -77,15 +77,19 @@ actor DummyCharacter: SessionBackend {
     /// Files handed to it are in the conversation as they would be with a
     /// Claude Code session, and its script plays for their names if
     /// nothing was said. It hands nothing back.
-    func handleMessage(_ text: String, attachments: [UploadStore.Stored]) async throws {
+    func handleMessage(_ text: String, attachments: [UploadStore.Stored], id: String?, via: MessageOrigin?) async throws -> SentMessage {
+        if let id, await hub.state.messages.contains(where: { $0.id == id }) {
+            return SentMessage(messageID: id, conversationID: await hub.state.conversationID)
+        }
         guard pendingApproval == nil else {
             throw Abort(.conflict, reason: "\(profile.name) is waiting for an answer to its request")
         }
         for attachment in attachments {
             await hub.emit(.uploaded(attachment.upload))
         }
-        if !text.isEmpty {
-            await hub.emit(.message(Message(kind: .user, speaker: "You", text: text)))
+        let messageID = text.isEmpty ? nil : id ?? UUID().uuidString
+        if let messageID {
+            await hub.emit(.message(Message(id: messageID, kind: .user, speaker: Message.you, text: text, via: via)))
         }
         await usage?.recordMadeUpUse(at: Date())
         await fillContext(by: usedTokens == nil ? Self.startingTokens : Self.tokensPerReply)
@@ -94,6 +98,7 @@ actor DummyCharacter: SessionBackend {
             let generation = generation
             worker = Task { await self.workThroughInbox(generation) }
         }
+        return SentMessage(messageID: messageID, conversationID: await hub.state.conversationID)
     }
 
     func interrupt() async {
