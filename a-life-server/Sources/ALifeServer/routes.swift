@@ -8,6 +8,7 @@ extension ModelOption: @retroactive Content {}
 extension DeviceRegistration: @retroactive Content {}
 extension InitialState: @retroactive Content {}
 extension Upload: @retroactive Content {}
+extension Blueprint: @retroactive Content {}
 
 func routes(
     _ app: Application,
@@ -198,6 +199,60 @@ func routes(
         eventStream(await lot.subscribe()) { lot in
             try serverSentEvent(id: lot.revision, type: "lot", data: lot)
         }
+    }
+
+    /// Tells the Builder `text`, as if you had said it. If it can't be told
+    /// right now, such as while it waits for your answer, the blueprint is
+    /// still in lot.md for it to find.
+    @Sendable func tellBuilder(_ text: String, logger: Logger) async {
+        guard let builder = await team.session(Blueprint.builderID) else {
+            logger.warning("There's no Builder on the lot to tell: \(text)")
+            return
+        }
+        do {
+            try await builder.backend.handleMessage(text)
+        } catch {
+            logger.warning("Couldn't tell the Builder \"\(text)\": \(error)")
+        }
+    }
+
+    /// The HTTP error for a blueprint that can't be put down or torn up.
+    @Sendable func refused(_ refusal: LotHub.Refusal) -> Abort {
+        switch refusal {
+        case .conflict(let reason): Abort(.conflict, reason: reason)
+        case .notFound(let reason): Abort(.notFound, reason: reason)
+        case .noLot: Abort(.serviceUnavailable, reason: refusal.description)
+        }
+    }
+
+    // A building you have chosen a spot for: what is in the way is pushed
+    // aside, as `moves` says, its tiles are kept for it, and the Builder is
+    // told to build it exactly there. A 409, changing nothing, if it can't
+    // go there or the lot has changed since `moves` was worked out.
+    app.post("v1", "lot", "blueprints") { request -> Blueprint in
+        let body = try request.content.decode(DrawBlueprintRequest.self)
+        let blueprint: Blueprint
+        do {
+            blueprint = try await lot.draw(body)
+        } catch let refusal as LotHub.Refusal {
+            throw refused(refusal)
+        }
+        await tellBuilder(LotFiles.request(for: blueprint), logger: request.logger)
+        return blueprint
+    }
+
+    // Tears up a blueprint, so its tiles are free again, and tells the
+    // Builder not to build it. What was pushed aside for it stays put.
+    app.delete("v1", "lot", "blueprints", ":blueprint") { request -> HTTPStatus in
+        let id = try request.parameters.require("blueprint")
+        let blueprint: Blueprint
+        do {
+            blueprint = try await lot.tearUp(id)
+        } catch let refusal as LotHub.Refusal {
+            throw refused(refusal)
+        }
+        await tellBuilder(LotFiles.tornUp(blueprint), logger: request.logger)
+        return .noContent
     }
 
     // How much of Claude's 5-hour usage window is used, as the server last

@@ -10,7 +10,8 @@ import Vapor
 ///   needs permission, like a Claude Code session in plan mode.
 /// - One that changes things (the Builder) looks first and sends a helper off
 ///   to measure, then asks before it runs a shell command, and waits as long
-///   as it takes for the answer.
+///   as it takes for the answer. Told to build on a blueprint, it sends a
+///   helper off to build and asks nothing.
 ///
 /// The helpers stand in for a Claude Code session's subagents: each works on
 /// its own for a few steps, then reports back to the character that sent it.
@@ -156,6 +157,13 @@ actor DummyCharacter: SessionBackend {
                 Errand(task: "Check the hedges", steps: 6),
             ], on: instruction)
             try await finish("Had a look around for “\(instruction)”. My helpers searched the flower beds and checked the hedges, and nothing is in the way.")
+            return
+        }
+
+        // A blueprint you put down: no questions, as it's exactly where you said.
+        if instruction.contains(" on its blueprint: ") {
+            try await sendHelpers([Errand(task: "Build on the blueprint", steps: 3)], on: instruction)
+            try await finish("Built it on its blueprint, exactly where you put it, for “\(instruction)”.")
             return
         }
 

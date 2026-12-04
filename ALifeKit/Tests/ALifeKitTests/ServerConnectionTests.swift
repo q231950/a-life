@@ -497,6 +497,37 @@ final class ServerConnectionTests: XCTestCase {
         server.disconnect()
     }
 
+    func testPutsDownAndTearsUpBlueprints() async throws {
+        let (server, _) = makeConnection()
+        server.connect()
+        await wait(for: "live") { server.phase == .live }
+
+        let request = DrawBlueprintRequest(
+            kind: "restaurant", name: "Luigi's", area: LotArea(x: 38, y: 22, width: 5, depth: 4),
+            moves: ["garden/roses.md": LotArea(x: 43, y: 22, width: 3, depth: 1)]
+        )
+        let blueprint = try await server.drawBlueprint(request)
+        XCTAssertEqual(blueprint.name, "Luigi's")
+        XCTAssertEqual(blueprint.area, request.area)
+        let drawn = try XCTUnwrap(StubServer.requests.last { $0.url.path == "/v1/lot/blueprints" })
+        XCTAssertEqual(drawn.method, "POST")
+        XCTAssertEqual(try JSONDecoder().decode(DrawBlueprintRequest.self, from: XCTUnwrap(drawn.body)), request)
+
+        try await server.tearUpBlueprint(blueprint.id)
+        XCTAssertTrue(StubServer.requests.contains { $0.method == "DELETE" && $0.url.path == "/v1/lot/blueprints/\(blueprint.id)" })
+
+        // The lot changed meanwhile.
+        StubServer.failPosts = (409, "The lot changed while you were placing it; have another look.")
+        do {
+            try await server.drawBlueprint(request)
+            XCTFail("The blueprint went down")
+        } catch {
+            XCTAssertTrue(ServerConnection.isConflict(error), "\(error)")
+        }
+        XCTAssertFalse(ServerConnection.isConflict(ALifeClientError.server(status: 404, reason: "Not Found")))
+        server.disconnect()
+    }
+
     func testAServerWithoutALotStillHasItsSessionsFollowed() async throws {
         let (server, _) = makeConnection()
         StubServer.hasLot = false
@@ -913,6 +944,13 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             respond(204, body: "")
         } else if let failure = Self.failPosts {
             respond(failure.status, body: #"{"error":true,"reason":"\#(failure.reason)"}"#)
+        } else if method == "POST", url.path == "/v1/lot/blueprints" {
+            // Kept as asked, under an id of its own, as the server does.
+            let asked = try! JSONDecoder().decode(DrawBlueprintRequest.self, from: body ?? Data())
+            let blueprint = Blueprint(id: "blueprint-\(Self.requests.count)", kind: asked.kind, name: asked.name ?? asked.kind, file: "buildings/\(asked.kind).md", area: asked.area)
+            respond(200, body: String(decoding: try! JSONEncoder().encode(blueprint), as: UTF8.self))
+        } else if method == "DELETE", url.path.hasPrefix("/v1/lot/blueprints/") {
+            respond(204, body: "")
         } else if method == "POST", url.path.hasSuffix("/uploads") {
             // Kept under an id of its own, as the server does.
             let filename = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "filename" }?.value ?? "upload"

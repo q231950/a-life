@@ -59,24 +59,52 @@ enum LotSurvey {
     /// What stands on the lot, and why the rest doesn't. Where two things
     /// would share a tile, the one that was there first stays.
     static func survey(_ entries: [Entry]) -> (items: [LotItem], problems: [String]) {
+        let found = survey(entries, blueprints: [])
+        return (found.items, found.problems)
+    }
+
+    /// What a survey found: what stands on the lot, why the rest doesn't,
+    /// and which blueprints have been built.
+    struct Survey: Equatable {
+        var items: [LotItem]
+        var problems: [String]
+        /// The ids of the blueprints whose files stand on exactly their
+        /// areas, which are done with.
+        var built: Set<String>
+    }
+
+    /// What stands on the lot with `blueprints` on it, and why the rest
+    /// doesn't. A blueprint's tiles are kept for the file it names: nothing
+    /// else can go on them, and that file can only go there. Where two things
+    /// would share a tile, the one that was there first stays.
+    static func survey(_ entries: [Entry], blueprints: [Blueprint]) -> Survey {
         var items: [LotItem] = []
         var problems: [String] = []
+        var built: Set<String> = []
         let oldestFirst = entries.sorted { ($0.modified, $0.id) < ($1.modified, $1.id) }
         // An empty file is something pulled down or dug up.
         for entry in oldestFirst where !entry.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             do {
                 let item = try item(from: entry)
+                let own = blueprints.first { $0.file.lowercased() == entry.id.lowercased() }
+                if let own, item.area != own.area {
+                    throw Problem("it should stand on its blueprint at \(describe(own.area)) (\(own.area.width) by \(own.area.depth)), with exactly that x, y, width and depth.")
+                }
+                if own == nil, let blueprint = blueprints.first(where: { $0.area.overlaps(item.area) }) {
+                    throw Problem("it is on the blueprint for \(blueprint.name) at \(describe(blueprint.area)), which is kept for \(blueprint.file).")
+                }
                 if let other = items.first(where: { $0.area.overlaps(item.area) }) {
                     throw Problem("it overlaps \(other.id), which is at \(describe(other.area)).")
                 }
                 items.append(item)
+                if let own { built.insert(own.id) }
             } catch let problem as Problem {
                 problems.append("\(entry.id): \(problem.description)")
             } catch {
                 problems.append("\(entry.id): \(error)")
             }
         }
-        return (items.sorted { $0.id < $1.id }, problems.sorted())
+        return Survey(items: items.sorted { $0.id < $1.id }, problems: problems.sorted(), built: built)
     }
 
     /// The building or bed `entry` describes, checked against the lot's
@@ -197,6 +225,13 @@ enum LotSurvey {
             let color = item.color.map { ", \($0)" } ?? ""
             text += "- \(symbol(index)): \(item.name), a \(item.kind)\(color), at \(describe(item.area)), from \(item.id)\n"
         }
+        if !lot.blueprints.isEmpty {
+            text += "\n## Blueprints\n\nThe person has chosen where these are to be built, and their tiles are kept for them: nothing else can go there. Build each by writing the file it names with exactly its kind, x, y, width and depth; it is done once that file stands there.\n\n"
+            for blueprint in lot.blueprints {
+                let area = blueprint.area
+                text += "- +: \(blueprint.name), a \(blueprint.kind), to be built in \(blueprint.file) with x: \(area.x), y: \(area.y), width: \(area.width) and depth: \(area.depth), at \(describe(area))\n"
+            }
+        }
         if !lot.problems.isEmpty {
             text += "\n## Not on the lot\n\n"
             for problem in lot.problems {
@@ -205,7 +240,7 @@ enum LotSurvey {
         }
 
         let marks = LotPlan.landmarks.map { "\(mark(of: $0).symbol) is \($0.name.lowercased())" }.joined(separator: ", ")
-        text += "\n## Map\n\n. is free, \(marks), # is the path round them, and each letter is one of the things above.\n\n```\n"
+        text += "\n## Map\n\n. is free, \(marks), # is the path round them, + is kept for a blueprint, and each letter is one of the things above.\n\n```\n"
         var rows: [[Letter]] = Array(repeating: Array(repeating: ".", count: LotPlan.width), count: LotPlan.depth)
         for tile in LotPlan.reserved.tiles {
             rows[tile.y][tile.x] = "#"
@@ -213,6 +248,11 @@ enum LotSurvey {
         for landmark in LotPlan.landmarks {
             for tile in landmark.area.tiles {
                 rows[tile.y][tile.x] = mark(of: landmark).symbol
+            }
+        }
+        for blueprint in lot.blueprints {
+            for tile in blueprint.area.tiles where LotPlan.bounds.contains(x: tile.x, y: tile.y) {
+                rows[tile.y][tile.x] = "+"
             }
         }
         for (index, item) in lot.items.enumerated() {
