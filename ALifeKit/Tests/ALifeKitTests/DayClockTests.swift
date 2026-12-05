@@ -118,6 +118,69 @@ final class DayClockTests: XCTestCase {
         XCTAssertTrue(sky(after: 5 * hour * 19.5 / 24).isBulbLit)
     }
 
+    func testTheStarsAreOutFromSevenInTheEveningUntilSixInTheMorning() {
+        for hour in [6, 6.01, 9, 12, 15, 18, 18.99, 19] {
+            XCTAssertEqual(Sky.starlight(atHour: hour), 0, "no stars at \(hour)")
+        }
+        for hour in [20, 21, 23, 23.99, 0, 1, 3, 5] {
+            XCTAssertEqual(Sky.starlight(atHour: hour), 1, "all the stars at \(hour)")
+        }
+
+        // Coming out gently after 7pm, and fading away before 6am.
+        for hour in [19.25, 19.5, 19.75, 5.25, 5.5, 5.75, 5.99] {
+            XCTAssertGreaterThan(Sky.starlight(atHour: hour), 0, "at \(hour)")
+            XCTAssertLessThan(Sky.starlight(atHour: hour), 1, "at \(hour)")
+        }
+        var previous = Sky.starlight(atHour: 19)
+        for hour in stride(from: 19.05, through: 20, by: 0.05) {
+            XCTAssertGreaterThanOrEqual(Sky.starlight(atHour: hour), previous, "at \(hour)")
+            previous = Sky.starlight(atHour: hour)
+        }
+        previous = Sky.starlight(atHour: 5)
+        for hour in stride(from: 5.05, through: 6, by: 0.05) {
+            XCTAssertLessThanOrEqual(Sky.starlight(atHour: hour), previous, "at \(hour)")
+            previous = Sky.starlight(atHour: hour)
+        }
+
+        // On the lot's five-hour day: out at midnight, gone by sunrise and
+        // all day, and out again in the late evening.
+        XCTAssertEqual(sky(after: 0).starlight, 1)
+        XCTAssertEqual(sky(after: 5 * hour * 6.5 / 24).starlight, 0)
+        XCTAssertEqual(sky(after: 2.5 * hour).starlight, 0)
+        XCTAssertEqual(sky(after: 5 * hour * 18.5 / 24).starlight, 0)
+        XCTAssertEqual(sky(after: 5 * hour * 20.5 / 24).starlight, 1)
+    }
+
+    func testTheStarsTwinkleGentlyEachGroupInItsOwnTime() {
+        XCTAssertGreaterThan(Sky.twinkleGroups, 1)
+        let start = 818_000_000.0 // some way into the reference date's count of seconds, as the app uses
+        for group in 0..<Sky.twinkleGroups {
+            var lowest = 1.0, highest = 0.0
+            var previous = Sky.twinkle(group: group, at: start)
+            for step in 1...3600 {
+                let seconds = start + Double(step) / 60
+                let shine = Sky.twinkle(group: group, at: seconds)
+                XCTAssertGreaterThanOrEqual(shine, 0.7 - 1e-9)
+                XCTAssertLessThanOrEqual(shine, 1 + 1e-9)
+                // Smoothly from one frame to the next.
+                XCTAssertEqual(shine, previous, accuracy: 0.02)
+                lowest = min(lowest, shine)
+                highest = max(highest, shine)
+                previous = shine
+            }
+            XCTAssertGreaterThan(highest - lowest, 0.1, "group \(group) twinkles")
+        }
+
+        // The groups don't twinkle together.
+        let moments = stride(from: start, to: start + 10, by: 0.5)
+        for group in 1..<Sky.twinkleGroups {
+            XCTAssertTrue(
+                moments.contains { abs(Sky.twinkle(group: group, at: $0) - Sky.twinkle(group: 0, at: $0)) > 0.05 },
+                "group \(group) has a time of its own"
+            )
+        }
+    }
+
     func testTheSkyCarriesOnSmoothlyFromOneDayToTheNext() {
         let before = sky(after: 5 * hour - 1)
         let after = sky(after: 5 * hour + 1)

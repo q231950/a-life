@@ -202,9 +202,31 @@ public struct Sky: Equatable, Sendable {
         smoothstep(-2, 10, degrees(moon.elevation))
     }
 
-    /// How clearly the stars show, from 0 by day to 1 once it is dark.
-    public var starlight: Double {
-        1 - smoothstep(-14, -3, degrees(sun.elevation))
+    /// How clearly the stars show, from 0 by day to 1 at night: they are out
+    /// from 7pm until 6am on the lot's clock (`starlight(atHour:)`).
+    public var starlight: Double { Self.starlight(atHour: hour) }
+
+    /// How clearly the stars show at `hour` on the lot's clock: not at all
+    /// from 6am to 7pm, coming out over the hour after 7pm, and fading away
+    /// over the hour before 6am.
+    public static func starlight(atHour hour: Double) -> Double {
+        if hour >= 19 { return smoothstep(19, 20, hour) }
+        if hour < 6 { return 1 - smoothstep(5, 6, hour) }
+        return 0
+    }
+
+    /// How many groups the stars are in, each of which twinkles in its own
+    /// time, so neighbours don't brighten and dim together.
+    public static let twinkleGroups = 6
+
+    /// How brightly a group of stars shines at `seconds` on a running count
+    /// of real seconds, from 0.7 to 1 of its full brightness: a slow,
+    /// gentle, uneven shimmer, different for each group.
+    public static func twinkle(group: Int, at seconds: TimeInterval) -> Double {
+        let rate = 0.9 + 0.37 * Double(group)
+        let offset = 2.1 * Double(group)
+        let wave = 0.6 * sin(seconds * rate + offset) + 0.4 * sin(seconds * rate * 2.3 + offset * 1.7)
+        return 0.85 + 0.15 * wave
     }
 
     /// Whether the sun is up.

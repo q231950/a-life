@@ -153,13 +153,13 @@ struct PaintComponent: Component {
 
 /// Twice a second, brings the day up to date from `DayClock`: the sun
 /// crossing the sky from east to west with its light, warm at dawn and
-/// dusk, the moon and the stars coming out at night with a dim blue
-/// moonlight, both on top of a soft light from all round that dims and
-/// turns blue at night but never goes dark, the sky's colours, the clouds'
-/// light, the light on the world painted on the walls and on the box's
-/// edges, the city's windows lighting up, and the bulb over your head
-/// coming on from 7pm until 6am. The clouds
-/// drift every frame, so they glide rather than step. While the sky eases
+/// dusk, the moon coming out at night with a dim blue moonlight, both on
+/// top of a soft light from all round that dims and turns blue at night but
+/// never goes dark, the sky's colours, the clouds' light, the light on the
+/// world painted on the walls and on the box's edges, the city's windows
+/// lighting up, and the stars and the bulb over your head coming out from
+/// 7pm until 6am. The clouds drift and the stars twinkle every frame, so
+/// they glide and shimmer rather than step. While the sky eases
 /// over to a new usage window, it is brought up to date every frame, so the
 /// sun sweeps rather than steps.
 struct DaySystem: System {
@@ -190,6 +190,7 @@ struct DaySystem: System {
             guard var state = entity.components[SkyComponent.self] else { continue }
             let now = Date()
             drift(state.clouds, in: Sky(phase: state.clock.cloudPhase(at: now)))
+            shine(state.stars, starlight: Float(state.clock.sky(at: now).starlight), at: now)
             if let updated = state.updated, now.timeIntervalSince(updated) < Self.interval, !state.clock.isEasing(at: now) { continue }
             state.updated = now
 
@@ -283,19 +284,14 @@ struct DaySystem: System {
             state.moonGlow.model?.materials = [glow]
         }
 
-        // The stars, turning round the pole with the sun. They are painted
-        // again each time they have turned a little further.
-        let starlight = Float(sky.starlight)
-        state.stars.isEnabled = starlight > 0.01
+        // The stars, turning round the pole with the sun, while they are out
+        // (see `shine`). They are painted again each time they have turned a
+        // little further.
         let turn = Float(sky.turn)
         if state.stars.isEnabled, state.starTurn.map({ abs($0 - turn) > 0.004 }) ?? true,
            let mesh = SkyBox.makeStars(turn: simd_quatf(angle: turn, axis: Self.scene(Sky.pole))) {
             state.stars.model?.mesh = mesh
             state.starTurn = turn
-        }
-        if var material = state.stars.model?.materials.first as? UnlitMaterial {
-            material.blending = .transparent(opacity: .init(floatLiteral: starlight))
-            state.stars.model?.materials = [material]
         }
 
         // The clouds: white by day, warm at dawn and dusk, dark and faint
@@ -341,6 +337,21 @@ struct DaySystem: System {
         let elevation = max(asin(max(-1, min(1, direction.y))), lowest)
         let from = flat * cos(elevation) + [0, sin(elevation), 0]
         light.look(at: .zero, from: from * 10, relativeTo: light.parent)
+    }
+
+    /// Shows the stars as clearly as `starlight` says, from 7pm until 6am on
+    /// the lot's clock, each group of them twinkling in its own time.
+    private func shine(_ stars: ModelEntity, starlight: Float, at date: Date) {
+        stars.isEnabled = starlight > 0.01
+        guard stars.isEnabled, var materials = stars.model?.materials else { return }
+        let seconds = date.timeIntervalSinceReferenceDate
+        for (group, material) in materials.enumerated() {
+            guard var star = material as? UnlitMaterial else { continue }
+            let level = starlight * Float(Sky.twinkle(group: group, at: seconds))
+            star.blending = .transparent(opacity: .init(floatLiteral: level))
+            materials[group] = star
+        }
+        stars.model?.materials = materials
     }
 
     /// Slides the clouds round the sky as far as they have drifted.

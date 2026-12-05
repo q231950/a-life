@@ -83,7 +83,11 @@ enum SkyBox {
         starMaterial.blending = .transparent(opacity: .init(floatLiteral: 0))
         let stars = ModelEntity()
         stars.name = "Stars"
-        stars.model = ModelComponent(mesh: .generatePlane(width: 0.01, height: 0.01), materials: [starMaterial])
+        // A material for each group of stars, so each twinkles in its own time.
+        stars.model = ModelComponent(
+            mesh: .generatePlane(width: 0.01, height: 0.01),
+            materials: Array(repeating: starMaterial, count: Sky.twinkleGroups)
+        )
         stars.isEnabled = false
         sky.addChild(stars)
 
@@ -603,11 +607,12 @@ enum SkyBox {
     }()
 
     /// The stars, turned by `turn` round the sky's pole, painted on the sky
-    /// as little squares. Those under the walls' tops show between the
+    /// as little squares, in `Sky.twinkleGroups` parts, one for each group
+    /// that twinkles together. Those under the walls' tops show between the
     /// world painted on them; those under the horizon are left out.
     nonisolated static func makeStars(turn: simd_quatf) -> MeshResource? {
-        var batch = MeshBatch(parts: 1)
-        for star in starField {
+        var batch = MeshBatch(parts: Sky.twinkleGroups)
+        for (index, star) in starField.enumerated() {
             let direction = turn.act(star.direction)
             guard direction.y > 0.02 else { continue }
             let (point, inward) = HorizonPlan.skyPoint(direction: direction)
@@ -615,7 +620,7 @@ enum SkyBox {
             let centre = point + inward * starInset
             let side = simd_normalize(simd_cross(inward, abs(inward.y) < 0.9 ? [0, 1, 0] : [1, 0, 0])) * size / 2
             let other = simd_cross(inward, side)
-            batch.addQuad(centre - side - other, centre + side - other, centre + side + other, centre - side + other, awayFrom: centre - inward, part: 0)
+            batch.addQuad(centre - side - other, centre + side - other, centre + side + other, centre - side + other, awayFrom: centre - inward, part: index % Sky.twinkleGroups)
         }
         return batch.makeMesh(named: "Stars")
     }
