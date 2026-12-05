@@ -3,8 +3,10 @@ import AppIntents
 import Foundation
 
 /// A task sent to a character, to Siri and Shortcuts: what a shortcut can
-/// carry on with after sending one. For now it is what the send knew: the
-/// agent, the task, and its summary as the title.
+/// carry on with after sending one, or after checking on it. It is the
+/// agent, the task, its eight-word summary as its title, and how it was
+/// getting on when it was made, with the character's reply once it has
+/// finished (on this device only).
 struct ErrandEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Task"
     static let defaultQuery = ErrandQuery()
@@ -19,15 +21,29 @@ struct ErrandEntity: AppEntity {
     /// The task in at most eight words.
     @Property(title: "Summary")
     var summary: String
+    /// How it was getting on when this was made, in a sentence.
+    @Property(title: "Progress")
+    var progress: String
+    /// Whether there is nothing more to wait for.
+    @Property(title: "Is over")
+    var isOver: Bool
+    /// What the character said last, once it has finished.
+    @Property(title: "Reply")
+    var reply: String?
     var sentAt: Date
 
-    init(_ errand: Errand) {
+    /// `progress` is how it is getting on, if that has been looked up.
+    init(_ errand: Errand, progress: ErrandProgress? = nil) {
         id = errand.id
         sessionID = errand.sessionID
         agentName = errand.agentName
         task = errand.task
         summary = errand.title
         sentAt = errand.sentAt
+        self.progress = progress?.sentence(agent: errand.agentName, task: errand.title, time: IntentServices.time)
+            ?? "Sent to \(errand.agentName)."
+        isOver = progress?.isOver ?? false
+        if case .finished(let reply)? = progress { self.reply = reply }
     }
 
     var displayRepresentation: DisplayRepresentation {
@@ -40,41 +56,20 @@ struct ErrandEntity: AppEntity {
 }
 
 /// Finds the tasks sent from this device, from the last few kept in the App
-/// Group.
+/// Group, newest first, and by their words.
 struct ErrandQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [ErrandEntity] {
-        RecentErrands.all.filter { identifiers.contains($0.id) }.map(ErrandEntity.init)
+        IntentServices.errands.recent().filter { identifiers.contains($0.id) }.map { ErrandEntity($0) }
     }
 
     func entities(matching string: String) async throws -> [ErrandEntity] {
         let wanted = string.lowercased()
-        return RecentErrands.all
-            .filter { $0.task.lowercased().contains(wanted) || $0.title.lowercased().contains(wanted) }
-            .map(ErrandEntity.init)
+        return IntentServices.errands.recent()
+            .filter { $0.task.lowercased().contains(wanted) || $0.title.lowercased().contains(wanted) || $0.agentName.lowercased().contains(wanted) }
+            .map { ErrandEntity($0) }
     }
 
     func suggestedEntities() async throws -> [ErrandEntity] {
-        RecentErrands.all.map(ErrandEntity.init)
-    }
-}
-
-/// The last few tasks sent, newest first, in the App Group, so that one
-/// returned to a shortcut can be found again. (A fuller store, with
-/// progress, comes with following tasks up.)
-enum RecentErrands {
-    private static let key = "ALife.recentErrands"
-    private static let kept = 20
-
-    private static var defaults: UserDefaults {
-        UserDefaults(suiteName: AppGroupServerURLStore.groupName) ?? .standard
-    }
-
-    static var all: [Errand] {
-        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Errand].self, from: $0) } ?? []
-    }
-
-    static func keep(_ errand: Errand) {
-        let recent = ([errand] + all.filter { $0.id != errand.id }).prefix(kept)
-        defaults.set(try? JSONEncoder().encode(Array(recent)), forKey: key)
+        IntentServices.errands.recent().map { ErrandEntity($0) }
     }
 }

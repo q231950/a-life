@@ -817,7 +817,7 @@ The payload, as it goes to Apple:
 }
 ```
 
-`thread-id` groups each character's notifications together. `category` says which actions the app offers on it: `alife.finished` for a job that finished (Reply and Open) and `alife.error` for one that stopped on an error (Open); the app registers them, and a kind this version doesn't know has none. There's no badge, since the server can't know what you've seen, and each goes with `apns-priority` 10 and expires a day later, so a phone that was off for longer isn't sent yesterday's news. A notification Apple doesn't take, or turns away for being busy, isn't sent again.
+`thread-id` groups each character's notifications together. `category` says which actions the app offers on it: `alife.finished` for a job that finished (Reply and Open) and `alife.error` for one that stopped on an error (Open); the app registers them, and a kind this version doesn't know has none. Reply sends what you typed as an ordinary message to the character, through `POST /v1/sessions/{id}/messages` with an id of its own and no `via`, so it shows in the conversation as "You". The server doesn't know about the actions: it only sets the category. There's no badge, since the server can't know what you've seen, and each goes with `apns-priority` 10 and expires a day later, so a phone that was off for longer isn't sent yesterday's news. A notification Apple doesn't take, or turns away for being busy, isn't sent again.
 
 ### Setting it up
 
