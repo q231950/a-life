@@ -75,23 +75,24 @@ struct HorseComponent: Component {
 /// or a bird, a child of its bed, so it goes when the bed does, and
 /// everything here is in the bed's space.
 ///
-/// It stays near its bed: it grazes (or sniffs about, or pecks) a while,
-/// trots or dashes off to a spot a few tiles away, frisks now and then (a
+/// It roams the whole lot, on routes round whatever stands on it: it
+/// grazes (or sniffs about, or pecks) a while, trots or dashes off to
+/// somewhere else, frisks now and then (a
 /// buck and a kick, a bear or a unicorn rearing up, a bird fluttering on
 /// the spot, or a tyrannosaurus roaring), and lies down for a rest. A bird,
-/// a pegasus or a pterosaur flies, too: up and round over its bed, then it
+/// a pegasus or a pterosaur flies, too: up and across the lot, then it
 /// hovers a moment and comes down to land.
 struct AnimalComponent: Component {
     enum Phase {
         /// Standing, head down, nibbling at the grass, sniffing or pecking.
         case grazing
-        /// Off to somewhere near the bed, at a trot or a dash.
+        /// Off to somewhere on the lot, at a trot or a dash.
         case trotting
         /// Bucking, rearing up, fluttering on the spot or roaring.
         case frisking
         /// Lying down.
         case resting
-        /// Up in the air, round over the bed.
+        /// Up in the air, across the lot.
         case flying
         /// Hanging in the air above where it lands.
         case hovering
@@ -199,8 +200,6 @@ struct BarnSystem: System {
     private static let gallopReach = 6...18
     /// How likely a horse is to go into the ring after feeding, if the ring is free.
     private static let lungeChance = 0.35
-    /// How far from its bed an animal goes, in tiles.
-    private static let animalReach = 4
     /// How long an animal frisks for, in seconds.
     private static let friskTime: Float = 1.2
 
@@ -491,8 +490,8 @@ struct BarnSystem: System {
         )
     }
 
-    /// Picks what an animal does next. One that flies often flies off and
-    /// round its bed; otherwise it mostly trots off somewhere near its bed,
+    /// Picks what an animal does next. One that flies often flies off
+    /// across the lot; otherwise it mostly trots off somewhere on it,
     /// now and then at a dash, or frisks, lies down or grazes.
     private func startPlaying(_ animal: Entity, _ state: inout AnimalComponent, in yard: Yard) {
         let habits = Self.habits(of: state.animal)
@@ -501,7 +500,7 @@ struct BarnSystem: System {
         let flightRoll = Double.random(in: 0..<1)
         // Not straight up again on landing, as a rule.
         if flightRoll < habits.flightChance * (previous == .landing ? 0.3 : 1),
-           let flight = flight(for: animal, near: state.home, in: yard, height: habits.height) {
+           let flight = flight(for: animal, in: yard, height: habits.height) {
             setWalk(animal, flight.path, speed: habits.flightSpeed)
             state.landing = flight.landing
             state.hoverHeight = flight.height
@@ -510,7 +509,7 @@ struct BarnSystem: System {
         }
 
         let roll = Double.random(in: 0..<1)
-        if roll < 0.5, previous != .trotting || roll < 0.2, let route = route(for: animal, near: state.home, in: yard) {
+        if roll < 0.5, previous != .trotting || roll < 0.2, let route = route(for: animal, in: yard) {
             setWalk(animal, route, speed: Double.random(in: 0..<1) < 0.3 ? habits.dashSpeed : habits.trotSpeed)
             state.phase = .trotting
         } else if roll < 0.65, previous != .frisking {
@@ -524,19 +523,15 @@ struct BarnSystem: System {
         }
     }
 
-    /// A way to a free tile a few tiles from the bed, ending a little off
-    /// the tile's middle so that animals don't stand in one another.
-    private func route(for animal: Entity, near home: LotArea, in yard: Yard) -> [SIMD3<Float>]? {
+    /// A way to a free tile anywhere on the lot, round whatever stands in the
+    /// way, ending a little off the tile's middle so that animals don't
+    /// stand in one another.
+    private func route(for animal: Entity, in yard: Yard) -> [SIMD3<Float>]? {
         let here = yard.tile(at: animal.position)
-        let reach = Self.animalReach
         for _ in 0..<8 {
-            let place = Tile(
-                x: .random(in: (home.x - reach)...(home.xs.upperBound - 1 + reach)),
-                z: .random(in: (home.y - reach)...(home.ys.upperBound - 1 + reach))
-            )
+            let place = Self.randomTile(on: yard.lot)
             guard place != here, yard.lot.grid.isWalkable(place),
                   var route = yard.route(from: animal.position, to: place),
-                  route.count <= reach * 3, // not all the way round a building
                   let last = route.popLast() else { continue }
             let nudge = yard.lot.tileSize * 0.25
             return route + [last + [.random(in: -nudge...nudge), 0, .random(in: -nudge...nudge)]]
@@ -544,33 +539,24 @@ struct BarnSystem: System {
         return nil
     }
 
-    /// A flight up and round over the bed, through a place or two in the
-    /// air, to hover above a free tile near the bed where it then lands.
-    /// Flying, it goes over whatever is in the way.
+    /// Any tile on the lot.
+    private static func randomTile(on lot: LotComponent) -> Tile {
+        Tile(x: .random(in: 0..<lot.grid.width), z: .random(in: 0..<lot.grid.depth))
+    }
+
+    /// A flight straight across the lot, over whatever is in the way, to
+    /// hover above a free tile anywhere on it, where the animal then lands.
     private func flight(
-        for animal: Entity, near home: LotArea, in yard: Yard, height: ClosedRange<Float>
+        for animal: Entity, in yard: Yard, height: ClosedRange<Float>
     ) -> (path: [SIMD3<Float>], landing: SIMD3<Float>, height: Float)? {
         let here = yard.tile(at: animal.position)
-        let reach = Self.animalReach
         for _ in 0..<8 {
-            let place = Tile(
-                x: .random(in: (home.x - reach)...(home.xs.upperBound - 1 + reach)),
-                z: .random(in: (home.y - reach)...(home.ys.upperBound - 1 + reach))
-            )
+            let place = Self.randomTile(on: yard.lot)
             guard place != here, yard.lot.grid.isWalkable(place) else { continue }
-            let tileSize = yard.lot.tileSize
-            let nudge = tileSize * 0.25
+            let nudge = yard.lot.tileSize * 0.25
             let landing = yard.position(of: place) + [.random(in: -nudge...nudge), 0, .random(in: -nudge...nudge)]
             let altitude = Float.random(in: height)
-            // Round over the bed, whose middle is where the bed itself is.
-            var path: [SIMD3<Float>] = []
-            for _ in 0..<Int.random(in: 1...2) {
-                let angle = Float.random(in: 0..<(2 * .pi))
-                let radius = Float(reach) * tileSize * .random(in: 0.3...0.9)
-                path.append([cos(angle) * radius, altitude + .random(in: -0.2...0.4), sin(angle) * radius])
-            }
-            path.append(landing + [0, altitude, 0])
-            return (path, landing, altitude)
+            return ([landing + [0, altitude, 0]], landing, altitude)
         }
         return nil
     }
