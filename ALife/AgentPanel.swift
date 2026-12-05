@@ -58,6 +58,7 @@ struct SessionStatusBar: View {
     private var statusText: String {
         switch server.phase {
         case .needsServer: return "Set a server to meet the characters"
+        case .needsToken: return "This server needs its access token. See Settings"
         case .connecting: return "Connecting…"
         case .reconnecting(let reason): return "Reconnecting… \(reason)"
         case .disconnected: return "Disconnected"
@@ -79,7 +80,7 @@ struct SessionStatusBar: View {
     private var statusColor: Color {
         switch server.phase {
         case .live: return !waiting.isEmpty ? .orange : !working.isEmpty ? .green : .secondary
-        case .needsServer, .reconnecting: return .orange
+        case .needsServer, .needsToken, .reconnecting: return .orange
         default: return .yellow
         }
     }
@@ -885,7 +886,7 @@ private struct ConversationHistory: View {
     /// The tool call or request being seen in full, once it's tapped.
     @State private var shownStep: ShownStep?
     /// Where a tapped notification leads, on the iPhone and iPad.
-    @Environment(NotificationRouter.self) private var router: NotificationRouter?
+    @Environment(AppRouter.self) private var router: AppRouter?
 
     /// The row of the reply a tapped notification asked to show, once it is
     /// in this conversation.
@@ -978,7 +979,7 @@ private struct MessageRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(message.speaker)
+            Text(message.shownSpeaker)
                 .scaledFont(.caption, weight: .bold)
                 .foregroundStyle(message.kind == .user ? Color.accentColor : Color.secondary)
             Text(ShownText.from(message.text))

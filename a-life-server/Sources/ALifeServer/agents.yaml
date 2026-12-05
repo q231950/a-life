@@ -62,6 +62,10 @@
 #                    in ALIFE_PROJECTS_DIR/<id>, with all of them.
 #   changes_things   Optional. Only for ALIFE_BACKEND=dummy: true plays the
 #                    script that asks for approval. Unless set: false.
+#   about            Optional. What the agent is for, in a line, such as "Builds,
+#                    changes and pulls down buildings on the lot". Siri and the
+#                    front ends say it to help pick who to hand a task to. Unless
+#                    set: nothing.
 #   role             Who it is, added to Claude Code's own system prompt.
 #   helper           The subagent it sends off to do its work, a sheep on the lot:
 #     name           What the agent calls it: lowercase letters, digits and hyphens.
@@ -89,6 +93,7 @@ agents:
   #     # repo: git@github.com:you/my-app.git
   #     # branch: main
   #   changes_things: true
+  #   about: Looks after my-app, fixing it, adding to it and keeping its tests passing
   #   role: |
   #     You are the App Engineer, a character in a*life, a little life sim. Your working directory is a checkout of my-app, which you look after for the person: fix it, add to it and keep its tests passing, as they ask.
   #

@@ -42,9 +42,9 @@ The app doesn't run agents itself. A small server, [`a-life-server`](a-life-serv
 
    `ALIFE_BACKEND=dummy` runs scripted stand-ins that cost nothing. To keep the characters going while your Mac sleeps, [run it on a server](a-life-server/README.md#run-it-on-a-server).
 
-2. **Run the app.** Open `ALife.xcodeproj` in Xcode 16 or later (iOS 18 / macOS 15), pick the **ALife** scheme and run it on a simulator or **My Mac**.
+2. **Run the app.** Open `ALife.xcodeproj` in Xcode 26 or later (iOS 26 / macOS 26), pick the **ALife** scheme and run it on a simulator or **My Mac**.
 
-3. **Connect.** Open the settings (the gear at the top) and press **Use this machine**. From another device, enter the HTTPS address `tailscale serve` gives you ([how](a-life-server/README.md)).
+3. **Connect.** Open the settings (the gear at the top) and press **Use this machine**. From another device, enter the HTTPS address `tailscale serve` gives you ([how](a-life-server/README.md)). If the server has an access token (`ALIFE_TOKEN`), paste it under Access token there too ([more](docs/using-the-app.md#access-token)).
 
 4. **Talk to a character.** Tap one, or its name in the panel at the bottom. Try telling the Builder "build a restaurant".
 
@@ -68,7 +68,7 @@ Put your team's identifier, the ten characters under *Membership details* at [de
 
 ## Learn more
 
-- [Using the app](docs/using-the-app.md): the agents and who does what, the built-in and your own agents, usage limits, notifications, voices and the log.
+- [Using the app](docs/using-the-app.md): the agents and who does what, the built-in and your own agents, usage limits, the access token, notifications, voices, the log, and Siri, Shortcuts and Spotlight.
 - [The world and the characters](docs/the-world.md): the office, the lot, the helpers' sheep, the sky and the box it all sits in.
 - [How it's put together](docs/architecture.md): the app's files, the `ALifeKit` package, the server and the tests.
 - [The server's README](a-life-server/README.md): running it, Tailscale, the API, the agents file, the lot, push notifications and voices.

@@ -16,8 +16,8 @@ actor SessionHub {
 
     /// `model` is the one the character runs on to begin with, and
     /// `fileModel` the one the agents file gives it.
-    init(id: String, name: String, color: String? = nil, model: ClaudeModel? = nil, fileModel: ClaudeModel? = nil) {
-        state = SessionState(id: id, name: name, color: color)
+    init(id: String, name: String, color: String? = nil, about: String? = nil, model: ClaudeModel? = nil, fileModel: ClaudeModel? = nil) {
+        state = SessionState(id: id, name: name, color: color, about: about)
         state.model = model
         state.fileModel = fileModel
     }

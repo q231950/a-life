@@ -229,17 +229,29 @@ actor ClaudeCharacter: SessionBackend {
 
     // MARK: SessionBackend
 
-    func handleMessage(_ text: String, attachments: [UploadStore.Stored]) async throws {
+    func handleMessage(_ text: String, attachments: [UploadStore.Stored], id: String?, via: MessageOrigin?) async throws -> SentMessage {
+        // Said already, such as when a send is tried again: nothing more.
+        if let id, await hub.state.messages.contains(where: { $0.id == id }) {
+            return SentMessage(messageID: id, conversationID: await hub.state.conversationID)
+        }
         guard approvals.isEmpty else {
             throw Abort(.conflict, reason: "\(character.name) is waiting for an answer to its request")
         }
         await stopWaitingForLimit() // you've said what to do next
-        try await say(text, as: "You", attachments: attachments.map(\.upload))
+        let messageID = text.isEmpty ? nil : id ?? UUID().uuidString
+        try await say(text, as: Message.you, attachments: attachments.map(\.upload), id: messageID, via: via)
+        return SentMessage(messageID: messageID, conversationID: await hub.state.conversationID)
     }
+
+    /// What the character is told with something that came through Siri,
+    /// which is spoken and written down by a machine.
+    static let misheardNote = "This came through Siri, spoken and transcribed, so a word may be misheard: go by what makes sense."
 
     /// Tells the character `text`, as `speaker`, with the files
     /// `attachments`, starting its CLI if needed.
-    private func say(_ text: String, as speaker: String, attachments: [Upload] = []) async throws {
+    private func say(
+        _ text: String, as speaker: String, attachments: [Upload] = [], id: String? = nil, via: MessageOrigin? = nil
+    ) async throws {
         if connection == nil, let uploads {
             // Its folder for the files, for the CLI about to start.
             uploadsFolder = await uploads.folder(of: character.id)
@@ -252,13 +264,14 @@ actor ClaudeCharacter: SessionBackend {
             await hub.emit(.uploaded(upload))
         }
         if !text.isEmpty {
-            await hub.emit(.message(Message(kind: .user, speaker: speaker, text: text)))
+            await hub.emit(.message(Message(id: id ?? UUID().uuidString, kind: .user, speaker: speaker, text: text, via: via)))
         }
         if startsTurn {
             await hub.emit(.statusChanged(.running, stopReason: nil))
         }
-        let notes = notesForNextTurn
+        var notes = notesForNextTurn
         notesForNextTurn = []
+        if via == .siri { notes.append(Self.misheardNote) }
         // Said mid-turn, Claude Code takes it up at its next step.
         do {
             try connection.send([
