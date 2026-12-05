@@ -42,6 +42,8 @@ The voices are [Phonon](https://github.com/gradium-ai/xn-ptts) text to speech, w
 
 ## Siri, Shortcuts and Spotlight
 
+[Siri: how to](siri.md) takes you through setting it up and using it, step by step.
+
 You can send a character off on a task without opening the lot. Say "Send an agent on a task in a*life", "Give the Builder a task in a*life" or "Ask the Builder in a*life". Siri asks who, if you didn't say, and what, if you didn't say that either, and the task goes: there is no "are you sure", since saying who and what already is that. Siri then shows who was sent off, in their shirt colour, and what for in at most eight words ("Build a cafe next to the office"), with a button to open their conversation, and says it aloud where there is no room for a card. Where Apple Intelligence is on, the device's own model writes the eight words, and without it the first sentence of the task does.
 
 Apple Intelligence is not needed: where it is on, the task's eight-word summary comes from the device's own model, and without it from the task's first words.
