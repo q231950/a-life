@@ -8,6 +8,12 @@ import FoundationNetworking
 final class ErrandSenderTests: XCTestCase {
     private let stub = URL(string: "https://stub.invalid")!
     private let at = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// A clock that stands still at `at`.
+    private var clock: @Sendable () -> Date {
+        let fixed = at
+        return { fixed }
+    }
     private let builder = LotAgent(id: "builder", name: "Builder", color: "#F2A633")
 
     private func sender(
@@ -19,7 +25,7 @@ final class ErrandSenderTests: XCTestCase {
         let queue = IDs(ids)
         return ErrandSender(
             serverURL: InMemoryServerURLStore(url), tokens: tokens, urlSession: URLSession(configuration: configuration),
-            now: { [at] in at }, makeID: { queue.next() }
+            now: clock, makeID: { queue.next() }
         )
     }
 
@@ -59,6 +65,18 @@ final class ErrandSenderTests: XCTestCase {
         XCTAssertEqual(sent.id, "id-1")
         XCTAssertEqual(sent.via, .siri)
         XCTAssertTrue(sent.attachments.isEmpty)
+    }
+
+    func testSomethingTypedYourselfGoesWithNoOrigin() async throws {
+        StubServer.reset()
+        StubServer.answersWithSentMessage = true
+        let errand = try await sender(ids: ["id-2"]).send(task: "And a pond", via: nil, to: builder)
+        XCTAssertEqual(errand.messageID, "id-2")
+        let post = try XCTUnwrap(messagePosts.first)
+        let sent = try JSONDecoder().decode(SendMessageRequest.self, from: XCTUnwrap(post.body))
+        XCTAssertNil(sent.via)
+        XCTAssertEqual(sent.text, "And a pond")
+        XCTAssertEqual(sent.id, "id-2")
     }
 
     func testEachSendHasAnIdOfItsOwn() async throws {

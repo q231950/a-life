@@ -22,8 +22,13 @@ struct SendAgentOnTaskIntent: AppIntent {
     @Parameter(title: "Task", inputOptions: String.IntentInputOptions(multiline: true), requestValueDialog: "What should they do?")
     var task: String?
 
+    @Parameter(title: "Files", supportedContentTypes: [.item])
+    var files: [IntentFile]?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Send \(\.$agent) to \(\.$task)")
+        Summary("Send \(\.$agent) to \(\.$task)") {
+            \.$files
+        }
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<ErrandEntity> & ProvidesDialog & ShowsSnippetIntent {
@@ -56,19 +61,31 @@ struct SendAgentOnTaskIntent: AppIntent {
         async let suggested = OnDeviceModel.summarise(text)
         var errand: Errand
         do {
-            errand = try await IntentServices.sender.send(task: text, to: lookup.agent)
+            errand = try await IntentServices.sender.send(task: text, files: (files ?? []).map(Self.attachment), to: lookup.agent)
         } catch {
             throw IntentFailure(error)
         }
         let summary = TaskSummary.make(task: text, agentName: lookup.agent.name, suggested: await suggested)
         errand.summary = summary
-        RecentErrands.keep(errand)
+        IntentServices.errands.add(errand)
 
         let card = SentTaskSnippet(agentID: errand.sessionID, agentName: errand.agentName, agentColor: errand.agentColor, summary: summary)
         return .result(
             value: ErrandEntity(errand),
             dialog: "Sent \(errand.agentName): \(Self.spoken(summary)).",
             snippetIntent: card
+        )
+    }
+
+    /// A file handed to the intent, ready to be uploaded: what it is called,
+    /// what kind of file it is and what is in it. Files over 15 MB are
+    /// refused by the sender before anything goes.
+    static func attachment(_ file: IntentFile) -> PendingAttachment {
+        let type = file.type ?? UTType(filenameExtension: (file.filename as NSString).pathExtension)
+        return PendingAttachment(
+            filename: file.filename,
+            contentType: type?.preferredMIMEType ?? "application/octet-stream",
+            data: file.data
         )
     }
 

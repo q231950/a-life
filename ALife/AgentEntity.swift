@@ -11,6 +11,9 @@ struct AgentEntity: AppEntity {
     let id: String
     @Property(title: "Name")
     var name: String
+    /// What the character is for, in a line, if the server says.
+    @Property(title: "About")
+    var about: String?
     /// The shirt, as `#RRGGBB`.
     var color: String?
     /// What it is doing: "Free", "Working: Edit", "Waiting for you".
@@ -21,9 +24,10 @@ struct AgentEntity: AppEntity {
     /// shortcut still shows its name.
     var isOnTheLot: Bool
 
-    init(id: String, name: String, color: String? = nil, status: String = "Free", asOf: Date? = nil, isOnTheLot: Bool = true) {
+    init(id: String, name: String, about: String? = nil, color: String? = nil, status: String = "Free", asOf: Date? = nil, isOnTheLot: Bool = true) {
         self.id = id
         self.name = name
+        self.about = about
         self.color = color
         self.status = status
         self.asOf = asOf
@@ -31,13 +35,14 @@ struct AgentEntity: AppEntity {
     }
 
     init(_ agent: LotAgent, asOf: Date? = nil, isOnTheLot: Bool = true) {
-        self.init(id: agent.id, name: agent.name, color: agent.color, status: agent.status, asOf: asOf, isOnTheLot: isOnTheLot)
+        self.init(id: agent.id, name: agent.name, about: agent.about, color: agent.color, status: agent.status, asOf: asOf, isOnTheLot: isOnTheLot)
     }
 
-    /// Its name, with what it is doing under it: "Working: Edit", or "as of
-    /// 10:42" when the server couldn't be asked, or that it has left.
+    /// Its name, with what it is for under it, or what it is doing ("Working:
+    /// Edit") if the server doesn't say; "as of 10:42" when the server
+    /// couldn't be asked, or that it has left.
     var displayRepresentation: DisplayRepresentation {
-        var subtitle = status
+        var subtitle = about ?? status
         if !isOnTheLot {
             subtitle = "Not on the lot any more"
         } else if let asOf {

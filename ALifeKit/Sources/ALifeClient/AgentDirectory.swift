@@ -11,7 +11,8 @@ public struct LotAgent: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     /// The shirt, as `#RRGGBB`.
     public var color: String?
-    /// What the character is for, once servers say. `nil` until then.
+    /// What the character is for, in a line, as the agents file says. `nil`
+    /// if it has none, and from servers from before they said.
     public var about: String?
     /// What it is doing, in a few words: "Free", "Working: Edit", "Waiting
     /// for you".
@@ -30,18 +31,22 @@ public struct LotAgent: Codable, Equatable, Identifiable, Sendable {
 
     /// The agent a session describes.
     public init(_ state: SessionState) {
-        let waiting = !state.autoApprove && !state.approvals.isEmpty
-        id = state.id
-        name = state.name
-        color = state.color
-        about = nil
-        if waiting {
+        self.init(AgentSummary(state))
+    }
+
+    /// The agent a summary describes.
+    public init(_ summary: AgentSummary) {
+        id = summary.id
+        name = summary.name
+        color = summary.color
+        about = summary.about
+        if summary.isWaitingForYou {
             status = "Waiting for you"
             isFree = false
-        } else if state.status == .running {
-            status = state.activity.map { "Working: \($0)" } ?? "Working"
+        } else if summary.status == .running {
+            status = summary.activity.map { "Working: \($0)" } ?? "Working"
             isFree = false
-        } else if state.stopReason == .usageLimit {
+        } else if summary.stopReason == .usageLimit {
             status = "Waiting for the usage limit"
             isFree = false
         } else {
@@ -121,8 +126,8 @@ public struct AgentLookup: Equatable, Sendable {
 /// Tailscale) is told at once, and keeps the last answer, so the
 /// characters can still be named.
 ///
-/// It reads `GET /v1/sessions`, which sends every conversation whole, so it
-/// is heavy for a quick look; a lighter call replaces it later.
+/// It reads `GET /v1/agents`, which is small, and, from a server from before
+/// it had one, `GET /v1/sessions`, which sends every conversation whole.
 public struct AgentDirectory: Sendable {
     private let serverURL: any ServerURLStoring
     private let tokens: any AccessTokenStoring
@@ -176,13 +181,24 @@ public struct AgentDirectory: Sendable {
         return AgentLookup(agent: agent, isOnTheLot: saved.onTheLot.contains(id), asOf: saved.savedAt)
     }
 
+    /// The characters on the lot as the server lists them: from its brief
+    /// list, or from every session in full if it is from before it had one.
+    private func agents(of client: ALifeServerClient) async -> [LotAgent]? {
+        do {
+            return try await client.agents().map { LotAgent($0) }
+        } catch ALifeClientError.server(status: 404, reason: _) {
+            return try? await client.sessions().map { LotAgent($0) }
+        } catch {
+            return nil
+        }
+    }
+
     /// Asks the server, and remembers what it said. `nil` if there is no
     /// server or it didn't answer.
     private func fetch() async -> [LotAgent]? {
         guard let url = serverURL.load() else { return nil }
         let client = ALifeServerClient(baseURL: url, token: tokens.load(for: url), urlSession: urlSession)
-        guard let sessions = try? await client.sessions() else { return nil }
-        let live = sessions.map(LotAgent.init)
+        guard let live = await agents(of: client) else { return nil }
         let liveIDs = Set(live.map(\.id))
         let before = cache.load()?.known ?? []
         cache.save(AgentCache(

@@ -44,6 +44,13 @@ public struct ALifeServerClient: Sendable {
         try JSONDecoder().decode(InitialState.self, from: await send("GET", "/v1/init"))
     }
 
+    /// Who is on the lot in brief, one entry per character, as it is right
+    /// now: no conversations, so it is small and quick. A 404 from servers
+    /// from before they offered it; `sessions()` has the same characters.
+    public func agents() async throws -> [AgentSummary] {
+        try JSONDecoder().decode([AgentSummary].self, from: await send("GET", "/v1/agents"))
+    }
+
     /// Every session on the server, one per character, as it is right now.
     public func sessions() async throws -> [SessionState] {
         try JSONDecoder().decode([SessionState].self, from: await send("GET", "/v1/sessions"))
