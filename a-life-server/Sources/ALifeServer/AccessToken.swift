@@ -40,7 +40,9 @@ struct AccessTokenMiddleware: AsyncMiddleware {
 
     func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
         guard let given = request.headers.bearerAuthorization?.token, AccessToken.matches(given, token) else {
-            throw Abort(.unauthorized, headers: [.wwwAuthenticate: "Bearer"], reason: AccessToken.reason)
+            var headers = HTTPHeaders()
+            headers.replaceOrAdd(name: .wwwAuthenticate, value: "Bearer")
+            throw Abort(.unauthorized, headers: headers, reason: AccessToken.reason)
         }
         return try await next.respond(to: request)
     }

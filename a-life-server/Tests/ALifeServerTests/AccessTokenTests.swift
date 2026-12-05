@@ -99,7 +99,9 @@ final class AccessTokenTests: XCTestCase {
                 let (data, response) = try await request(route.path, method: route.method, base: base, body: route.body)
                 XCTAssertEqual(response.statusCode, 401, "\(route.method) \(route.path)")
                 XCTAssertEqual(response.value(forHTTPHeaderField: "WWW-Authenticate"), "Bearer", "\(route.method) \(route.path)")
-                XCTAssertTrue(String(decoding: data, as: UTF8.self).contains(AccessToken.reason), "\(route.method) \(route.path)")
+                // Decoded, since JSON may write the reason's `/` as `\/`.
+                let refusal = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+                XCTAssertEqual(refusal?["reason"] as? String, AccessToken.reason, "\(route.method) \(route.path)")
             }
         }
     }

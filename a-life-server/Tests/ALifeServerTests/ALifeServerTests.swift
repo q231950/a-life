@@ -287,7 +287,11 @@ final class ALifeServerTests: XCTestCase {
         let client = makeClient()
         try await client.sendMessage("Plant a tree", to: "builder")
 
-        var state = SessionState(id: "builder", name: "Builder", color: "#F2A633")
+        // Who it is comes from the cast, not the events, as for a front end.
+        var state = SessionState(
+            id: "builder", name: "Builder", color: "#F2A633",
+            about: "Builds, changes and pulls down buildings on the lot"
+        )
         for try await envelope in try await client.events(of: "builder") {
             state.apply(envelope)
             if state.stopReason == .requiresAction { break }
