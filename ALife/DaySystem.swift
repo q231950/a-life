@@ -158,8 +158,9 @@ struct PaintComponent: Component {
 /// never goes dark, the sky's colours, the clouds' light, the light on the
 /// world painted on the walls and on the box's edges, the city's windows
 /// lighting up, and the stars and the bulb over your head coming out from
-/// 7pm until 6am. The clouds drift and the stars twinkle every frame, so
-/// they glide and shimmer rather than step. While the sky eases
+/// 7pm until 6am. Every frame, the clouds drift, the stars twinkle and, now
+/// and then, a shooting star streaks down the night sky, so they glide,
+/// shimmer and streak rather than step. While the sky eases
 /// over to a new usage window, it is brought up to date every frame, so the
 /// sun sweeps rather than steps.
 struct DaySystem: System {
@@ -190,7 +191,12 @@ struct DaySystem: System {
             guard var state = entity.components[SkyComponent.self] else { continue }
             let now = Date()
             drift(state.clouds, in: Sky(phase: state.clock.cloudPhase(at: now)))
-            shine(state.stars, starlight: Float(state.clock.sky(at: now).starlight), at: now)
+            let starlight = state.clock.sky(at: now).starlight
+            shine(state.stars, starlight: Float(starlight), at: now)
+            var generator = SystemRandomNumberGenerator()
+            let shootingStar = state.shootingStars.update(at: now, starlight: starlight, using: &generator)
+            fly(state.shootingStar, shootingStar, starlight: Float(starlight), at: now)
+            entity.components.set(state)
             if let updated = state.updated, now.timeIntervalSince(updated) < Self.interval, !state.clock.isEasing(at: now) { continue }
             state.updated = now
 
@@ -352,6 +358,25 @@ struct DaySystem: System {
             materials[group] = star
         }
         stars.model?.materials = materials
+    }
+
+    /// Shows the shooting star in the sky, if there is one, as far along its
+    /// streak as it is at `date`: flaring up and fading away, and only as
+    /// bright as the stars are out.
+    private func fly(_ streak: ModelEntity, _ star: ShootingStar?, starlight: Float, at date: Date) {
+        guard let star, let progress = star.progress(at: date) else {
+            streak.isEnabled = false
+            return
+        }
+        let brightness = starlight * Float(ShootingStar.brightness(at: progress))
+        streak.isEnabled = brightness > 0.01
+        guard streak.isEnabled else { return }
+        SkyBox.streak(streak, from: Self.scene(star.tailDirection(at: progress)), to: Self.scene(star.direction(at: progress)))
+        if var material = streak.model?.materials.first as? UnlitMaterial, case .transparent(var opacity) = material.blending {
+            opacity.scale = brightness
+            material.blending = .transparent(opacity: opacity)
+            streak.model?.materials = [material]
+        }
     }
 
     /// Slides the clouds round the sky as far as they have drifted.
