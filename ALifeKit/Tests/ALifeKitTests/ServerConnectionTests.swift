@@ -724,6 +724,7 @@ final class StubServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var _usage = Usage()
     nonisolated(unsafe) private static var _requiredToken: String?
     nonisolated(unsafe) private static var _answersWithSentMessage = false
+    nonisolated(unsafe) private static var _hasAgents = true
 
     static var requests: [Recorded] { lock.withLock { _requests } }
     /// The sessions as the server has them, which `GET /v1/init` and
@@ -792,6 +793,13 @@ final class StubServer: URLProtocol, @unchecked Sendable {
         set { lock.withLock { _requiredToken = newValue } }
     }
 
+    /// Whether it answers `GET /v1/agents`, as servers from before it was
+    /// offered don't.
+    static var hasAgents: Bool {
+        get { lock.withLock { _hasAgents } }
+        set { lock.withLock { _hasAgents = newValue } }
+    }
+
     /// Whether it answers a message with `{"message_id", "conversation_id"}`
     /// as servers do now, rather than with nothing, as older ones did.
     static var answersWithSentMessage: Bool {
@@ -821,6 +829,7 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             _usage = Usage()
             _requiredToken = nil
             _answersWithSentMessage = false
+            _hasAgents = true
         }
     }
 
@@ -927,6 +936,12 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             if Self.hasInit {
                 let initial = InitialState(sessions: Self.roster, lot: Self.lot, usage: Self.usage)
                 respond(200, body: String(decoding: try! JSONEncoder().encode(initial), as: UTF8.self))
+            } else {
+                respond(404, body: #"{"error":true,"reason":"Not Found"}"#)
+            }
+        } else if method == "GET", url.path == "/v1/agents" {
+            if Self.hasAgents {
+                respond(200, body: String(decoding: try! JSONEncoder().encode(Self.roster.map { AgentSummary($0) }), as: UTF8.self))
             } else {
                 respond(404, body: #"{"error":true,"reason":"Not Found"}"#)
             }

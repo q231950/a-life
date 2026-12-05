@@ -18,6 +18,12 @@ final class AgentDirectoryTests: XCTestCase {
     private let stub = URL(string: "https://stub.invalid")!
     private let at = Date(timeIntervalSince1970: 1_800_000_000)
 
+    /// A clock that stands still at `at`.
+    private var clock: @Sendable () -> Date {
+        let fixed = at
+        return { fixed }
+    }
+
     private func session(_ protocolClass: AnyClass = StubServer.self) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [protocolClass]
@@ -30,7 +36,7 @@ final class AgentDirectoryTests: XCTestCase {
     ) -> AgentDirectory {
         AgentDirectory(
             serverURL: InMemoryServerURLStore(url), tokens: tokens, cache: cache,
-            urlSession: session(offline ? FailingProtocol.self : StubServer.self), now: { [at] in at }
+            urlSession: session(offline ? FailingProtocol.self : StubServer.self), now: clock
         )
     }
 
@@ -44,8 +50,48 @@ final class AgentDirectoryTests: XCTestCase {
         XCTAssertEqual(listing.agents.map(\.name), ["Gardener", "Builder"])
         XCTAssertEqual(listing.agents.map(\.status), ["Free", "Free"])
         XCTAssertTrue(listing.agents.allSatisfy(\.isFree))
-        // From the list of sessions, for now.
-        XCTAssertEqual(StubServer.requests.map(\.url.path), ["/v1/sessions"])
+        // From the brief list, not every conversation.
+        XCTAssertEqual(StubServer.requests.map(\.url.path), ["/v1/agents"])
+    }
+
+    func testAServerWithoutTheBriefListIsAskedForItsSessionsInstead() async {
+        StubServer.reset()
+        StubServer.hasAgents = false
+        let listing = await directory().roster()
+        XCTAssertEqual(listing.source, .live)
+        XCTAssertEqual(listing.agents.map(\.id), ["gardener", "builder"])
+        XCTAssertEqual(StubServer.requests.map(\.url.path), ["/v1/agents", "/v1/sessions"])
+    }
+
+    func testWhatEachIsForIsCarriedFromEitherList() async {
+        for hasAgents in [true, false] {
+            StubServer.reset()
+            StubServer.hasAgents = hasAgents
+            StubServer.roster = [
+                SessionState(id: "builder", name: "Builder", about: "Builds, changes and pulls down buildings"),
+                SessionState(id: "gardener", name: "Gardener"),
+            ]
+            let listing = await directory().roster()
+            XCTAssertEqual(listing.agents.map(\.about), ["Builds, changes and pulls down buildings", nil], "\(hasAgents)")
+        }
+    }
+
+    func testWhatItKnowsOfAnAgentIncludesWhatItIsFor() async {
+        StubServer.reset()
+        StubServer.roster = [SessionState(id: "builder", name: "Builder", about: "Builds")]
+        let cache = InMemoryAgentCacheStore()
+        _ = await directory(cache: cache).roster()
+        StubServer.roster = []
+        let left = await directory(cache: cache, offline: true).agent(withID: "builder")
+        XCTAssertEqual(left?.agent.about, "Builds")
+    }
+
+    func testAnErrorThatIsNotANotFoundIsNotTriedAgain() async {
+        StubServer.reset()
+        StubServer.requiredToken = "s3cret"
+        let listing = await directory().roster()
+        XCTAssertEqual(listing.source, .none)
+        XCTAssertEqual(StubServer.requests.map(\.url.path), ["/v1/agents"])
     }
 
     func testWhatEachCharacterIsDoing() async {

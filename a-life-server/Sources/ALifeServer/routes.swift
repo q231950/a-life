@@ -9,6 +9,7 @@ extension DeviceRegistration: @retroactive Content {}
 extension InitialState: @retroactive Content {}
 extension Upload: @retroactive Content {}
 extension SentMessage: @retroactive Content {}
+extension AgentSummary: @retroactive Content {}
 
 /// What `GET /health` says: that the server is up, and whether its routes need
 /// the access token.
@@ -64,6 +65,18 @@ func routes(
             states.append(await session.hub.state)
         }
         return InitialState(sessions: states, lot: await lot.lot, usage: await usage.usage)
+    }
+
+    // Who is on the lot, in brief: each character's id, name, colour, what it
+    // is for, what it is doing, and how many requests wait and helpers are
+    // out, without any conversation, so it is small and quick for Siri and
+    // widgets to ask. In the same order as `GET /v1/sessions`.
+    api.get("v1", "agents") { _ -> [AgentSummary] in
+        var summaries: [AgentSummary] = []
+        for session in await team.sessions {
+            summaries.append(AgentSummary(await session.hub.state))
+        }
+        return summaries
     }
 
     let all = api.grouped("v1", "sessions")

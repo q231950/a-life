@@ -636,7 +636,8 @@ A session's `{id}` is its character's, such as `builder` or `engineer`, and neve
 |---|---|---|---|
 | `GET` | `/health` | | `{"status":"ok","token_required":false}`: whether the server needs its [access token](#access-token). The only route that never asks for it. |
 | `GET` | `/v1/init` | | Everything as it is right now, for a front end to take on in one go when it launches or reconnects: `{"sessions": […], "lot": {…}, "usage": {…}}`, each as `GET /v1/sessions`, `GET /v1/lot` and `GET /v1/usage` give them. See [Connecting](#connecting). |
-| `GET` | `/v1/sessions` | | Every session as it is right now, one per character: id, name, colour (`#RRGGBB`, the character's shirt), status, what it is doing, messages, pending approvals, the whole conversation (`conversation`, see below), helpers out, whether auto approve is on (`auto_approve`), how full the character's Claude Code session is and the model playing it (`context`, see `session.context` below; left out until its session has said), the model it runs on (`model`, see `session.model` below) and the one the agents file gives it (`file_model`), each left out for Claude Code's own default, last sequence number. |
+| `GET` | `/v1/agents` | | Who is on the lot in brief, one entry per character in the same order as `/v1/sessions`, for Siri, Shortcuts and widgets, which don't want every conversation: `id`, `name`, `color`, what it is for (`about`), `status`, `stop_reason`, `resumes_at` (seconds since 1970), `activity`, how many requests wait (`approvals`) and helpers are out (`subagents`), `auto_approve`, `conversation_id` and `last_seq`. Each of the optional ones is left out when it has no value. |
+| `GET` | `/v1/sessions` | | Every session as it is right now, one per character: id, name, colour (`#RRGGBB`, the character's shirt), what it is for (`about`, from the agents file; left out when it has none), status, what it is doing, messages, pending approvals, the whole conversation (`conversation`, see below), helpers out, whether auto approve is on (`auto_approve`), how full the character's Claude Code session is and the model playing it (`context`, see `session.context` below; left out until its session has said), the model it runs on (`model`, see `session.model` below) and the one the agents file gives it (`file_model`), each left out for Claude Code's own default, last sequence number. |
 | `GET` | `/v1/sessions/events` | | Who is on the lot, as a stream (server-sent events): the roster as it is now, then again each time an agent joins or leaves. See [Who is on the lot](#who-is-on-the-lot-and-its-stream). |
 | `GET` | `/v1/sessions/{id}` | | One session as it is right now. |
 | `GET` | `/v1/sessions/{id}/events` | | The session's event stream (server-sent events). See below. |
@@ -809,13 +810,14 @@ The payload, as it goes to Apple:
     "alert": {"title": "Engineer", "subtitle": "Finished", "body": "Worked on “Add a plan for push notifications” for 12 min: …"},
     "sound": "default",
     "thread-id": "engineer",
+    "category": "alife.finished",
     "interruption-level": "active"
   },
   "alife": {"server_id": "6B0E…", "session": "engineer", "conversation": "1F3C…", "message": "9A21…", "seq": 482, "kind": "finished"}
 }
 ```
 
-`thread-id` groups each character's notifications together. There's no badge, since the server can't know what you've seen, and each goes with `apns-priority` 10 and expires a day later, so a phone that was off for longer isn't sent yesterday's news. A notification Apple doesn't take, or turns away for being busy, isn't sent again.
+`thread-id` groups each character's notifications together. `category` says which actions the app offers on it: `alife.finished` for a job that finished (Reply and Open) and `alife.error` for one that stopped on an error (Open); the app registers them, and a kind this version doesn't know has none. Reply sends what you typed as an ordinary message to the character, through `POST /v1/sessions/{id}/messages` with an id of its own and no `via`, so it shows in the conversation as "You". The server doesn't know about the actions: it only sets the category. There's no badge, since the server can't know what you've seen, and each goes with `apns-priority` 10 and expires a day later, so a phone that was off for longer isn't sent yesterday's news. A notification Apple doesn't take, or turns away for being busy, isn't sent again.
 
 ### Setting it up
 
@@ -1071,6 +1073,7 @@ agents:
     works_in: lot           # optional: lot, or a-life for your a*life checkout; lot unless set
     # project: {path: ~/Development/my-app}  # optional, instead of works_in: a project of your own
     changes_things: true    # optional: the dummy's script; false unless set
+    about: Paints the walls of buildings on the lot  # optional: what it is for, in a line
     role: |                 # who it is, added to Claude Code's system prompt
       You are the Painter, a character in a*life, a little life sim. ...
     helper:                 # the subagent it sends off to do its work
@@ -1097,6 +1100,7 @@ agents:
 | `project.branch` | optional | Only with `repo`: the branch to clone. The repository's default unless set. |
 | `project.repos` | | Instead of `path` or `repo`: a list of git repositories, each a `repo` at its ssh address with a `branch` if need be, which the server clones side by side into `ALIFE_PROJECTS_DIR/<id>`, for the character to work on them all. At least one, and no two with the same name. |
 | `changes_things` | optional | Only for the [dummy characters](#the-dummy-characters): `true` plays the script that asks for approval, like the Builder's. `false` unless set. |
+| `about` | optional | What the character is for, in a line, such as `Builds, changes and pulls down buildings on the lot`. Siri and the apps say it to help pick who to hand a task to; the front ends get it as `about` on the session and in `GET /v1/agents`. Left out, there is none. A line with a colon followed by a space in it needs quotes. |
 | `role` | required | Who the character is, added to Claude Code's own system prompt (`--append-system-prompt`). |
 | `helper.name` | required | The subagent's name, which the character uses to send it off: lowercase letters, digits and hyphens. |
 | `helper.tools` | required | The Claude Code tools the helper may use, such as `[Read, Write]`. At least one. |
@@ -1112,7 +1116,7 @@ The server checks the whole file, and the added agents file, when it starts and 
 
 ```
 agents.yaml: agents[2].color should be a colour like "#8050C8", not "purple".
-agents.yaml: agents[0].permision_mode isn't a field of an agent. The fields are id, name, color, permission_mode, model, works_in, project, changes_things, role and helper.
+agents.yaml: agents[0].permision_mode isn't a field of an agent. The fields are id, name, color, permission_mode, model, works_in, project, changes_things, about, role and helper.
 agents.yaml: agents[1].model "opus-5" isn't one of the models a character can run on: fable, opus, sonnet or haiku. Leave it out for Claude Code's own default.
 agents.yaml: agents[3].project.path /Users/you/Development/my-app isn't a directory on this machine. A project's path has to be there already; for one that isn't, give its repo instead.
 agents.yaml: agents[3].project.repos[0].repo "https://github.com/you/my-app.git" is an https address, which the server can't clone: it clones without asking for a password. Use the repository's ssh address instead, such as git@github.com:you/my-app.git.
@@ -1248,6 +1252,8 @@ The tests start the server on a free local port with the dummy characters and dr
 `ClaudeCharacterTests` play Claude Code's side of the stream-json with lines like the ones it really writes: "build me an office" sending the Builder's construction worker off and its approval going back to Claude Code, the Conservationist's keeper, the a\*life Engineer sending its a\*life expert off in the a\*life checkout, the Team Lead sending its recruiter off to add an agent, denying, auto approve, interrupting with a helper out, Claude Code stopping and being resumed, starting over, helpers in the background, and errors. `UsageTests` read the windows from what Claude Code 2.1.323 wrote on an ordinary turn, and from less, check that the latest reading wins, that it outlasts a restart in `usage.json`, that every turn of a character's run and a turn that ends on the limit reach the hub, and that a front end follows the usage the dummies make up. `ContextTests` follow how full a session is: Claude Code asked where it compacts when it starts, after each turn and after compacting, one question at a time, answers to other requests ignored, auto-compact off, the whole window from the turn's `modelUsage` when Claude Code won't say, the tokens on the character's own replies and not its helpers', the same reading not said twice, starting over and resuming, the dummies' made-up context filling and compacting, and a front end following it. `UsageLimitTests` run into the usage limit with a clock that only moves when the test moves it: the 5-hour limit waited out and "please continue" said once, a minute after it resets, in the same session or a resumed one, waiting again on the next limit, the wait called off by a message, an interrupt or starting over, the weekly limit only reported, the reset read from the text, and `continues.json` carrying the wait across a restart. `ModelTests` follow each character's model: the agents file's with `--model`, kept when resumed, Claude Code's default for one without, switching while it runs (`set_model`, and the full id in its answer going to the ring), a switch Claude Code refuses going back, switching while it isn't running and while it waits for you, starting over keeping it, `models.json` keeping it until the agents file changes, the versions asked of a Claude Code with nothing to do, plain names without an answer, and a front end switching a dummy's model and refused a name it doesn't know. `ClaudeCodeProcessTests` check the pipes to a real child process, that the launcher adds no arguments of its own, which directory each character works in, the agents file and the server's command each session is given, finding the a\*life checkout, and a project's repository being cloned once from a bare repository on disk and then reused as it is, at a branch, and when it can't be cloned, and a project's several repositories cloned side by side the same way.
 
 `ViaTests` check where a message came from and the id its sender gave it: `via` kept on the message in the conversation and the snapshot, a message through Siri handing the character the "may be misheard" note once and one without `via` or through the share sheet not, the speaker still `You`, a message with an id getting it, the same id again saying nothing more and answering the same, files with no text making no message to carry an id, the `202` answer's `message_id` and `conversation_id`, and an origin the server doesn't know kept as `unknown`.
+
+`AgentsTests` check `GET /v1/agents`: every character in the sessions' order without its conversation, what each is for from the agents file (also on the session and in `GET /v1/init`), and a request waiting for you showing up. `PushCategoryTests` check the category of a notification: `alife.finished`, `alife.error`, and none for a kind the server doesn't know or the test notification.
 
 `AccessTokenTests` start the server with and without an access token: with one, every route (the event streams, a write and the voice model's files included) answers `401` with `WWW-Authenticate: Bearer` to a request without it or with a wrong one, and as ever with it, `/health` stays open and says whether a token is needed, and without one everything is open as before; and they read `ALIFE_TOKEN` and compare tokens.
 

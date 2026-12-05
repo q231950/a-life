@@ -36,6 +36,7 @@ extension PushSender {
 ///     "alert": {"title": "Engineer", "subtitle": "Finished", "body": "Worked on …"},
 ///     "sound": "default",
 ///     "thread-id": "engineer",
+///     "category": "alife.finished",
 ///     "interruption-level": "active"
 ///   },
 ///   "alife": {"server_id": "6B0E…", "session": "engineer", "conversation": "1F3C…", "message": "9A21…", "seq": 482, "kind": "finished"}
@@ -56,6 +57,20 @@ struct PushNotice: Encodable, Equatable, Sendable {
     var threadID: String?
     /// What it points at, if anything.
     var route: PushRoute?
+    /// Which actions the app offers on it, as `aps.category`: see
+    /// `PushNotice.category(for:)`. `nil` for a notification with none.
+    var category: String? = nil
+
+    /// The category of a notification for a job that ended, which the app
+    /// registers the actions of (Reply and Open on a finished job, Open on an
+    /// error), or `nil` for a kind this version doesn't know.
+    static func category(for kind: PushRoute.Kind) -> String? {
+        switch kind {
+        case .finished: return "alife.finished"
+        case .error: return "alife.error"
+        case .unknown: return nil
+        }
+    }
 
     /// The notification for a job that ended: titled with the character's
     /// `name`, with the job's `summary`, or `fallback` if the payload would
@@ -63,7 +78,7 @@ struct PushNotice: Encodable, Equatable, Sendable {
     static func job(name: String, summary: String, fallback: String, route: PushRoute) -> PushNotice {
         var notice = PushNotice(
             title: name, subtitle: JobSummary.subtitle(for: route.kind), body: summary,
-            threadID: route.session, route: route
+            threadID: route.session, route: route, category: category(for: route.kind)
         )
         if (try? notice.payload().count).map({ $0 > maxPayloadSize }) ?? true {
             notice.body = fallback
@@ -89,10 +104,11 @@ struct PushNotice: Encodable, Equatable, Sendable {
         let alert: Alert
         let sound = "default"
         let threadID: String?
+        let category: String?
         let interruptionLevel = "active"
 
         enum CodingKeys: String, CodingKey {
-            case alert, sound
+            case alert, sound, category
             case threadID = "thread-id"
             case interruptionLevel = "interruption-level"
         }
@@ -104,7 +120,7 @@ struct PushNotice: Encodable, Equatable, Sendable {
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(APS(alert: Alert(title: title, subtitle: subtitle, body: body), threadID: threadID), forKey: .aps)
+        try container.encode(APS(alert: Alert(title: title, subtitle: subtitle, body: body), threadID: threadID, category: category), forKey: .aps)
         try container.encodeIfPresent(route, forKey: .alife)
     }
 }
