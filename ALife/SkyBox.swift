@@ -442,9 +442,12 @@ enum SkyBox {
     }
 
     /// A soft halo in `tint`, `size` times as wide as the sun or the moon it
-    /// goes round, painted on the sky behind it. It is clear over the sun or
-    /// the moon itself, which is drawn after it, so it never washes over its
-    /// face, and fades out from its edge.
+    /// goes round, painted on the sky behind it. It is strongest over the sun
+    /// or the moon itself, which is drawn after it so it never washes over
+    /// its face, and fades out from its edge. It is not left clear over the
+    /// ball: seen from off to the side, the ball sits a little away from
+    /// where the halo is painted, and a clear spot would show up as a dark
+    /// blob beside it, like a shadow.
     private static func makeHalo(named name: String, size: Float, tint: SIMD3<Float>) -> ModelEntity {
         var material = UnlitMaterial(applyPostProcessToneMap: false)
         material.color = .init(tint: PlatformColor(tint))
@@ -453,8 +456,8 @@ enum SkyBox {
         let falloff = makeGrey(width: pixels, height: pixels) { column, row in
             let x = (Float(column) + 0.5) / Float(pixels) * 2 - 1, y = (Float(row) + 0.5) / Float(pixels) * 2 - 1
             let out = min(1, (x * x + y * y).squareRoot())
-            let fade = max(0, 1 - (out - inner) / (1 - inner))
-            return smoothstep(inner * 0.8, inner, out) * fade * fade
+            let fade = max(0, min(1, 1 - (out - inner) / (1 - inner)))
+            return fade * fade
         }
         if let falloff {
             material.blending = .transparent(opacity: .init(scale: 0, texture: .init(falloff)))
