@@ -19,6 +19,7 @@ final class CastTests: XCTestCase {
             model: opus
             works_in: a-life
             changes_things: true
+            about: Paints the houses on the lot
             role: |
               You are the Painter.
 
@@ -51,6 +52,13 @@ final class CastTests: XCTestCase {
         // The Engineer works on a*life itself, in its checkout.
         XCTAssertEqual(cast.map(\.workspace), [.lot, .aLife, .lot, .lot])
         XCTAssertEqual(cast.map(\.changesThings), [true, true, true, true])
+        // Each says what it is for, in a line.
+        XCTAssertEqual(cast.map(\.about), [
+            "Builds, changes and pulls down buildings on the lot",
+            "Changes a*life itself, the app, the client package and the server, with tests",
+            "Puts the team together by adding new agents to the lot and taking away the ones it added",
+            "Plants trees, flowers and beds, puts out animals and digs them up again",
+        ])
         // Each runs on a model fit for its work, and the helpers on their
         // character's.
         let models: [String: ClaudeModel] = [
@@ -258,7 +266,7 @@ final class CastTests: XCTestCase {
             ),
             (
                 plumber.replacingOccurrences(of: "color:", with: "colour:"),
-                "agents.yaml: agents[1].colour isn't a field of an agent. The fields are id, name, color, permission_mode, model, works_in, project, changes_things, role and helper."
+                "agents.yaml: agents[1].colour isn't a field of an agent. The fields are id, name, color, permission_mode, model, works_in, project, changes_things, about, role and helper."
             ),
             (
                 plumber.replacingOccurrences(of: "model: sonnet", with: "model: sonnet-5"),
@@ -711,6 +719,7 @@ final class CastTests: XCTestCase {
                 permissionMode: "acceptEdits",
                 model: .opus,
                 workspace: .aLife,
+                about: "Paints the houses on the lot",
                 // Without the line break a YAML block ends with.
                 role: "You are the Painter.\n\nYou paint the house.",
                 helper: Helper(name: "brush", description: "Paints walls.", prompt: "You paint walls.", tools: ["Read", "Edit"], model: .haiku)
@@ -734,6 +743,27 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(painter.helper.definition["model"], "inherit")
         XCTAssertEqual(painter.workspace, .lot)
         XCTAssertFalse(painter.changesThings)
+    }
+
+    func testWhatAnAgentIsForCanBeLeftOutAndIsOneLine() throws {
+        // Left out: nothing.
+        let without = amended(replacing: "    about: Paints the houses on the lot\n", with: "")
+        XCTAssertNil(try Cast.decode(without, from: "agents.yaml")[0].about)
+
+        // A block of several lines is one, and a quoted line with a colon is fine.
+        let block = amended(replacing: "about: Paints the houses on the lot", with: "about: |\n      Paints the houses\n      on the lot")
+        XCTAssertEqual(try Cast.decode(block, from: "agents.yaml")[0].about, "Paints the houses on the lot")
+        let quoted = amended(replacing: "about: Paints the houses on the lot", with: "about: \"Paints: houses\"")
+        XCTAssertEqual(try Cast.decode(quoted, from: "agents.yaml")[0].about, "Paints: houses")
+    }
+
+    func testAnEmptyAboutIsRefused() {
+        for empty in ["about:", "about: \"  \""] {
+            let yaml = amended(replacing: "about: Paints the houses on the lot", with: empty)
+            XCTAssertThrowsError(try Cast.decode(yaml, from: "agents.yaml"), empty) { error in
+                XCTAssertTrue("\(error)".hasPrefix("agents.yaml: agents[0].about is empty."), "\(error)")
+            }
+        }
     }
 
     func testAModelIsOneOfClaudeCodesSimpleNames() throws {
@@ -778,7 +808,7 @@ final class CastTests: XCTestCase {
             ),
             (
                 amended(replacing: "color:", with: "colour:"),
-                "agents.yaml: agents[0].colour isn't a field of an agent. The fields are id, name, color, permission_mode, model, works_in, project, changes_things, role and helper."
+                "agents.yaml: agents[0].colour isn't a field of an agent. The fields are id, name, color, permission_mode, model, works_in, project, changes_things, about, role and helper."
             ),
             (
                 amended(replacing: "model: opus", with: "model: claude-opus-5-5"),

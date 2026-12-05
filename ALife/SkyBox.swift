@@ -7,7 +7,8 @@ import RealityKit
 /// The sky in the lot's box: painted on the walls, behind the world on them
 /// (see `Horizon`), and on a flat sky over the top, coloured from the
 /// horizon up, with the sun crossing it by day, the moon by night, and the
-/// stars, and a few soft clouds drifting across it (see `Clouds`). The sun
+/// stars, with a shooting star now and then, and a few soft clouds
+/// drifting across it (see `Clouds`). The sun
 /// and the moon are balls hanging just inside the sky, each with a soft
 /// halo painted on the sky round it; the rest is painted on the sky. Each
 /// is where you would see it from the middle of the lot
@@ -83,16 +84,25 @@ enum SkyBox {
         starMaterial.blending = .transparent(opacity: .init(floatLiteral: 0))
         let stars = ModelEntity()
         stars.name = "Stars"
-        stars.model = ModelComponent(mesh: .generatePlane(width: 0.01, height: 0.01), materials: [starMaterial])
+        // A material for each group of stars, so each twinkles in its own time.
+        stars.model = ModelComponent(
+            mesh: .generatePlane(width: 0.01, height: 0.01),
+            materials: Array(repeating: starMaterial, count: Sky.twinkleGroups)
+        )
         stars.isEnabled = false
         sky.addChild(stars)
+
+        let shootingStar = makeShootingStar()
+        sky.addChild(shootingStar)
 
         let clouds = makeClouds()
         sky.addChild(clouds)
 
-        // The stars first, then the halos, the sun and the moon, and the
-        // clouds in front of them all.
-        stars.components.set(ModelSortGroupComponent(group: order, order: starOrder))
+        // The stars and the shooting stars first, then the halos, the sun
+        // and the moon, and the clouds in front of them all.
+        for starry in [stars, shootingStar] {
+            starry.components.set(ModelSortGroupComponent(group: order, order: starOrder))
+        }
         for halo in [sunHalo, moonGlow] {
             halo.components.set(ModelSortGroupComponent(group: order, order: haloOrder))
         }
@@ -126,6 +136,7 @@ enum SkyBox {
             moon: moon,
             moonGlow: moonGlow,
             stars: stars,
+            shootingStar: shootingStar,
             clouds: clouds,
             ambience: ambience,
             dayAmbience: dayAmbience,
@@ -442,9 +453,12 @@ enum SkyBox {
     }
 
     /// A soft halo in `tint`, `size` times as wide as the sun or the moon it
-    /// goes round, painted on the sky behind it. It is clear over the sun or
-    /// the moon itself, which is drawn after it, so it never washes over its
-    /// face, and fades out from its edge.
+    /// goes round, painted on the sky behind it. It is strongest over the sun
+    /// or the moon itself, which is drawn after it so it never washes over
+    /// its face, and fades out from its edge. It is not left clear over the
+    /// ball: seen from off to the side, the ball sits a little away from
+    /// where the halo is painted, and a clear spot would show up as a dark
+    /// blob beside it, like a shadow.
     private static func makeHalo(named name: String, size: Float, tint: SIMD3<Float>) -> ModelEntity {
         var material = UnlitMaterial(applyPostProcessToneMap: false)
         material.color = .init(tint: PlatformColor(tint))
@@ -453,8 +467,8 @@ enum SkyBox {
         let falloff = makeGrey(width: pixels, height: pixels) { column, row in
             let x = (Float(column) + 0.5) / Float(pixels) * 2 - 1, y = (Float(row) + 0.5) / Float(pixels) * 2 - 1
             let out = min(1, (x * x + y * y).squareRoot())
-            let fade = max(0, 1 - (out - inner) / (1 - inner))
-            return smoothstep(inner * 0.8, inner, out) * fade * fade
+            let fade = max(0, min(1, 1 - (out - inner) / (1 - inner)))
+            return fade * fade
         }
         if let falloff {
             material.blending = .transparent(opacity: .init(scale: 0, texture: .init(falloff)))
@@ -603,11 +617,12 @@ enum SkyBox {
     }()
 
     /// The stars, turned by `turn` round the sky's pole, painted on the sky
-    /// as little squares. Those under the walls' tops show between the
+    /// as little squares, in `Sky.twinkleGroups` parts, one for each group
+    /// that twinkles together. Those under the walls' tops show between the
     /// world painted on them; those under the horizon are left out.
     nonisolated static func makeStars(turn: simd_quatf) -> MeshResource? {
-        var batch = MeshBatch(parts: 1)
-        for star in starField {
+        var batch = MeshBatch(parts: Sky.twinkleGroups)
+        for (index, star) in starField.enumerated() {
             let direction = turn.act(star.direction)
             guard direction.y > 0.02 else { continue }
             let (point, inward) = HorizonPlan.skyPoint(direction: direction)
@@ -615,9 +630,53 @@ enum SkyBox {
             let centre = point + inward * starInset
             let side = simd_normalize(simd_cross(inward, abs(inward.y) < 0.9 ? [0, 1, 0] : [1, 0, 0])) * size / 2
             let other = simd_cross(inward, side)
-            batch.addQuad(centre - side - other, centre + side - other, centre + side + other, centre - side + other, awayFrom: centre - inward, part: 0)
+            batch.addQuad(centre - side - other, centre + side - other, centre + side + other, centre - side + other, awayFrom: centre - inward, part: index % Sky.twinkleGroups)
         }
         return batch.makeMesh(named: "Stars")
+    }
+
+    // MARK: Shooting stars
+
+    /// How thick a shooting star's streak looks, in radians, from the
+    /// middle of the lot.
+    nonisolated static let shootingStarWidth: Float = 0.004
+
+    /// A shooting star's streak: a thin strip of length 1 along x, brightest
+    /// at its head (+x) and fading away along its tail, laid along its path
+    /// on the sky by `streak`. `DaySystem` shows it while one flies.
+    private static func makeShootingStar() -> ModelEntity {
+        var material = UnlitMaterial(applyPostProcessToneMap: false)
+        material.color = .init(tint: PlatformColor(SIMD3(0.95, 0.97, 1)))
+        material.writesDepth = false
+        let width = 64, height = 8
+        let falloff = makeGrey(width: width, height: height) { column, row in
+            let along = (Float(column) + 0.5) / Float(width) // 0 at the end of its tail, 1 at its head
+            let across = abs((Float(row) + 0.5) / Float(height) * 2 - 1)
+            return along * along * (1 - across * across)
+        }
+        if let falloff {
+            material.blending = .transparent(opacity: .init(scale: 0, texture: .init(falloff)))
+        }
+        let star = ModelEntity(mesh: .generatePlane(width: 1, height: 1), materials: [material])
+        star.name = "Shooting star"
+        star.isEnabled = false
+        return star
+    }
+
+    /// Lays a shooting star's streak on the sky, from the end of its tail,
+    /// seen in `tail` from the middle of the lot, to its head, seen in
+    /// `head`, just in front of the stars.
+    nonisolated static func streak(_ star: Entity, from tail: SIMD3<Float>, to head: SIMD3<Float>) {
+        let (point, inward) = HorizonPlan.skyPoint(direction: head)
+        let end = HorizonPlan.skyPoint(direction: tail).point
+        // Flat on the sky where its head is.
+        let toward = (point - end) - inward * simd_dot(point - end, inward)
+        let length = simd_length(toward)
+        guard length > 1e-5 else { return }
+        let along = toward / length
+        star.position = point + inward * starInset - along * (length / 2)
+        star.orientation = simd_quatf(simd_float3x3(along, simd_cross(inward, along), inward))
+        star.scale = [length, shootingStarWidth * simd_distance(point, HorizonPlan.skyCentre), 1]
     }
 }
 
@@ -639,6 +698,10 @@ struct SkyComponent: Component {
     /// The soft glow round the moon.
     let moonGlow: ModelEntity
     let stars: ModelEntity
+    /// The streak of a shooting star, shown while one flies.
+    let shootingStar: ModelEntity
+    /// When the shooting stars fly, and the one in the sky.
+    var shootingStars = ShootingStars()
     let clouds: ModelEntity
     /// The soft light from all round, and what it comes from by day and by
     /// night, which it blends between.

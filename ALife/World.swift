@@ -586,13 +586,32 @@ final class World {
 
     // MARK: What's built and planted
 
-    /// Makes the lot match what the characters have built and planted. If
-    /// `popsUp`, as for something just built rather than there all along,
-    /// new things pop up and the camera glides over to look at the newest
-    /// for a few seconds, before it comes back to you.
+    /// Makes the lot match what the characters have built and planted, and
+    /// the blueprints put down for the Builder. If `popsUp`, as for
+    /// something just built rather than there all along, new things pop up
+    /// and the camera glides over to look at the newest for a few seconds,
+    /// before it comes back to you. Something that has only moved, as when
+    /// it was pushed aside for a blueprint, glides over to where it now
+    /// stands, and a blueprint whose building has gone up fades away.
     func show(_ things: Lot, popsUp: Bool) {
         let current = Dictionary(things.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for (id, shown) in placed where current[id] != shown.item {
+            pushedAside[id] = nil
+            if let item = current[id], Self.hasOnlyMoved(shown.item, to: item) {
+                // Glides over, then a fresh one, built where it now stands,
+                // takes over, with its animals' and horses' ways about it.
+                let fresh = makeEntity(for: item)
+                fresh.isEnabled = false
+                root.addChild(fresh)
+                placed[id] = (item, fresh)
+                glide(shown.entity, to: item.area, duration: 0.4)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    shown.entity.removeFromParent()
+                    fresh.isEnabled = true
+                }
+                continue
+            }
             shown.entity.removeFromParent()
             placed[id] = nil
         }
@@ -621,18 +640,220 @@ final class World {
         lot.grid = grid
         root.components.set(lot)
         showHangouts() // a restaurant or a cafe may have come or gone
+        showBlueprints(things.blueprints)
 
         if let newest {
             camera.focus(on: newest.position)
         }
     }
 
+    /// Whether `item` is `was` moved somewhere else, and nothing more.
+    private static func hasOnlyMoved(_ was: LotItem, to item: LotItem) -> Bool {
+        guard was.x != item.x || was.y != item.y else { return false }
+        let movedBack = LotItem(
+            id: item.id, category: item.category, kind: item.kind, name: item.name,
+            area: LotArea(x: was.x, y: was.y, width: item.width, depth: item.depth), color: item.color
+        )
+        return movedBack == was
+    }
+
+    /// Glides `entity`, a building or a bed, over to stand on `area`.
+    private func glide(_ entity: Entity, to area: LotArea, duration: TimeInterval) {
+        let goal = Transform(scale: .one, rotation: entity.orientation, translation: centre(of: area))
+        entity.move(to: goal, relativeTo: entity.parent, duration: duration, timingFunction: .easeInOut)
+    }
+
+    /// The middle of `area`, on the floor.
+    func centre(of area: LotArea) -> SIMD3<Float> {
+        let first = lot.position(of: Tile(x: area.x, z: area.y))
+        let last = lot.position(of: Tile(x: area.xs.upperBound - 1, z: area.ys.upperBound - 1))
+        return (first + last) / 2
+    }
+
+    // MARK: Blueprints
+
+    /// The blueprints on the lot, each a hologram in the Builder's orange
+    /// over its outline, by id.
+    private var blueprints: [String: (blueprint: Blueprint, entity: Entity)] = [:]
+    /// The Builder's shirt, which its blueprints are drawn in.
+    private static let blueprintTint = PlatformColor(hex: "#F2A633") ?? PlatformColor(red: 0.95, green: 0.65, blue: 0.2, alpha: 1)
+
+    /// Shows a hologram for each blueprint, and takes away the ones that
+    /// were torn up. One whose building has gone up in its place fades away
+    /// as the building pops up.
+    private func showBlueprints(_ current: [Blueprint]) {
+        let byID = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for (id, shown) in blueprints where byID[id] != shown.blueprint {
+            if placed[shown.blueprint.file]?.item.area == shown.blueprint.area {
+                Hologram.fadeOut(shown.entity)
+            } else {
+                shown.entity.removeFromParent()
+            }
+            blueprints[id] = nil
+        }
+        for blueprint in current where blueprints[blueprint.id] == nil {
+            let area = blueprint.area
+            let width = Float(area.width) * lot.tileSize
+            let depth = Float(area.depth) * lot.tileSize
+            let item = LotItem(id: "blueprint/\(blueprint.id)", category: .building, kind: blueprint.kind, name: "Planned: \(blueprint.name)", area: area)
+            let entity = Hologram.make(item, width: width, depth: depth, tint: Self.blueprintTint, outline: Self.blueprintTint, calm: true)
+            entity.name = "Blueprint"
+            entity.position = centre(of: area)
+            // Both are needed for a tap to find it, to tear it up.
+            let shape = ShapeResource.generateBox(width: width, height: 2, depth: depth).offsetBy(translation: [0, 1, 0])
+            entity.components.set(CollisionComponent(shapes: [shape]))
+            entity.components.set(InputTargetComponent())
+            root.addChild(entity)
+            blueprints[blueprint.id] = (blueprint, entity)
+        }
+    }
+
+    /// The blueprint `entity` is, or is part of.
+    func blueprint(of entity: Entity) -> Blueprint? {
+        var current: Entity? = entity
+        while let candidate = current {
+            if let shown = blueprints.values.first(where: { $0.entity === candidate }) {
+                return shown.blueprint
+            }
+            current = candidate.parent
+        }
+        return nil
+    }
+
+    // MARK: Placing a building
+
+    /// What the hologram being placed looks like, to build it again only
+    /// when that changes.
+    private struct PlacementLook: Equatable {
+        var building: LotItem.Building
+        var name: String
+        var width: Int
+        var depth: Int
+    }
+
+    /// The hologram being placed, over its outline.
+    private var placingHolder: Entity?
+    private var placingLook: PlacementLook?
+    /// Whether its outline says it can go where it is.
+    private var placingFits: Bool?
+    /// Where each thing pushed aside while placing is shown, by id; the
+    /// rest stand where they are.
+    private var pushedAside: [String: LotArea] = [:]
+    /// A faint outline where each thing pushed aside goes.
+    private let asideOutlines = Entity()
+
+    /// Shows the building being placed, if any, as a hologram over an
+    /// outline of its tiles, green where it can go and red where it can't,
+    /// and glides what is in its way aside, and what no longer is back
+    /// home. Only the entities move: the floor plan and what is on the lot
+    /// stay as they are until the server says otherwise.
+    func showPlacement(_ placement: Placement?) {
+        if asideOutlines.parent == nil { root.addChild(asideOutlines) }
+        guard let placement else {
+            placingHolder?.removeFromParent()
+            placingHolder = nil
+            placingLook = nil
+            placingFits = nil
+            preview([:])
+            return
+        }
+
+        let area = placement.area
+        let width = Float(area.width) * lot.tileSize
+        let depth = Float(area.depth) * lot.tileSize
+        let fits = placement.arrangement != nil
+        let look = PlacementLook(building: placement.building, name: placement.shownName, width: area.width, depth: area.depth)
+        let goal = centre(of: area)
+        if look != placingLook || placingHolder == nil {
+            placingHolder?.removeFromParent()
+            let item = LotItem(id: "placing", category: .building, kind: placement.building.rawValue, name: placement.shownName, area: area)
+            let holder = Hologram.make(item, width: width, depth: depth, tint: Hologram.placing, outline: fits ? Hologram.fits : Hologram.doesntFit, calm: false)
+            holder.name = "Placing"
+            holder.position = goal
+            root.addChild(holder)
+            placingHolder = holder
+            placingLook = look
+            placingFits = fits
+        } else if let holder = placingHolder {
+            if fits != placingFits {
+                Hologram.setOutline(fits ? Hologram.fits : Hologram.doesntFit, on: holder, width: width, depth: depth)
+                placingFits = fits
+            }
+            // From tile to tile, gliding the last bit.
+            let transform = Transform(scale: .one, rotation: holder.orientation, translation: goal)
+            holder.move(to: transform, relativeTo: holder.parent, duration: 0.12, timingFunction: .easeOut)
+        }
+        preview(placement.arrangement?.moves ?? [:])
+    }
+
+    /// Glides each thing in `moves` over to where it would be pushed, with a
+    /// faint outline there, and everything else back to where it stands.
+    private func preview(_ moves: [String: LotArea]) {
+        for (id, shown) in placed {
+            let goal = moves[id] ?? shown.item.area
+            let was = pushedAside[id] ?? shown.item.area
+            guard goal != was else { continue }
+            glide(shown.entity, to: goal, duration: 0.25)
+        }
+        pushedAside = moves.filter { placed[$0.key] != nil }
+
+        for outline in Array(asideOutlines.children) {
+            outline.removeFromParent()
+        }
+        for area in pushedAside.values {
+            let outline = Hologram.makeOutline(width: Float(area.width) * lot.tileSize, depth: Float(area.depth) * lot.tileSize, color: Hologram.aside, faint: true)
+            outline.position = centre(of: area)
+            asideOutlines.addChild(outline)
+        }
+    }
+
+    /// A first spot for a building `width` by `depth` tiles: the nearest to
+    /// you where nothing is in the way, or else the nearest it can go at all.
+    func startingArea(width: Int, depth: Int, on things: Lot) -> LotArea {
+        let you = lot.tile(at: character.position)
+        /// The spots round you, nearest first, until `pick` takes one.
+        func nearest(within reach: Int, _ pick: (LotArea) -> Bool) -> LotArea? {
+            for ring in 0...reach {
+                for dy in -ring...ring {
+                    let dxs = abs(dy) == ring ? Array(-ring...ring) : [-ring, ring]
+                    for dx in dxs {
+                        let area = LotArea(x: you.x - width / 2 + dx, y: you.z - depth / 2 + dy, width: width, depth: depth)
+                        if pick(area) { return area }
+                    }
+                }
+            }
+            return nil
+        }
+        // Where nothing is in the way, which is quick to tell; or else,
+        // not too far off, where what is in the way can be pushed aside.
+        let free = nearest(within: max(LotPlan.width, LotPlan.depth)) { area in
+            !things.items.contains { $0.area.overlaps(area) } && MakeRoom.arrangement(for: area, on: things) != nil
+        }
+        return free
+            ?? nearest(within: 8) { MakeRoom.arrangement(for: $0, on: things) != nil }
+            ?? LotArea(x: 0, y: 0, width: width, depth: depth)
+    }
+
+    /// The tile of the lot under `point` in the view, a `size` points big,
+    /// that shows the lot, or `nil` if it is off the lot or in the sky.
+    func tile(at point: CGPoint, in size: CGSize) -> Tile? {
+        guard let ray = camera.ray(through: point, in: size, relativeTo: root), ray.direction.y < -0.0001 else { return nil }
+        let distance = -ray.origin.y / ray.direction.y
+        guard distance > 0 else { return nil }
+        let tile = lot.tile(at: ray.origin + ray.direction * distance)
+        guard (0..<lot.grid.width).contains(tile.x), (0..<lot.grid.depth).contains(tile.z) else { return nil }
+        return tile
+    }
+
+    /// The tile of the lot `entity` is, if it is one.
+    func tile(of entity: Entity) -> Tile? {
+        entity.components[TileComponent.self]?.tile
+    }
+
     /// A building, a bed of plants or the Conservationist's animals, standing where it is on the lot.
     private func makeEntity(for item: LotItem) -> Entity {
         let area = item.area
-        let first = lot.position(of: Tile(x: area.x, z: area.y))
-        let last = lot.position(of: Tile(x: area.xs.upperBound - 1, z: area.ys.upperBound - 1))
-        let centre = (first + last) / 2
+        let centre = self.centre(of: area)
 
         let entity: Entity
         switch item.category {

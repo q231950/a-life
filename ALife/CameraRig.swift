@@ -70,6 +70,24 @@ final class CameraRig {
         }
     }
 
+    /// The line of sight from the camera through `point` in a view `size`
+    /// points big (from its top left corner), as where it starts and which
+    /// way it goes, in the space of `space`. `nil` while the view has no
+    /// size. For finding which tile is under your finger.
+    func ray(through point: CGPoint, in size: CGSize, relativeTo space: Entity?) -> (origin: SIMD3<Float>, direction: SIMD3<Float>)? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        // The field of view is up and down the view.
+        let tanHalf = tan(camera.camera.fieldOfViewInDegrees * .pi / 360)
+        let aspect = Float(size.width / size.height)
+        let across = (2 * Float(point.x / size.width) - 1) * tanHalf * aspect
+        let up = (1 - 2 * Float(point.y / size.height)) * tanHalf
+        // The camera looks along its -z.
+        let transform = camera.transformMatrix(relativeTo: space)
+        let way = transform * SIMD4<Float>(across, up, -1, 0)
+        let origin = transform.columns.3
+        return (SIMD3(origin.x, origin.y, origin.z), simd_normalize(SIMD3(way.x, way.y, way.z)))
+    }
+
     func drag(by translation: CGSize) {
         let start = dragStart ?? (yaw: yaw, tilt: tilt)
         dragStart = start

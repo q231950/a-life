@@ -1,0 +1,69 @@
+# Siri: how to
+
+How to send a character off on a task with Siri, follow it up, and do the same from Shortcuts, Spotlight and the Action button, step by step. Back to the [README](../README.md); [Siri, Shortcuts and Spotlight](using-the-app.md#siri-shortcuts-and-spotlight) in Using the app has the details.
+
+Siri hears "a\*life" as "a life", so say "in a life" at the end of each phrase.
+
+## Before you start
+
+1. **An iPhone or iPad on iOS 26, or a Mac on macOS 26.** The app needs these now.
+2. **Build and install the app** from the latest `main`. Siri learns the phrases from the app as it is installed.
+3. **Open the app once and connect it to your server.** Siri goes through the server like the app does, with the address and the access token the app has saved, so set the server up in the app first.
+4. **Give the server an access token** (optional, but strongly recommended):
+   1. Make one: `openssl rand -hex 32`.
+   2. Set it as `ALIFE_TOKEN`: in `.env` for Docker, in `/home/alife/a-life.env` under systemd, or in the shell you run the server in on a Mac. Restart the server.
+   3. In the app, paste it into **Settings**, under Access token. It is kept in the device's keychain, for that server only, and Siri takes it from there.
+
+   [Access token](../a-life-server/README.md#access-token) in the server's README has more.
+5. **Tailscale has to be on**, as it does for the app. If it isn't, Siri says "Couldn't reach your a\*life server. Is Tailscale on?"
+6. **The device has to be unlocked.** A locked iPhone asks you to unlock it first, and a HomePod can't do it at all.
+
+You don't need Apple Intelligence. Where it is on, the device's own model writes the short summary of each task; without it, the summary is the task's first words.
+
+## Send a character on a task
+
+Say one of these:
+
+- "Send an agent on a task in a life"
+- "Give the Builder a task in a life"
+- "Ask the Builder in a life"
+
+If you don't say who, Siri asks "Who should do it?", and then what they should do. The task goes as soon as you've said it, with no "are you sure": saying who and what already is that. Siri shows who you sent, in their shirt colour, with the task in at most eight words and a button that opens their conversation.
+
+In the conversation, the task shows as from "You, through Siri", and the character is told that Siri may have misheard you.
+
+Any character on the lot works, including one the Team Lead added a moment ago: the app tells Siri the characters' names whenever who is on the lot changes.
+
+A character that is waiting for you to answer a request takes no task until you have, and Siri says so.
+
+## Follow it up
+
+- **"How's the Builder getting on in a life?"** or **"Check on my task in a life"** says how the task is going: still working (with what it is doing, its helpers and how many steps it has taken), waiting for you to answer a request (and for which tool), paused until the usage limit resets, stopped, finished or failed. For one that has finished, Siri reads the first sentences of the reply. It checks your latest task with the character you name, or else your latest at all, and only tasks you sent from this device. The card has **Open**, and **Stop** while the task is still going.
+- **"Who's on the lot in a life?"** lists the characters, what each is for and what each is doing.
+- **"Stop the Builder in a life"** stops whatever that character is doing, not only your task, so Siri asks first.
+
+You can't allow or deny a character's requests with Siri. Do that in the app, where you can read what the character wants to run.
+
+## Shortcuts, Spotlight and the Action button
+
+The same actions are in the Shortcuts app, under a\*life:
+
+- **Send an Agent on a Task** returns the task, so a shortcut can carry on with it. It also takes files, up to 15 MB each.
+- **Wait for a Task** follows a task until it finishes, or for two minutes at most, and returns the reply as text, to hand on to the Use Model action, say.
+- **Check on a Task**, **Who's on the Lot** and **Stop an Agent**, as above.
+- **Open an Agent** opens a character's conversation.
+- **Find Agents** lists who is on the lot.
+
+On a Mac, press ⌘-Space, type "send agent", press Tab, pick the character, press Tab again and type the task.
+
+On an iPhone with an Action button, open Settings, then **Action Button**, swipe to **Shortcut**, choose a shortcut and pick **Send an Agent** under a\*life. Pressing the button then asks who and what, as Siri does.
+
+## If it doesn't work
+
+- **Siri doesn't know the phrase**: open the app once after you install it, and check that you said "in a life".
+- **"Couldn't reach your a\*life server. Is Tailscale on?"**: turn Tailscale on, check that the server is running, and check the address in the app's Settings.
+- **"Your a\*life server needs its access token"**: the token in the app's Settings is missing or doesn't match `ALIFE_TOKEN` on the server. Paste the right one in.
+- **"You haven't sent … on a task from this device lately"**: Check on a Task only knows the tasks sent from the device you ask on.
+- **"… isn't on the lot any more"**: the character has left the lot since you saved the shortcut.
+
+Coming later: the Lock Screen, Handoff, the share sheet and more of Spotlight. See [the plan](plans/siri-agent-tasks.md).

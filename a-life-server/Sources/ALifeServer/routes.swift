@@ -8,6 +8,21 @@ extension ModelOption: @retroactive Content {}
 extension DeviceRegistration: @retroactive Content {}
 extension InitialState: @retroactive Content {}
 extension Upload: @retroactive Content {}
+extension SentMessage: @retroactive Content {}
+extension AgentSummary: @retroactive Content {}
+extension Blueprint: @retroactive Content {}
+
+/// What `GET /health` says: that the server is up, and whether its routes need
+/// the access token.
+struct Health: Content {
+    var status: String
+    var tokenRequired: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case tokenRequired = "token_required"
+    }
+}
 
 func routes(
     _ app: Application,
@@ -17,7 +32,8 @@ func routes(
     models: ModelCatalog = ModelCatalog(),
     voice: URL? = nil,
     push: PushNotifier = PushNotifier(registry: DeviceRegistry(file: nil), sender: nil, topic: nil),
-    uploads: UploadStore? = nil
+    uploads: UploadStore? = nil,
+    token: String? = nil
 ) {
     /// The session a request names in its path.
     @Sendable func session(_ request: Request) async throws -> HostedSession {
@@ -27,14 +43,24 @@ func routes(
         return session
     }
 
+    // Open to everyone, so a front end can tell a wrong address from a
+    // server that wants its access token.
     app.get("health") { _ in
-        ["status": "ok"]
+        Health(status: "ok", tokenRequired: token != nil)
+    }
+
+    // Everything else is for those with the access token, if there is one.
+    let api: any RoutesBuilder
+    if let token {
+        api = app.grouped(AccessTokenMiddleware(token: token))
+    } else {
+        api = app
     }
 
     // Everything as it is right now: every session, the lot and the usage.
     // Front ends take it on in one go when they launch or reconnect, then
     // follow each session's events from the `last_seq` it gives.
-    app.get("v1", "init") { _ -> InitialState in
+    api.get("v1", "init") { _ -> InitialState in
         var states: [SessionState] = []
         for session in await team.sessions {
             states.append(await session.hub.state)
@@ -42,7 +68,19 @@ func routes(
         return InitialState(sessions: states, lot: await lot.lot, usage: await usage.usage)
     }
 
-    let all = app.grouped("v1", "sessions")
+    // Who is on the lot, in brief: each character's id, name, colour, what it
+    // is for, what it is doing, and how many requests wait and helpers are
+    // out, without any conversation, so it is small and quick for Siri and
+    // widgets to ask. In the same order as `GET /v1/sessions`.
+    api.get("v1", "agents") { _ -> [AgentSummary] in
+        var summaries: [AgentSummary] = []
+        for session in await team.sessions {
+            summaries.append(AgentSummary(await session.hub.state))
+        }
+        return summaries
+    }
+
+    let all = api.grouped("v1", "sessions")
 
     // Every session as it is right now, one per character. Front ends read
     // this to learn who is on the lot, then follow each session's events.
@@ -86,7 +124,11 @@ func routes(
 
     // Something said to the character, with the files uploaded for it, if
     // any; with files, the text may be empty.
-    one.post("messages") { request -> HTTPStatus in
+    // `id` is one the sender chose, and `via` how it got here. A message
+    // with an `id` the conversation has already is not said again, and is
+    // answered as the first time. Answers with the message's id and the
+    // conversation's.
+    one.post("messages") { request -> Response in
         let hosted = try await session(request)
         let body = try request.content.decode(SendMessageRequest.self)
         let text = body.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -98,8 +140,10 @@ func routes(
             }
             attachments.append(found)
         }
-        try await hosted.backend.handleMessage(text, attachments: attachments)
-        return .accepted
+        let sent = try await hosted.backend.handleMessage(text, attachments: attachments, id: body.id, via: body.via)
+        let response = Response(status: .accepted)
+        try response.content.encode(sent)
+        return response
     }
 
     // A file for the character, to go with a message: the file itself is the
@@ -183,32 +227,86 @@ func routes(
 
     // The models a character can be switched to, strongest first, with the
     // versions they stand for once Claude Code has said.
-    app.get("v1", "models") { _ -> [ModelOption] in
+    api.get("v1", "models") { _ -> [ModelOption] in
         await models.optionsWhenKnown()
     }
 
     // Everything the characters have built and planted on the lot.
-    app.get("v1", "lot") { _ in
+    api.get("v1", "lot") { _ in
         await lot.lot
     }
 
     // Server-sent events: the lot as it is now, then the whole lot again
     // each time something on it changes.
-    app.get("v1", "lot", "events") { _ -> Response in
+    api.get("v1", "lot", "events") { _ -> Response in
         eventStream(await lot.subscribe()) { lot in
             try serverSentEvent(id: lot.revision, type: "lot", data: lot)
         }
     }
 
+    /// Tells the Builder `text`, as if you had said it. If it can't be told
+    /// right now, such as while it waits for your answer, the blueprint is
+    /// still in lot.md for it to find.
+    @Sendable func tellBuilder(_ text: String, logger: Logger) async {
+        guard let builder = await team.session(Blueprint.builderID) else {
+            logger.warning("There's no Builder on the lot to tell: \(text)")
+            return
+        }
+        do {
+            try await builder.backend.handleMessage(text)
+        } catch {
+            logger.warning("Couldn't tell the Builder \"\(text)\": \(error)")
+        }
+    }
+
+    /// The HTTP error for a blueprint that can't be put down or torn up.
+    @Sendable func refused(_ refusal: LotHub.Refusal) -> Abort {
+        switch refusal {
+        case .conflict(let reason): Abort(.conflict, reason: reason)
+        case .notFound(let reason): Abort(.notFound, reason: reason)
+        case .noLot: Abort(.serviceUnavailable, reason: refusal.description)
+        }
+    }
+
+    // A building you have chosen a spot for: what is in the way is pushed
+    // aside, as `moves` says, its tiles are kept for it, and the Builder is
+    // told to build it exactly there. A 409, changing nothing, if it can't
+    // go there or the lot has changed since `moves` was worked out.
+    app.post("v1", "lot", "blueprints") { request -> Blueprint in
+        let body = try request.content.decode(DrawBlueprintRequest.self)
+        let blueprint: Blueprint
+        do {
+            blueprint = try await lot.draw(body)
+        } catch let refusal as LotHub.Refusal {
+            throw refused(refusal)
+        }
+        await tellBuilder(LotFiles.request(for: blueprint), logger: request.logger)
+        return blueprint
+    }
+
+    // Tears up a blueprint, so its tiles are free again, and tells the
+    // Builder not to build it. What was pushed aside for it stays put.
+    app.delete("v1", "lot", "blueprints", ":blueprint") { request -> HTTPStatus in
+        let id = try request.parameters.require("blueprint")
+        let blueprint: Blueprint
+        do {
+            blueprint = try await lot.tearUp(id)
+        } catch let refusal as LotHub.Refusal {
+            throw refused(refusal)
+        }
+        await tellBuilder(LotFiles.tornUp(blueprint), logger: request.logger)
+        return .noContent
+    }
+
     // How much of Claude's 5-hour usage window is used, as the server last
     // heard from its characters' runs.
-    app.get("v1", "usage") { _ in
+    api.get("v1", "usage") { _ in
         await usage.usage
     }
 
     // Server-sent events: the usage as it is now, then again each time it
     // changes.
-    app.get("v1", "usage", "events") { _ -> Response in
+    api.get("v1", "usage", "events") { _ -> Response in
         eventStream(await usage.subscribe()) { usage in
             try serverSentEvent(id: usage.revision, type: "usage", data: usage)
         }
@@ -218,7 +316,7 @@ func routes(
     // its APNs token in hex. Registering again updates it and says it was
     // seen, so the app does it on every launch. Taken while notifications
     // are off, too, so the devices are there once they're on.
-    let device = app.grouped("v1", "devices", ":token")
+    let device = api.grouped("v1", "devices", ":token")
 
     /// The token a request names in its path, if it looks like one.
     @Sendable func deviceToken(_ request: Request) throws -> String {
@@ -271,7 +369,7 @@ func routes(
     // The voice model the front ends speak the characters' lines with: a
     // Phonon model bundle, `bundle.json` and the files it lists, served as
     // they are from `voice`. Not found if there's no model there.
-    app.get("v1", "voice", "**") { request -> Response in
+    api.get("v1", "voice", "**") { request -> Response in
         guard let voice, let file = voiceFile(at: request.url.path, in: voice) else {
             throw Abort(.notFound, reason: "The server has no voice model. See Voices in a-life-server/README.md.")
         }

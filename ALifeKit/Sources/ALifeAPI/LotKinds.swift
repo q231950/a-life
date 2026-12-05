@@ -66,6 +66,24 @@ extension LotItem {
             case .house: ["house", "home", "cottage", "bungalow", "villa", "lodge"]
             }
         }
+
+        /// How many tiles one usually takes, along x and along y, as the
+        /// construction worker is told: a shed 2 by 2, a house or a cafe 4 by
+        /// 4, a restaurant or a shop 5 by 4, a school 7 by 5 and a barn, with
+        /// its farmyard, 13 by 5. Where a blueprint starts out.
+        public var usualSize: (width: Int, depth: Int) {
+            switch self {
+            case .restaurant, .shop: (width: 5, depth: 4)
+            case .cafe, .house, .flats, .mill: (width: 4, depth: 4)
+            case .shed: (width: 2, depth: 2)
+            case .tower: (width: 3, depth: 3)
+            case .office: (width: 5, depth: 5)
+            case .hospital: (width: 6, depth: 5)
+            case .church: (width: 4, depth: 6)
+            case .school: (width: 7, depth: 5)
+            case .barn: (width: 13, depth: 5)
+            }
+        }
     }
 
     /// The plants a front end draws, each its own way, in the order their

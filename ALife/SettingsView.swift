@@ -10,6 +10,7 @@ struct SettingsView: View {
     @Environment(PushRegistration.self) private var registration: PushRegistration?
     @State private var address = ""
     @State private var addressIsInvalid = false
+    @State private var token = ""
 
     var body: some View {
         NavigationStack {
@@ -39,6 +40,31 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    SecureField("Access token", text: $token)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .onSubmit(saveToken)
+                    Button("Save token", action: saveToken)
+                        .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines) == (server.accessToken ?? ""))
+                    if server.phase == .needsToken {
+                        Text(server.accessToken == nil
+                            ? "This server needs its access token. Paste it here."
+                            : "This server doesn't accept that access token. Paste the right one here.")
+                            .foregroundStyle(.red)
+                    } else if server.tokenRequired == false {
+                        Text("No access token: anyone on your tailnet can use this server.")
+                            .foregroundStyle(.orange)
+                    }
+                } header: {
+                    Text("Access token")
+                } footer: {
+                    Text("The server's ALIFE_TOKEN, if you set one. It is kept in this device's keychain, for this server only. See Access token in a-life-server/README.md.")
+                }
+                .disabled(server.serverURL == nil)
+
+                Section {
                     LabeledContent("Connected to", value: server.serverURL?.absoluteString ?? "—")
                     Button("Start every session over") {
                         Task { await server.startEverySessionOver() }
@@ -49,6 +75,7 @@ struct SettingsView: View {
                         Button("Forget this server", role: .destructive) {
                             server.setServerURL("")
                             address = ""
+                            token = ""
                         }
                     }
                 } header: {
@@ -67,7 +94,7 @@ struct SettingsView: View {
                         LabeledContent("Problem", value: problem)
                     }
                     if case .unavailable = voices.status {
-                        Button("Try again") { voices.load(from: server.voiceModelURL) }
+                        Button("Try again") { voices.load(from: server.serverClient) }
                     }
                 } header: {
                     Text("Voices")
@@ -90,6 +117,7 @@ struct SettingsView: View {
             }
             .onAppear {
                 address = server.serverURL?.absoluteString ?? ""
+                token = server.accessToken ?? ""
             }
         }
         #if os(macOS)
@@ -114,6 +142,10 @@ struct SettingsView: View {
     private func save() {
         addressIsInvalid = !server.setServerURL(address)
         if !addressIsInvalid { dismiss() }
+    }
+
+    private func saveToken() {
+        server.setAccessToken(token)
     }
 }
 

@@ -133,8 +133,9 @@ enum Players: Sendable {
     /// Where the server keeps what it must remember between starts, such as
     /// the characters waiting for the usage limit to reset
     /// (`continues.json`), the last usage reading (`usage.json`), the
-    /// models chosen in the app (`models.json`) and the devices registered
-    /// for notifications (`devices.json`):
+    /// models chosen in the app (`models.json`), the devices registered
+    /// for notifications (`devices.json`) and the blueprints on the lot
+    /// (`blueprints.json`):
     /// `ALIFE_STATE_DIR`, or `~/a-life-state` unless it
     /// is set. It is made when there is something to keep.
     static func stateDirectory(in environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
@@ -185,14 +186,17 @@ struct PushSetup: Sendable {
 /// Sets the server up with a session per character in `cast`, played by
 /// `players`, the lot in `lotDirectory`, the voice model in
 /// `voiceDirectory`, what it remembers between starts in `stateDirectory`,
-/// and push notifications as `push` says. Each is as the environment says
+/// push notifications as `push` says, and the access token as `accessToken`
+/// says. Each is as the environment says
 /// if `nil`: the cast is the built-in agents, the agents file's and the
 /// added agents file's (see `Cast`), the lot is `ALIFE_LOT_DIR`, the voice
 /// model `ALIFE_VOICE_DIR`, the state `ALIFE_STATE_DIR` and push
-/// notifications the `ALIFE_APNS_*` settings. Given `players` but no
+/// notifications the `ALIFE_APNS_*` settings and the access token
+/// `ALIFE_TOKEN`. Given `players` but no
 /// `lotDirectory`, the lot stays empty, with no `voiceDirectory` there's no
 /// voice model either, with no `stateDirectory` nothing is remembered, and
-/// with no `push` no notifications are sent.
+/// with no `push` no notifications are sent, and with no `accessToken` the
+/// server is open to everyone.
 ///
 /// The files handed over in the conversations are kept in
 /// `uploadsDirectory`: if `nil`, `ALIFE_UPLOADS_DIR`, or `uploads` in the
@@ -214,6 +218,7 @@ func configure(
     stateDirectory: URL? = nil,
     uploadsDirectory: URL? = nil,
     push pushGiven: PushSetup? = nil,
+    accessToken accessTokenGiven: String? = nil,
     lotSurveyInterval: Duration = .seconds(1),
     teamWatchInterval: Duration = .seconds(1)
 ) async throws {
@@ -241,6 +246,14 @@ func configure(
     }
     let pushSetup = pushGiven ?? (playersGiven == nil ? PushSetup.fromEnvironment(app) : .off)
 
+    // Who may use the server: those with `ALIFE_TOKEN`, if it is set.
+    let accessToken = accessTokenGiven ?? (playersGiven == nil ? AccessToken.fromEnvironment() : nil)
+    if accessToken != nil {
+        app.logger.notice("The access token is on: every request except /health needs it")
+    } else {
+        app.logger.warning("ALIFE_TOKEN isn't set: anyone who can reach this server can use it. See Access token in a-life-server/README.md.")
+    }
+
     // The characters' voices, for the front ends to download.
     if let voiceDirectory {
         if FileManager.default.fileExists(atPath: voiceDirectory.appendingPathComponent("bundle.json").path) {
@@ -250,10 +263,15 @@ func configure(
         }
     }
 
-    // What the characters build and plant shows up in the front ends.
-    let lot = LotHub(directory: lotDirectory)
+    // What the characters build and plant shows up in the front ends, with
+    // the blueprints you put down, which outlast a restart.
+    let lot = LotHub(directory: lotDirectory, blueprintsFile: stateDirectory?.appendingPathComponent("blueprints.json"))
     if let lotDirectory {
         app.logger.notice("The lot is in \(lotDirectory.path). What's built in buildings/ and planted in garden/ there shows in the front ends.")
+        let blueprints = await lot.blueprints
+        if !blueprints.isEmpty {
+            app.logger.notice("Blueprints still to be built: \(blueprints.map { "\($0.name) in \($0.file)" }.joined(separator: ", "))")
+        }
         await lot.survey()
         await lot.watch(every: lotSurveyInterval)
     }
@@ -312,7 +330,7 @@ func configure(
         if model != character.model, let model {
             app.logger.notice("\(character.name) runs on \(model.rawValue), as chosen in the app, rather than the agents file's \(character.model?.rawValue ?? "default")")
         }
-        let hub = SessionHub(id: character.id, name: character.name, color: character.color, model: model, fileModel: character.model)
+        let hub = SessionHub(id: character.id, name: character.name, color: character.color, about: character.about, model: model, fileModel: character.model)
         // The one place that chooses what plays each character.
         let backend: any SessionBackend
         switch players {
@@ -375,7 +393,7 @@ func configure(
     }
 
     app.lifecycle.use(EndSessionsOnShutdown(team: team, lot: lot, usage: usage, push: push))
-    routes(app, team: team, lot: lot, usage: usage, models: models, voice: voiceDirectory, push: push, uploads: uploads)
+    routes(app, team: team, lot: lot, usage: usage, models: models, voice: voiceDirectory, push: push, uploads: uploads, token: accessToken)
 }
 
 /// The cast: the built-in agents, the agents file's (see `Cast.file(in:)`)

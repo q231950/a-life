@@ -310,21 +310,21 @@ struct UploadRow: View {
     }
 }
 
-/// A small picture of a picture handed over, fetched from the server, or a
-/// symbol for its kind.
+/// A small picture of a picture handed over, fetched from the server with
+/// its access token (which `AsyncImage` can't send), or a symbol for its
+/// kind.
 private struct UploadThumbnail: View {
     let session: AgentSession
     let upload: Upload
+    @State private var picture: CGImage?
 
     var body: some View {
         Group {
-            if upload.contentType.lowercased().hasPrefix("image/"), let url = session.url(of: upload) {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        Image(systemName: "photo")
-                    }
+            if upload.contentType.lowercased().hasPrefix("image/") {
+                if let picture {
+                    Image(decorative: picture, scale: 1).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "photo")
                 }
             } else {
                 Image(systemName: Upload.symbol(for: upload.contentType))
@@ -334,6 +334,12 @@ private struct UploadThumbnail: View {
         .frame(width: 36, height: 36)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .foregroundStyle(.secondary)
+        .task(id: upload.id) {
+            guard upload.contentType.lowercased().hasPrefix("image/"),
+                  let data = try? await session.contents(of: upload) else { return }
+            // Twice its size, for sharp pictures on a retina screen.
+            picture = PictureScaling.image(from: data, longestEdge: 108)
+        }
     }
 }
 

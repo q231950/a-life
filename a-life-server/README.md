@@ -43,7 +43,7 @@ flowchart TB
     subgraph disk["Files where the server runs"]
         lot["the lot, ALIFE_LOT_DIR<br/>buildings/, garden/, lot.md"]
         repos["the a*life Engineer's checkout, ALIFE_REPO_DIR<br/>the project clones, ALIFE_PROJECTS_DIR"]
-        state["ALIFE_STATE_DIR<br/>continues.json, usage.json, models.json, devices.json"]
+        state["ALIFE_STATE_DIR<br/>continues.json, usage.json, models.json, devices.json, blueprints.json"]
         cast["agents.yaml, ALIFE_AGENTS_FILE<br/>your own agents, which only you edit"]
         added["added-agents.yaml, ALIFE_ADDED_AGENTS_FILE<br/>the agents the Team Lead adds"]
         voice["the voice model, ALIFE_VOICE_DIR"]
@@ -187,7 +187,7 @@ flowchart TB
 
             subgraph volumes["Docker volumes, in /home/alife"]
                 vlot["lot: a-life-lot<br/>buildings/, garden/, lot.md"]
-                vstate["state: a-life-state<br/>continues.json, usage.json, models.json, devices.json"]
+                vstate["state: a-life-state<br/>continues.json, usage.json, models.json, devices.json, blueprints.json"]
                 vvoice["voice: a-life-voice<br/>from fetch-voice.sh"]
                 vprojects["projects: a-life-projects<br/>the projects' clones"]
                 vcheckout["checkout: a-life<br/>the a*life Engineer's checkout"]
@@ -223,7 +223,7 @@ flowchart TB
     internet -.->|"SSH only, behind a cloud firewall.<br/>Port 8080 is never published"| droplet
 ```
 
-- **The trust boundary is your tailnet.** The server has no login: any device that can reach `https://my-droplet.my-tailnet.ts.net` can tell the characters what to do and answer their approvals, and so run commands in the container, on your subscription and with your GitHub token. That's why the port is published on `127.0.0.1` only, and why it is `tailscale serve` and never `tailscale funnel`. See [Keep it to yourself](#keep-it-to-yourself).
+- **The trust boundary is your tailnet.** The server has no login, only an optional [access token](#access-token): without one, any device that can reach `https://my-droplet.my-tailnet.ts.net` can tell the characters what to do and answer their approvals, and so run commands in the container, on your subscription and with your GitHub token. That's why the port is published on `127.0.0.1` only, and why it is `tailscale serve` and never `tailscale funnel`. See [Keep it to yourself](#keep-it-to-yourself).
 - **Inside the container** the server listens on `0.0.0.0`, which only Docker's port mapping can reach. `init: true` reaps whatever the characters' Claude Code sessions leave behind. The container has the Swift toolchain in it, so the characters can build and test the Swift packages they work on, as long as those build on Linux.
 - **Going out**, the droplet only talks to the Anthropic API, for the characters' calls to the model, and to GitHub, for the a\*life Engineer's checkout and the projects' clones, and whatever else the characters fetch or push.
 - **What matters is on the volumes**, so a new image keeps it. See [What it keeps, and where](#what-it-keeps-and-where).
@@ -282,37 +282,39 @@ The server listens on `http://127.0.0.1:8080`, which only this Mac can reach. Ch
 
 ```sh
 curl http://127.0.0.1:8080/health
-# {"status":"ok"}
+# {"status":"ok","token_required":false}
 ```
 
 To use another port: `swift run ALifeServer serve --port 9000`.
 
 ### Try it without a front end
 
+With an [access token](#access-token) set, `$ALIFE_TOKEN` is it, so `export ALIFE_TOKEN=…` first; without one the header does no harm.
+
 See who is on the lot:
 
 ```sh
-curl http://127.0.0.1:8080/v1/sessions
+curl -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/sessions
 ```
 
 In one terminal, follow the Builder's session:
 
 ```sh
-curl -N http://127.0.0.1:8080/v1/sessions/builder/events
+curl -N -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder/events
 ```
 
 In another, tell the Builder what to do, then answer the approval it asks for:
 
 ```sh
-curl -X POST http://127.0.0.1:8080/v1/sessions/builder/messages \
+curl -X POST -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder/messages \
   -H 'Content-Type: application/json' -d '{"text":"Build me an office"}'
 
 # the Builder sends its construction worker off (subagent.started), which
 # asks before it writes buildings/office.md; look up the approval's id ...
-curl http://127.0.0.1:8080/v1/sessions/builder
+curl -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder
 
 # ... and allow it
-curl -X POST http://127.0.0.1:8080/v1/sessions/builder/approvals/<id> \
+curl -X POST -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder/approvals/<id> \
   -H 'Content-Type: application/json' -d '{"allow":true}'
 ```
 
@@ -321,8 +323,8 @@ The Conservationist's session is at `/v1/sessions/conservationist`, and carries 
 See what stands on the lot, and follow it as it changes:
 
 ```sh
-curl http://127.0.0.1:8080/v1/lot
-curl -N http://127.0.0.1:8080/v1/lot/events
+curl -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/lot
+curl -N -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/lot/events
 ```
 
 ### Settings
@@ -331,6 +333,7 @@ All optional, as environment variables:
 
 | Variable | What it does |
 |---|---|
+| `ALIFE_TOKEN` | The access token: a long random string, such as from `openssl rand -hex 32`. When it is set, every request except `GET /health` must send it as `Authorization: Bearer <token>`, and is answered with `401` without it. Unset or empty, the server is open to everyone who can reach it, and says so when it starts. See [Access token](#access-token). |
 | `ALIFE_LOT_DIR` | The directory the characters work in, and whose buildings and beds the front ends show. `~/a-life-lot` unless set; it is made if it isn't there. The dummy characters don't change it, but the front ends still show what's on it. |
 | `ALIFE_REPO_DIR` | The a\*life checkout the a\*life Engineer works in. The checkout the server was built from unless set. See [The a\*life Engineer and the a\*life checkout](#the-alife-engineer-and-the-alife-checkout). |
 | `ALIFE_CLAUDE_PATH` | The `claude` command, if the server doesn't find it by itself on the `PATH`, in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` or npm's global `bin`. |
@@ -338,7 +341,7 @@ All optional, as environment variables:
 | `ALIFE_AGENTS_FILE` | Your own agents: the characters you want on the lot all the time, besides the built-in ones. Only you edit it; the Team Lead never writes to it and can't take its agents away. It needn't be there, or list any agents. Set it to a file of your own, such as `~/.config/a-life/agents.yaml`, to keep it outside the checkout. Unless set, [`Sources/ALifeServer/agents.yaml`](Sources/ALifeServer/agents.yaml) in the checkout the server was built from, or the copy the server ships with if that checkout is gone. See [The agents file](#the-agents-file). |
 | `ALIFE_ADDED_AGENTS_FILE` | The agents the Team Lead adds, and takes away again, written as the agents file is. The server watches it, so they join and leave the lot as it changes. `added-agents.yaml` in `ALIFE_STATE_DIR` unless set (in Docker, in the `cast` volume). See [The Team Lead and the added agents](#the-team-lead-and-the-added-agents). |
 | `ALIFE_VOICE_DIR` | The voice model the server offers the front ends, for the characters to speak with. `~/a-life-voice` unless set. See [Voices](#voices). |
-| `ALIFE_STATE_DIR` | Where the server keeps what it remembers between starts: the characters waiting for the usage limit to reset, in `continues.json`, the last usage reading, in `usage.json`, the models chosen in the app, in `models.json`, and the devices registered for notifications, with the server's own id, in `devices.json`. `~/a-life-state` unless set; it is made when there is something to keep. See [The usage limit](#the-usage-limit). |
+| `ALIFE_STATE_DIR` | Where the server keeps what it remembers between starts: the characters waiting for the usage limit to reset, in `continues.json`, the last usage reading, in `usage.json`, the models chosen in the app, in `models.json`, the devices registered for notifications, with the server's own id, in `devices.json`, and the blueprints on the lot, in `blueprints.json`. `~/a-life-state` unless set; it is made when there is something to keep. See [The usage limit](#the-usage-limit). |
 | `ALIFE_UPLOADS_DIR` | Where the files handed over in the conversations are kept, both ways, for as long as each conversation lasts: a folder per character, with a folder per conversation in it. `uploads` in `ALIFE_STATE_DIR` unless set. See [Files in the conversations](#files-in-the-conversations). |
 | `ALIFE_PROJECTS_DIR` | Where the server clones the projects that are git repositories, one directory per character, named after its id (with a clone of each repository in it, for a project of several). `~/a-life-projects` unless set. See [A character for another project](#a-character-for-another-project). |
 | `ALIFE_APNS_KEY_FILE` | The `.p8` key file from your Apple developer account, for sending push notifications. See [Push notifications](#push-notifications). |
@@ -351,6 +354,20 @@ ALIFE_LOT_DIR=~/Desktop/lot swift run ALifeServer
 ```
 
 There's no setting for the model: each character has its own, in the agents file (`model`), and the app's model picker can change it. `ALIFE_CLAUDE_MODEL`, which chose one model for every character, isn't read any more; the server says so if it is still set.
+
+### Access token
+
+Without one, anyone who can reach the server can tell the characters what to do. Set `ALIFE_TOKEN` and the server asks every request for it: every route under `/v1` needs `Authorization: Bearer <token>`, the event streams, the uploads and the voice model's files included. A request without it, or with a wrong one, is answered with `401`, `WWW-Authenticate: Bearer` and "This server needs its access token. See Access token in a-life-server/README.md." The token is compared in constant time. Only `GET /health` stays open, and it says whether a token is needed (`"token_required": true`), so a front end can tell a wrong address from a server that wants its token. Nothing that isn't HTTP changes: `add-agent`, `remove-agent`, `remove-from-lot` and the agents file work as they did.
+
+It is opt-in. With `ALIFE_TOKEN` unset or empty, the server works exactly as before and warns when it starts: "ALIFE_TOKEN isn't set: anyone who can reach this server can use it." So updating the server breaks nothing.
+
+To set one up:
+
+1. Make a token: `openssl rand -hex 32`.
+2. Set it as `ALIFE_TOKEN`: in `.env` for Docker (`docker-compose.yml` passes `.env` in; then `docker compose up -d`), in `/home/alife/a-life.env` under systemd, or in the shell you run the server in on a Mac. Restart the server.
+3. Put the same token in each front end that uses the server: in the a*life app, in Settings, under Access token. A front end without it gets `401` from every route but `/health`.
+
+Treat it like `CLAUDE_CODE_OAUTH_TOKEN`: keep `.env` readable only by you, and if it gets out, make a new one and set it everywhere again. It is only as private as the connection, so it goes with Tailscale (or HTTPS), not instead of it.
 
 ## Make it reachable over Tailscale
 
@@ -401,7 +418,7 @@ The macOS app and the iOS simulator can use `http://localhost:8080` with no Tail
 
 The server can run on a Linux server of your own rather than on your Mac, so that the characters carry on while your Mac is asleep or away. It is the same server, reached the same way, over your tailnet. These steps use a [DigitalOcean](https://www.digitalocean.com) droplet with Ubuntu LTS and Docker, but any Linux machine you can install Docker and Tailscale on will do. If you'd rather not use Docker, see [Without Docker](#without-docker).
 
-**One person, one server.** a\*life isn't a shared service. Everyone who uses it runs their own server, on their own tailnet, with their own Claude subscription. The server has no accounts and no login: whoever can reach it is you, as far as it knows. Read [Keep it to yourself](#keep-it-to-yourself) before you start.
+**One person, one server.** a\*life isn't a shared service. Everyone who uses it runs their own server, on their own tailnet, with their own Claude subscription. The server has no accounts and no login: whoever can reach it, and has the optional [access token](#access-token) if you set one, is you, as far as it knows. Read [Keep it to yourself](#keep-it-to-yourself) before you start.
 
 ### 1. Make a droplet
 
@@ -453,7 +470,7 @@ chmod 600 .env
 nano .env
 ```
 
-Put your token after `CLAUDE_CODE_OAUTH_TOKEN=`. The other settings in [`.env.example`](.env.example) are optional: a GitHub token for the characters who work on repositories (see [Git on the server](#git-on-the-server)), who they commit as, and the a\*life repository the a\*life Engineer works on. `.env` stays on the droplet: git leaves it out.
+Put your token after `CLAUDE_CODE_OAUTH_TOKEN=`, and make an [access token](#access-token) for `ALIFE_TOKEN=` with `openssl rand -hex 32`. The other settings in [`.env.example`](.env.example) are optional: a GitHub token for the characters who work on repositories (see [Git on the server](#git-on-the-server)), who they commit as, and the a\*life repository the a\*life Engineer works on. `.env` stays on the droplet: git leaves it out.
 
 ### 5. Start it
 
@@ -466,7 +483,7 @@ The first start builds the server's image, which takes a while: it builds the se
 
 ```sh
 curl http://127.0.0.1:8080/health
-# {"status":"ok"}
+# {"status":"ok","token_required":false}
 ```
 
 It starts again by itself after a reboot, or if it stops.
@@ -495,7 +512,7 @@ The server runs as the user `alife` in its container, never root, and keeps ever
 | Volume | In the container | What's in it |
 |---|---|---|
 | `lot` | `/home/alife/a-life-lot` | The lot: what the characters build and plant. |
-| `state` | `/home/alife/a-life-state` | Who is waiting for the usage limit, the last usage reading, the models chosen in the app, the devices registered for notifications, and the files handed over in the conversations going on (`uploads`). |
+| `state` | `/home/alife/a-life-state` | Who is waiting for the usage limit, the last usage reading, the models chosen in the app, the devices registered for notifications, the blueprints on the lot, and the files handed over in the conversations going on (`uploads`). |
 | `voice` | `/home/alife/a-life-voice` | The voice model. |
 | `projects` | `/home/alife/a-life-projects` | The clones of the projects the characters work on. |
 | `checkout` | `/home/alife/a-life` | The a\*life Engineer's a\*life checkout. |
@@ -555,7 +572,7 @@ Copy the archives somewhere off the droplet. `claude` has the characters' conver
 
 ### Keep it to yourself
 
-- **There is no login.** Anyone who can reach the server can tell the characters what to do and answer their approvals, so they can have it run commands on the droplet, with your Claude subscription, and your GitHub token if it has one.
+- **There is no login, only an optional [access token](#access-token).** Without `ALIFE_TOKEN` set, anyone who can reach the server can tell the characters what to do and answer their approvals, so they can have it run commands on the droplet, with your Claude subscription, and your GitHub token if it has one.
 - **Keep it on your tailnet.** `docker-compose.yml` publishes the server's port on the droplet's `127.0.0.1` only, so nothing outside the droplet reaches it but through `tailscale serve`. Don't change that to `8080:8080` or `0.0.0.0`: Docker opens a published port to the internet, past `ufw`. And never use `tailscale funnel` for it: that publishes it to the whole internet. If others share your tailnet, Tailscale's access rules can keep them away from the droplet.
 - **Your token is yours alone.** The server runs on your Claude subscription, so don't share your instance or your token with anyone; let them run a server of their own. Keep `.env` readable only by you (`chmod 600 .env`), and if the token gets out, revoke it in your Claude account and make a new one.
 
@@ -609,19 +626,22 @@ To update, `git pull` in `~/a-life`, build it again, and `systemctl restart a-li
 
 ## The API
 
+With `ALIFE_TOKEN` set, every route but `/health` needs `Authorization: Bearer <token>` and is answered with `401` and `WWW-Authenticate: Bearer` without it. See [Access token](#access-token).
+
 All bodies are JSON. The types are defined once, in the `ALifeAPI` module of [`../ALifeKit`](../ALifeKit), and used by both the server and the clients.
 
 A session's `{id}` is its character's, such as `builder` or `engineer`, and never changes.
 
 | Method | Path | Body | What it does |
 |---|---|---|---|
-| `GET` | `/health` | | `{"status":"ok"}` |
+| `GET` | `/health` | | `{"status":"ok","token_required":false}`: whether the server needs its [access token](#access-token). The only route that never asks for it. |
 | `GET` | `/v1/init` | | Everything as it is right now, for a front end to take on in one go when it launches or reconnects: `{"sessions": […], "lot": {…}, "usage": {…}}`, each as `GET /v1/sessions`, `GET /v1/lot` and `GET /v1/usage` give them. See [Connecting](#connecting). |
-| `GET` | `/v1/sessions` | | Every session as it is right now, one per character: id, name, colour (`#RRGGBB`, the character's shirt), status, what it is doing, messages, pending approvals, the whole conversation (`conversation`, see below), helpers out, whether auto approve is on (`auto_approve`), how full the character's Claude Code session is and the model playing it (`context`, see `session.context` below; left out until its session has said), the model it runs on (`model`, see `session.model` below) and the one the agents file gives it (`file_model`), each left out for Claude Code's own default, last sequence number. |
+| `GET` | `/v1/agents` | | Who is on the lot in brief, one entry per character in the same order as `/v1/sessions`, for Siri, Shortcuts and widgets, which don't want every conversation: `id`, `name`, `color`, what it is for (`about`), `status`, `stop_reason`, `resumes_at` (seconds since 1970), `activity`, how many requests wait (`approvals`) and helpers are out (`subagents`), `auto_approve`, `conversation_id` and `last_seq`. Each of the optional ones is left out when it has no value. |
+| `GET` | `/v1/sessions` | | Every session as it is right now, one per character: id, name, colour (`#RRGGBB`, the character's shirt), what it is for (`about`, from the agents file; left out when it has none), status, what it is doing, messages, pending approvals, the whole conversation (`conversation`, see below), helpers out, whether auto approve is on (`auto_approve`), how full the character's Claude Code session is and the model playing it (`context`, see `session.context` below; left out until its session has said), the model it runs on (`model`, see `session.model` below) and the one the agents file gives it (`file_model`), each left out for Claude Code's own default, last sequence number. |
 | `GET` | `/v1/sessions/events` | | Who is on the lot, as a stream (server-sent events): the roster as it is now, then again each time an agent joins or leaves. See [Who is on the lot](#who-is-on-the-lot-and-its-stream). |
 | `GET` | `/v1/sessions/{id}` | | One session as it is right now. |
 | `GET` | `/v1/sessions/{id}/events` | | The session's event stream (server-sent events). See below. |
-| `POST` | `/v1/sessions/{id}/messages` | `{"text": "…", "attachments": ["…"]}` | Says something to the character. Works while it is busy: it answers at its next step. `attachments`, the ids of files uploaded for it, in order, can be left out; with some, `text` may be empty. Each file is in the conversation straight before what was said (an `upload` event). `400` for nothing at all, or for an upload this conversation doesn't have (it was started over, or the file is another character's). `409` while it waits for an approval. See [Files in the conversations](#files-in-the-conversations). |
+| `POST` | `/v1/sessions/{id}/messages` | `{"text": "…", "attachments": ["…"], "id": "…", "via": "siri"}` | Says something to the character. Works while it is busy: it answers at its next step. `attachments`, the ids of files uploaded for it, in order, can be left out; with some, `text` may be empty. `id`, a UUID the sender chooses, becomes the message's id; a message the conversation has with that id already is not said again, and is answered as the first time, so a send that is tried again never says it twice. `via` (`siri` or `share`) says how it got here, if not from a front end's own message field: it shows as "You, through Siri", and for `siri` the character is told it may have been misheard; the speaker is still `You`. Both can be left out, and older servers ignore them. Answers `202` with `{"message_id": "…", "conversation_id": "…"}`, the message's id (the one given, or one the server made; left out for files with no text, which make no message) and the conversation it is in. Older servers answer with nothing. Each file is in the conversation straight before what was said (an `upload` event). `400` for nothing at all, or for an upload this conversation doesn't have (it was started over, or the file is another character's). `409` while it waits for an approval. See [Files in the conversations](#files-in-the-conversations). |
 | `POST` | `/v1/sessions/{id}/uploads?filename=…` | the file itself | Keeps a file for the character's conversation, to go with a message, and answers with it: `{"id", "filename", "content_type", "size", "speaker": "You", "path", "shared_at"}`. The body is the file as it is, with its `Content-Type`, streamed to disk; the name is in `filename` (or a `Content-Disposition`'s). `413` for a file over 15 MB, as soon as it is clear. Nothing shows in the conversation until a message names it. |
 | `GET` | `/v1/sessions/{id}/uploads/{upload id}` | | A file handed over in the conversation, by you or the character, with its type. `404` once the conversation is started over, and for another character's. |
 | `POST` | `/v1/sessions/{id}/interrupt` | | Stops whatever the character is doing, and withdraws a pending approval. |
@@ -632,6 +652,8 @@ A session's `{id}` is its character's, such as `builder` or `engineer`, and neve
 | `POST` | `/v1/sessions/{id}/reset` | | Ends the session's conversation and starts an empty one, for every front end. The other sessions carry on. |
 | `GET` | `/v1/lot` | | Everything built and planted on the lot. See [below](#the-lot-and-its-stream). |
 | `GET` | `/v1/lot/events` | | The lot's stream (server-sent events): the lot as it is now, then again each time it changes. |
+| `POST` | `/v1/lot/blueprints` | `{"kind": "restaurant", "name": "Luigi's", "area": {"x": 38, "y": 22, "width": 5, "depth": 4}, "moves": {"garden/roses.md": {"x": 43, "y": 22, "width": 3, "depth": 1}}}` | Puts down a blueprint: keeps `area` for a new building, moves each thing in its way where `moves` says, and tells the Builder to build exactly there, as if you had said it. `moves` is what `MakeRoom.arrangement(for:on:)` worked out on the lot the front end has; the server works it out again on the lot as it is, and answers `409`, changing nothing, if it can't go there or the moves differ (the lot changed). Answers with the `Blueprint`. See [Blueprints](#blueprints). |
+| `DELETE` | `/v1/lot/blueprints/{id}` | | Tears up a blueprint, so its tiles are free again, and tells the Builder not to build it. What was pushed aside for it stays where it went. `204`, or `404` if it was built or torn up already. |
 | `GET` | `/v1/usage` | | How much of Claude's 5-hour usage window is used, as the server last heard. See [below](#the-usage-and-its-stream). |
 | `GET` | `/v1/usage/events` | | The usage's stream (server-sent events): the usage as it is now, then again each time it changes. |
 | `GET` | `/v1/voice/{path}` | | The voice model's files, as they are in `ALIFE_VOICE_DIR`: `bundle.json`, then each file it lists. `404` for anything else, and for everything if there's no model. See [Voices](#voices). |
@@ -675,7 +697,7 @@ A front end that only wants where things stand can follow on from the snapshot's
 | `conversation.started` | `conversation_id` | A new conversation began in the session. Drop everything known about the old one. |
 | `session.status` | `status`, `stop_reason`, `resumes_at` | The character is `running` or `idle`. When idle, `stop_reason` is `end_turn`, `requires_action` (an approval is waiting), `interrupted`, or `usage_limit`: it ran into the 5-hour usage limit and carries on by itself at `resumes_at` (seconds since 1970), which only that one has. See [The usage limit](#the-usage-limit). |
 | `session.activity` | `activity` | What the character is doing right now, such as the tool it is using. Absent when it isn't doing anything in particular. |
-| `message` | `message` | A line of the conversation: `id`, `kind` (`user`, `agent`, `error`), `speaker`, `text`. Everything the character says is one, along the way as well as at the end. |
+| `message` | `message` | A line of the conversation: `id`, `kind` (`user`, `agent`, `error`), `speaker`, `text`. `via` (`siri` or `share`) too, for something you said through Siri or the share sheet, left out otherwise; a front end shows it as "You, through Siri". A value a front end doesn't know reads as `unknown`. Everything the character says is one, along the way as well as at the end. |
 | `tool.used` | `tool_use` | The character used a tool, so you can follow along: `id`, `tool_name`, `input` (a few words of what it does, such as a command or a file's path). Its helpers' tools aren't sent. |
 | `approval.requested` | `approval` | A tool call needs a yes or no: `id`, `tool_name`, `input`, and `tool_use_id`, the call it asks about. |
 | `approval.resolved` | `approval_id`, `outcome` | It was settled. `outcome` is `allowed` or `denied` when you answered, `auto_approved` when auto approve allowed it, and `withdrawn` when it no longer needed an answer, such as after Stop or Start over. Older servers leave `outcome` out. |
@@ -717,11 +739,15 @@ data: {"revision":2,"sessions":["builder","engineer","team-lead","conservationis
     {"id": "garden/roses.md", "category": "plant", "kind": "rose", "name": "Rose bed",
      "x": 20, "y": 30, "width": 3, "depth": 1, "color": "#D7263D"}
   ],
-  "problems": ["buildings/office.md: it isn't on the lot: it doesn't start with the lines that say its kind and where it stands. See lot.md."]
+  "problems": ["buildings/office.md: it isn't on the lot: it doesn't start with the lines that say its kind and where it stands. See lot.md."],
+  "blueprints": [
+    {"id": "6F1C…", "kind": "cafe", "name": "Bean there", "file": "buildings/bean-there.md",
+     "area": {"x": 18, "y": 28, "width": 4, "depth": 4}}
+  ]
 }
 ```
 
-Each item is a file in the lot: its `category` is `building` or `plant`, its `kind` is in lowercase, `x` and `y` are its top left tile and `width` and `depth` how many tiles it covers, and `color` is `#RRGGBB` if it was given one. `problems` says what couldn't be put on the lot, and why. `revision` goes up by one each time anything changes; it is 1 once the server has looked at the lot, and starts again when the server restarts.
+Each item is a file in the lot: its `category` is `building` or `plant`, its `kind` is in lowercase, `x` and `y` are its top left tile and `width` and `depth` how many tiles it covers, and `color` is `#RRGGBB` if it was given one. `problems` says what couldn't be put on the lot, and why. `blueprints` are the buildings you chose a spot for that the Builder is yet to build (see [Blueprints](#blueprints)); a front end takes a lot without them, from an older server, as having none. `revision` goes up by one each time anything changes; it is 1 once the server has looked at the lot, and starts again when the server restarts.
 
 `GET /v1/lot/events` sends the whole lot as one `lot` event when it connects, and again each time it changes:
 
@@ -790,13 +816,14 @@ The payload, as it goes to Apple:
     "alert": {"title": "Engineer", "subtitle": "Finished", "body": "Worked on “Add a plan for push notifications” for 12 min: …"},
     "sound": "default",
     "thread-id": "engineer",
+    "category": "alife.finished",
     "interruption-level": "active"
   },
   "alife": {"server_id": "6B0E…", "session": "engineer", "conversation": "1F3C…", "message": "9A21…", "seq": 482, "kind": "finished"}
 }
 ```
 
-`thread-id` groups each character's notifications together. There's no badge, since the server can't know what you've seen, and each goes with `apns-priority` 10 and expires a day later, so a phone that was off for longer isn't sent yesterday's news. A notification Apple doesn't take, or turns away for being busy, isn't sent again.
+`thread-id` groups each character's notifications together. `category` says which actions the app offers on it: `alife.finished` for a job that finished (Reply and Open) and `alife.error` for one that stopped on an error (Open); the app registers them, and a kind this version doesn't know has none. Reply sends what you typed as an ordinary message to the character, through `POST /v1/sessions/{id}/messages` with an id of its own and no `via`, so it shows in the conversation as "You". The server doesn't know about the actions: it only sets the category. There's no badge, since the server can't know what you've seen, and each goes with `apns-priority` 10 and expires a day later, so a phone that was off for longer isn't sent yesterday's news. A notification Apple doesn't take, or turns away for being busy, isn't sent again.
 
 ### Setting it up
 
@@ -1052,6 +1079,7 @@ agents:
     works_in: lot           # optional: lot, or a-life for your a*life checkout; lot unless set
     # project: {path: ~/Development/my-app}  # optional, instead of works_in: a project of your own
     changes_things: true    # optional: the dummy's script; false unless set
+    about: Paints the walls of buildings on the lot  # optional: what it is for, in a line
     role: |                 # who it is, added to Claude Code's system prompt
       You are the Painter, a character in a*life, a little life sim. ...
     helper:                 # the subagent it sends off to do its work
@@ -1078,6 +1106,7 @@ agents:
 | `project.branch` | optional | Only with `repo`: the branch to clone. The repository's default unless set. |
 | `project.repos` | | Instead of `path` or `repo`: a list of git repositories, each a `repo` at its ssh address with a `branch` if need be, which the server clones side by side into `ALIFE_PROJECTS_DIR/<id>`, for the character to work on them all. At least one, and no two with the same name. |
 | `changes_things` | optional | Only for the [dummy characters](#the-dummy-characters): `true` plays the script that asks for approval, like the Builder's. `false` unless set. |
+| `about` | optional | What the character is for, in a line, such as `Builds, changes and pulls down buildings on the lot`. Siri and the apps say it to help pick who to hand a task to; the front ends get it as `about` on the session and in `GET /v1/agents`. Left out, there is none. A line with a colon followed by a space in it needs quotes. |
 | `role` | required | Who the character is, added to Claude Code's own system prompt (`--append-system-prompt`). |
 | `helper.name` | required | The subagent's name, which the character uses to send it off: lowercase letters, digits and hyphens. |
 | `helper.tools` | required | The Claude Code tools the helper may use, such as `[Read, Write]`. At least one. |
@@ -1093,7 +1122,7 @@ The server checks the whole file, and the added agents file, when it starts and 
 
 ```
 agents.yaml: agents[2].color should be a colour like "#8050C8", not "purple".
-agents.yaml: agents[0].permision_mode isn't a field of an agent. The fields are id, name, color, permission_mode, model, works_in, project, changes_things, role and helper.
+agents.yaml: agents[0].permision_mode isn't a field of an agent. The fields are id, name, color, permission_mode, model, works_in, project, changes_things, about, role and helper.
 agents.yaml: agents[1].model "opus-5" isn't one of the models a character can run on: fable, opus, sonnet or haiku. Leave it out for Claude Code's own default.
 agents.yaml: agents[3].project.path /Users/you/Development/my-app isn't a directory on this machine. A project's path has to be there already; for one that isn't, give its repo instead.
 agents.yaml: agents[3].project.repos[0].repo "https://github.com/you/my-app.git" is an https address, which the server can't clone: it clones without asking for a password. Use the repository's ssh address instead, such as git@github.com:you/my-app.git.
@@ -1137,18 +1166,24 @@ The kinds the app draws:
 |---|---|
 | Buildings | house, restaurant, cafe, shop, office, tower, school, library, barn, shed, church, hospital, and words like them (a bistro is a restaurant, a bookshop a shop). A shop sells barista coffee machines, which shine behind its big windows. A barn (or a stable or a farm) comes with a pen of chickens and goats, a lunging ring and horses that gallop round the lot, so it wants room: about 13 by 5, with the row in front of it free. |
 | Plants | flowers (rose, tulip, daisy, sunflower, lavender, poppy, or any other flower), trees (oak, maple, birch, apple, cherry, palm, pine), bush, hedge, grass, and vegetables (carrot, lettuce, cabbage, tomato, pumpkin, potato, or any other vegetable) |
-| Animals | foal (and pony, colt, filly or baby horse), bear, polar-bear, bird, unicorn, pegasus, and the dinosaurs stegosaurus, diplodocus, pterosaur (and pterosaurus or pterodactyl), triceratops and tyrannosaurus (and T. rex) (`LotItem.Animal`): one on each tile of the bed, at most 6 to a bed (`LotPlan.mostAnimals`), in its colour or a coat of its own. They graze, trot, frisk and lie down within a few tiles of their bed; birds, pegasuses and pterosaurs fly up and round over it too, hover and land, and a tyrannosaurus roars. Anyone can walk across their patch, but it still takes up its tiles. Only in `garden/`. |
+| Animals | foal (and pony, colt, filly or baby horse), bear, polar-bear, bird, unicorn, pegasus, and the dinosaurs stegosaurus, diplodocus, pterosaur (and pterosaurus or pterodactyl), triceratops and tyrannosaurus (and T. rex) (`LotItem.Animal`): one on each tile of the bed, at most 6 to a bed (`LotPlan.mostAnimals`), in its colour or a coat of its own. They graze, trot, frisk and lie down all over the lot; birds, pegasuses and pterosaurs fly up and across it too, hover and land, and a tyrannosaurus roars. Anyone can walk across their patch, but it still takes up its tiles. Only in `garden/`. |
 
 The server looks at `buildings/` and `garden/` every second. A file that runs off the lot, is on the office, the lawn or the path round them, is bigger than 16 tiles a side, is a bed of more than 6 animals, or is missing its kind, `x` or `y`, stays off the lot. If two things would share a tile, the one that was there first (whose file changed longest ago) stays, and the other stays off. An empty file stands for nothing, as if it weren't there, so one left behind does no harm; the construction worker and the keeper take things away by deleting their files with `remove-from-lot` (see [The characters](#the-characters)), and tidy away an empty one the same way. Files without the lines at the top, such as ones written before the lot could be built on, stay off it too, until a character adds them.
 
 After each look, the server writes `lot.md` in the lot: the office and the lawn, under Part of the lot, with the free tiles next to them; what stands where, what couldn't be put on the lot and why, which animals the app draws and what colours they come in, and a map of every tile, with `.` for free ones, `@` for the office, `~` for the lawn and `#` for the path round them. The construction worker and the keeper read it to find room before they build or plant, and again afterwards to check that what they made is on the lot. Don't edit it: the server writes it again.
+
+### Blueprints
+
+You can choose exactly where the Builder builds. In the app, **Choose where to build** in the Builder's conversation shows a hologram of the building over an outline of its tiles; as you drag it, whatever is in its way slides aside to the nearest free spot (`MakeRoom` in `ALifeAPI`, which the app and the server share): only the things under it move, the biggest first, each to the free spot of its size nearest to where it was, pushed away from the hologram's middle, never onto the office, the path round it, another blueprint or off the lot. Other blueprints aren't pushed; they are in the way. **Build here** sends `POST /v1/lot/blueprints`, and the server, in one go: works out the arrangement again on the lot as it is, and answers `409` if it can't go there or the moves differ; moves each thing in the way by rewriting only the `x:` and `y:` lines at the top of its file, keeping the file's modification date, so it is still "there first"; names the file the Builder is to write after the building's name or kind (`buildings/luigis.md`, or `buildings/restaurant-2.md` if that is taken); keeps the blueprint in `blueprints.json` in `ALIFE_STATE_DIR`, so it outlasts a restart; and tells the Builder, as if you had said it: "Build a restaurant called Luigi's on its blueprint: buildings/luigis.md, at x 38 to 42, y 22 to 25 (5 by 4). Build it exactly there." If the Builder can't be told just then, such as while it waits for your answer, the server logs it, and the blueprint is still in `lot.md` for it.
+
+A blueprint's tiles are kept for its file: any other file on them stays off the lot ("it is on the blueprint for Luigi's at …, which is kept for buildings/luigis.md."), and so does its own file anywhere else or at another size ("it should stand on its blueprint at …"). Once its file stands on exactly its tiles, the blueprint is done and goes, in the same look, so the apps see the building pop up as its hologram fades. `lot.md` lists the blueprints under Blueprints, with `+` on the map for their tiles. A blueprint doesn't go by itself: it waits until it is built, or torn up with `DELETE /v1/lot/blueprints/{id}` (tap it in the app), which tells the Builder "The blueprint for Luigi's was torn up: don't build it." and leaves what was pushed aside where it went. Characters can walk through a blueprint; it is only light. The Builder can't put down blueprints itself.
 
 ## The dummy characters
 
 With `ALIFE_BACKEND=dummy`, each character is a `DummyCharacter` instead, which plays a short script for whatever it is told. No model is called and nothing real happens, so the front ends can be worked on without spending tokens.
 
 - A character that doesn't change things (`changes_things: false`) only looks. It reads, then sends two helpers off at once, one to search the flower beds and one to check the hedges, and reports back once both have reported back to it. It never asks for permission.
-- The **Builder** changes things. It reads, sends a helper off to measure the north corner and waits for it, then asks for approval of a shell command. The session goes idle with `requires_action` and waits for as long as it takes. Once answered, it runs the command (or doesn't) and reports back. Every character that changes things, such as the **Engineer**, the **Team Lead** and the **Conservationist**, plays the same script.
+- The **Builder** changes things. It reads, sends a helper off to measure the north corner and waits for it, then asks for approval of a shell command. The session goes idle with `requires_action` and waits for as long as it takes. Once answered, it runs the command (or doesn't) and reports back. Told to build on a blueprint, it sends a helper off to build instead, and asks nothing. Every character that changes things, such as the **Engineer**, the **Team Lead** and the **Conservationist**, plays the same script.
 
 Each helper is out for a few steps (the looker's for four and six, the Builder's for four); while they are out, the character's activity is `agent`.
 
@@ -1182,7 +1217,8 @@ The lot has a hub of its own, `LotHub`, which keeps what stands on the lot, look
 | File | What it does |
 |---|---|
 | `entrypoint.swift` | Starts Vapor, or runs `add-agent`, `remove-agent` or `remove-from-lot` without it. |
-| `configure.swift` | Reads the settings, sets up a hub and a backend per character (and makes them for the agents that join later), the `Team`, the lot's hub, the usage's hub, the devices and push notifications (`PushSetup`), the `UploadStore` and its sweep at start, and the routes. |
+| `AccessToken.swift` | The access token: reads `ALIFE_TOKEN`, compares a given token with it in constant time, and `AccessTokenMiddleware`, which answers `401` to a request without it. See [Access token](#access-token). |
+| `configure.swift` | Reads the settings, the access token, sets up a hub and a backend per character (and makes them for the agents that join later), the `Team`, the lot's hub, the usage's hub, the devices and push notifications (`PushSetup`), the `UploadStore` and its sweep at start, and the routes. |
 | `builtin-agents.yaml` | The agents that are built into the server: the Builder, the a\*life Engineer, the Team Lead and the Conservationist, each with its colour, its permission mode, its model, its role and its helper. See [The Team Lead and the added agents](#the-team-lead-and-the-added-agents). |
 | `agents.yaml` | The agents file the server ships with: a template for your own agents, with no agents in it, a comment that describes every field, and an example. See [The agents file](#the-agents-file). |
 | `Cast.swift` | Reads and checks the built-in agents, the agents file and the added agents file into `Character`s, each with its `Helper` and where it works, its `Workspace`, puts them in layers (`Cast.Layers`), leaving out an entry that is a built-in agent, and adds a new agent to the added agents file after the last one, or takes one away from it, without changing the others. |
@@ -1190,14 +1226,15 @@ The lot has a hub of its own, `LotHub`, which keeps what stands on the lot, look
 | `AddAgent.swift` | The `add-agent` command, which the Team Lead's recruiter runs to add an agent to the added agents file. See [The Team Lead and the added agents](#the-team-lead-and-the-added-agents). |
 | `RemoveAgent.swift` | The `remove-agent` command, which the Team Lead's recruiter runs, once you've said yes, to take an agent away from the added agents file, and which never takes away a built-in agent or one in the agents file. See [The Team Lead and the added agents](#the-team-lead-and-the-added-agents). |
 | `RemoveFromLot.swift` | The `remove-from-lot` command, which the construction worker and the keeper run to take a building or a bed off the lot by deleting its file, only a Markdown file directly in their own character's folder, `buildings/` or `garden/`. See [The characters](#the-characters). |
-| `routes.swift` | The HTTP API, including the init call a front end takes everything on from, the event streams, the roster's, the lot's and the usage's, the models, the voice model's files, registering devices for notifications, and the files handed over: an upload streamed to disk and refused over 15 MB, and fetching one. |
+| `routes.swift` | The HTTP API, with every route but `/health` behind the access token if there is one, including the init call a front end takes everything on from, the event streams, the roster's, the lot's and the usage's, the models, the voice model's files, registering devices for notifications, and the files handed over: an upload streamed to disk and refused over 15 MB, and fetching one. |
 | `SessionHub.swift` | One session's event log, snapshot, and fan-out to its open streams, and `follow()`, its live events only, for the push notifier. |
 | `DeviceRegistry.swift` | The devices registered for push notifications, and the server's own id, kept in `devices.json`; devices not seen for 90 days are forgotten. See [Push notifications](#push-notifications). |
 | `PushNotifier.swift` | `PushNotifier`, which follows every session and sends each registered device a notification when a character finishes a job, forgetting the devices Apple says are gone, and `JobWatch`, which decides from a session's events when a job has ended and keeps its `JobRecord`: the task, the files changed, the commands, the helpers and when it started. |
 | `JobSummary.swift` | The line a notification says, made from a job's record: what you asked, the files changed, the commands and helpers counted, how long it took, at most 178 characters, never the reply. |
 | `PushSender.swift` | `PushSender`, which the tests fake, `APNSPushSender`, which sends through Apple with APNSwift and your `.p8` key, `PushNotice`, the payload, and `PushSettings`, the four `ALIFE_APNS_*` settings. |
-| `LotSurvey.swift` | Reads the buildings and beds in the lot's `buildings/` and `garden/`, checks them against the lot's edges, the office, each other and how many animals fit in a bed, and writes `lot.md`, with the office and the lawn, and the animals the app draws. |
-| `LotHub.swift` | What stands on the lot: looks at it every second and sends it to the clients following it when it changes. |
+| `LotSurvey.swift` | Reads the buildings and beds in the lot's `buildings/` and `garden/`, checks them against the lot's edges, the office, each other, the blueprints and how many animals fit in a bed, says which blueprints have been built, and writes `lot.md`, with the office and the lawn, the animals the app draws, and the blueprints. |
+| `LotHub.swift` | What stands on the lot: looks at it every second and sends it to the clients following it when it changes. Keeps the blueprints, in `blueprints.json`: puts one down, moving what is in its way, drops it once it is built, and tears it up. See [Blueprints](#blueprints). |
+| `LotFiles.swift` | What the server changes in the lot itself: moving a building or a bed pushed aside for a blueprint (only its `x:` and `y:` lines, keeping its date), choosing a blueprint's file name, and what the Builder is told when a blueprint is put down or torn up. |
 | `SessionBackend.swift` | The protocol a session's backend implements, and `HostedSession`, which pairs it with its hub. |
 | `ClaudeCharacter.swift` | A character played by a Claude Code session: turns its stream-json into the session's events, hands it the files you send (picture blocks and a line for each) and you the files it saves in `for-you`, and approvals, interrupts and starting over into what the CLI expects, waits out the 5-hour usage limit before it carries on, switches its model (`set_model`), and follows how full the session is, asking Claude Code where it compacts (`get_context_usage`). |
 | `UsageLimit.swift` | Reads what Claude Code says about its usage limits, and the 5-hour window from its `unifiedWindows`, tells the 5-hour limit from the weekly ones and when it resets, and `WakeClock`, the clock a character waits on. |
@@ -1211,8 +1248,8 @@ The lot has a hub of its own, `LotHub`, which keeps what stands on the lot, look
 | `fetch-voice.sh` | Not in `Sources`: fetches the voice model into `ALIFE_VOICE_DIR`, on a Mac or on Linux. See [Voices](#voices). |
 | `Dockerfile` | Not in `Sources`: the server's image, built from the root of the checkout, with Swift, Node, Claude Code and git to run in. See [Run it on a server](#run-it-on-a-server). |
 | `docker-compose.yml` | Not in `Sources`: runs the image with its volumes, on `127.0.0.1:8080` only, with the settings in `.env`. |
-| `.env.example` | Not in `Sources`: the settings `.env` has for `docker-compose.yml`, above all your Claude token. |
-| `deploy/docker-entrypoint.sh` | Not in `Sources`: starts the server in its container, after setting git up with your GitHub token, cloning the a\*life Engineer's checkout and copying the agents file, the first time. |
+| `.env.example` | Not in `Sources`: the settings `.env` has for `docker-compose.yml`, above all your Claude token and the access token. |
+| `deploy/docker-entrypoint.sh` | Not in `Sources`: starts the server in its container, after warning if there is no access token, setting git up with your GitHub token, cloning the a\*life Engineer's checkout and copying the agents file, the first time. |
 | `deploy/a-life-server.service` | Not in `Sources`: a systemd unit that runs the server as a user of its own, without Docker. See [Without Docker](#without-docker). |
 
 ## Tests
@@ -1226,6 +1263,12 @@ They run on macOS and on Linux; the pull request checks run them on both, and bu
 The tests start the server on a free local port with the dummy characters and drive it with the real client package: each character in a session of its own, the Builder's approval, the helpers each character sends off, a second front end joining late, and taking on everything at once from `GET /v1/init`, with what it missed only in its log, auto approve in one session and not the others, starting one session over, interrupting one character while the other carries on (and calling its helpers back), a question answered mid-task, reconnecting mid-session, following the events on from where `GET /v1/init` left off, and bad requests.
 
 `ClaudeCharacterTests` play Claude Code's side of the stream-json with lines like the ones it really writes: "build me an office" sending the Builder's construction worker off and its approval going back to Claude Code, the Conservationist's keeper, the a\*life Engineer sending its a\*life expert off in the a\*life checkout, the Team Lead sending its recruiter off to add an agent, denying, auto approve, interrupting with a helper out, Claude Code stopping and being resumed, starting over, helpers in the background, and errors. `UsageTests` read the windows from what Claude Code 2.1.323 wrote on an ordinary turn, and from less, check that the latest reading wins, that it outlasts a restart in `usage.json`, that every turn of a character's run and a turn that ends on the limit reach the hub, and that a front end follows the usage the dummies make up. `ContextTests` follow how full a session is: Claude Code asked where it compacts when it starts, after each turn and after compacting, one question at a time, answers to other requests ignored, auto-compact off, the whole window from the turn's `modelUsage` when Claude Code won't say, the tokens on the character's own replies and not its helpers', the same reading not said twice, starting over and resuming, the dummies' made-up context filling and compacting, and a front end following it. `UsageLimitTests` run into the usage limit with a clock that only moves when the test moves it: the 5-hour limit waited out and "please continue" said once, a minute after it resets, in the same session or a resumed one, waiting again on the next limit, the wait called off by a message, an interrupt or starting over, the weekly limit only reported, the reset read from the text, and `continues.json` carrying the wait across a restart. `ModelTests` follow each character's model: the agents file's with `--model`, kept when resumed, Claude Code's default for one without, switching while it runs (`set_model`, and the full id in its answer going to the ring), a switch Claude Code refuses going back, switching while it isn't running and while it waits for you, starting over keeping it, `models.json` keeping it until the agents file changes, the versions asked of a Claude Code with nothing to do, plain names without an answer, and a front end switching a dummy's model and refused a name it doesn't know. `ClaudeCodeProcessTests` check the pipes to a real child process, that the launcher adds no arguments of its own, which directory each character works in, the agents file and the server's command each session is given, finding the a\*life checkout, and a project's repository being cloned once from a bare repository on disk and then reused as it is, at a branch, and when it can't be cloned, and a project's several repositories cloned side by side the same way.
+
+`ViaTests` check where a message came from and the id its sender gave it: `via` kept on the message in the conversation and the snapshot, a message through Siri handing the character the "may be misheard" note once and one without `via` or through the share sheet not, the speaker still `You`, a message with an id getting it, the same id again saying nothing more and answering the same, files with no text making no message to carry an id, the `202` answer's `message_id` and `conversation_id`, and an origin the server doesn't know kept as `unknown`.
+
+`AgentsTests` check `GET /v1/agents`: every character in the sessions' order without its conversation, what each is for from the agents file (also on the session and in `GET /v1/init`), and a request waiting for you showing up. `PushCategoryTests` check the category of a notification: `alife.finished`, `alife.error`, and none for a kind the server doesn't know or the test notification.
+
+`AccessTokenTests` start the server with and without an access token: with one, every route (the event streams, a write and the voice model's files included) answers `401` with `WWW-Authenticate: Bearer` to a request without it or with a wrong one, and as ever with it, `/health` stays open and says whether a token is needed, and without one everything is open as before; and they read `ALIFE_TOKEN` and compare tokens.
 
 `LotTests` put buildings and beds on a temporary lot: what a file says and what it can leave out, kinds nobody knows, the Conservationist's foals, bears, polar bears, birds, unicorns, pegasuses and dinosaurs and how many fit in a bed, what keeps a file off the lot and what the server says about it, the older of two overlapping things staying, emptied files, the list and map in `lot.md`, the hub sending each change, the office and the lawn in the list and on the map, with the free tiles next to them, the construction worker and the keeper being told where the office is, the keeper being told about every animal the app draws, and a front end seeing a restaurant and an oak appear. `RemoveFromLotTests` take buildings and beds off a temporary lot with `remove-from-lot`, an emptied file too, only from the Builder's or the Conservationist's own folder and for no other character, refuse other folders, paths that climb out or into a folder below, links, a folder that is a link, files that aren't Markdown and files that aren't there, leaving everything as it was, and check that the construction worker and the keeper are told to use Bash for it and nothing else. `UploadTests` hand files both ways: a picture as a picture block and a path line, a PDF and a file alone as a path line only, plain text as ever without files, the folder given with `--add-dir` and the hand-back folder in the system prompt, what the character saves in `for-you` handed over as its own and moved, folders and files over 15 MB left where they are and the character told once, starting over and an agent leaving throwing the files away, names made safe, the sweep keeping only the conversations that carry on, and a character waiting for the usage limit carrying on with its files across a restart, through `continues.json` and through `configure`. `UploadRouteTests` run the routes with the dummies: an upload in the conversation only once it is sent, straight before the message, fetched as it was and not from another character, files sent alone, `413` over 15 MB with nothing kept and exactly 15 MB taken, `400` for an upload the conversation doesn't have, and starting over making the file `404`.
 

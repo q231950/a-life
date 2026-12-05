@@ -10,7 +10,8 @@ import Vapor
 ///   needs permission, like a Claude Code session in plan mode.
 /// - One that changes things (the Builder) looks first and sends a helper off
 ///   to measure, then asks before it runs a shell command, and waits as long
-///   as it takes for the answer.
+///   as it takes for the answer. Told to build on a blueprint, it sends a
+///   helper off to build and asks nothing.
 ///
 /// The helpers stand in for a Claude Code session's subagents: each works on
 /// its own for a few steps, then reports back to the character that sent it.
@@ -77,15 +78,19 @@ actor DummyCharacter: SessionBackend {
     /// Files handed to it are in the conversation as they would be with a
     /// Claude Code session, and its script plays for their names if
     /// nothing was said. It hands nothing back.
-    func handleMessage(_ text: String, attachments: [UploadStore.Stored]) async throws {
+    func handleMessage(_ text: String, attachments: [UploadStore.Stored], id: String?, via: MessageOrigin?) async throws -> SentMessage {
+        if let id, await hub.state.messages.contains(where: { $0.id == id }) {
+            return SentMessage(messageID: id, conversationID: await hub.state.conversationID)
+        }
         guard pendingApproval == nil else {
             throw Abort(.conflict, reason: "\(profile.name) is waiting for an answer to its request")
         }
         for attachment in attachments {
             await hub.emit(.uploaded(attachment.upload))
         }
-        if !text.isEmpty {
-            await hub.emit(.message(Message(kind: .user, speaker: "You", text: text)))
+        let messageID = text.isEmpty ? nil : id ?? UUID().uuidString
+        if let messageID {
+            await hub.emit(.message(Message(id: messageID, kind: .user, speaker: Message.you, text: text, via: via)))
         }
         await usage?.recordMadeUpUse(at: Date())
         await fillContext(by: usedTokens == nil ? Self.startingTokens : Self.tokensPerReply)
@@ -94,6 +99,7 @@ actor DummyCharacter: SessionBackend {
             let generation = generation
             worker = Task { await self.workThroughInbox(generation) }
         }
+        return SentMessage(messageID: messageID, conversationID: await hub.state.conversationID)
     }
 
     func interrupt() async {
@@ -156,6 +162,13 @@ actor DummyCharacter: SessionBackend {
                 Errand(task: "Check the hedges", steps: 6),
             ], on: instruction)
             try await finish("Had a look around for “\(instruction)”. My helpers searched the flower beds and checked the hedges, and nothing is in the way.")
+            return
+        }
+
+        // A blueprint you put down: no questions, as it's exactly where you said.
+        if instruction.contains(" on its blueprint: ") {
+            try await sendHelpers([Errand(task: "Build on the blueprint", steps: 3)], on: instruction)
+            try await finish("Built it on its blueprint, exactly where you put it, for “\(instruction)”.")
             return
         }
 
