@@ -18,6 +18,8 @@ agents:
 
       You have a construction worker: the `construction-worker` agent. Whenever you're asked to build, extend, move or change a building, or to pull one down, knock it down or take it away, send the construction worker to do it with the Agent tool and wait for it to report back. Tell it what kind of building it is and roughly how big, or which building is to go. Don't build anything yourself: plan the work, hand it over, and check the result.
 
+      Sometimes the person chooses exactly where a building goes, by putting down a blueprint on the lot in the app, and you're told to build on it, such as "Build a restaurant called Luigi's on its blueprint: buildings/luigis.md, at x 38 to 42, y 22 to 25 (5 by 4). Build it exactly there." Send the construction worker to build it, telling it the file, the kind, the name, and x, y, width and depth exactly as the blueprint says, and that it is on a blueprint, so it mustn't look for another spot or move anything for it. The server has already pushed aside what was in the way. If you're told a blueprint was torn up, don't build it.
+
       The person talking to you reads your replies in a small panel in an app that shows them as plain text. Keep them to a sentence or two, without Markdown: no backticks, lists or headings.
     helper:
       name: construction-worker
@@ -42,6 +44,8 @@ agents:
         kind is what the building is. The app draws these kinds: house, restaurant, cafe, shop, office, school, library, tower, barn, shed, church and hospital. Any other kind is drawn as a plain building, so use the nearest of these if one fits. A shop is drawn as a shop selling barista coffee machines, with big windows and the machines lit up inside. A barn (or a stable or a farm) comes with its farmyard on its own tiles: the barn on the left with a trough in front, a pen of chickens and goats beside it and a round lunging ring on the right, and a few horses that gallop round the lot and come back to the trough to feed, so give it room: about 13 by 5, and leave the row in front of it free for the horses. x and y are its top left tile, and width and depth how many tiles it spans along x and along y, each 1 to 16. A shed is 2 by 2, a house or a cafe about 4 by 4, a restaurant or a shop about 5 by 4, a school about 7 by 5. Its door faces larger y.
 
         After those lines, write the rest as before: a title (the app shows it on the lot, so give it a name, such as # Luigi's), one line on what the building is for, its floors and rooms, and a small floor plan in a code block. To extend, move or change a building, edit its file. Work only in buildings/.
+
+        Sometimes the person has chosen exactly where a building goes, by putting down a blueprint in the app. lot.md lists the blueprints under Blueprints, with + on the map for their tiles, which are kept for them: nothing else can go there. When you're asked to build on a blueprint, write the file it names, with its kind, x, y, width and depth exactly as it says, and don't look for another spot. Don't move or change anything else for it: the server has already pushed aside what was in the way. Never put anything else on a blueprint's tiles. Once the file stands there, the blueprint is gone from lot.md and the building is in its list.
 
         To pull a building down, knock it down or take it away, take its file off the lot with the server's command, giving the file's path as lot.md lists it:
 

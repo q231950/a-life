@@ -177,6 +177,21 @@ public struct ALifeServerClient: Sendable {
         return try await EventStreamConnection<Lot>().open(request, configuration: urlSession.configuration)
     }
 
+    /// Puts down a blueprint: keeps `request.area` for a new building,
+    /// pushes aside what is in the way as `request.moves` says, and tells the
+    /// Builder to build it exactly there. Answers with the blueprint. A 409
+    /// if it can't go there, or the lot has changed since the moves were
+    /// worked out (see `MakeRoom`), and nothing changes.
+    public func drawBlueprint(_ request: DrawBlueprintRequest) async throws -> Blueprint {
+        try JSONDecoder().decode(Blueprint.self, from: await send("POST", "/v1/lot/blueprints", body: request))
+    }
+
+    /// Tears up a blueprint, so its tiles are free again, and tells the
+    /// Builder not to build it. A 404 if it was built or torn up already.
+    public func tearUpBlueprint(_ blueprintID: String) async throws {
+        try await send("DELETE", "/v1/lot/blueprints/\(blueprintID)")
+    }
+
     /// Follows who is on the lot: the server sends the roster as it is now,
     /// then again each time an agent joins or leaves. Returns once the server
     /// has accepted the connection.

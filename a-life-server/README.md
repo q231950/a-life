@@ -43,7 +43,7 @@ flowchart TB
     subgraph disk["Files where the server runs"]
         lot["the lot, ALIFE_LOT_DIR<br/>buildings/, garden/, lot.md"]
         repos["the a*life Engineer's checkout, ALIFE_REPO_DIR<br/>the project clones, ALIFE_PROJECTS_DIR"]
-        state["ALIFE_STATE_DIR<br/>continues.json, usage.json, models.json, devices.json"]
+        state["ALIFE_STATE_DIR<br/>continues.json, usage.json, models.json, devices.json, blueprints.json"]
         cast["agents.yaml, ALIFE_AGENTS_FILE<br/>your own agents, which only you edit"]
         added["added-agents.yaml, ALIFE_ADDED_AGENTS_FILE<br/>the agents the Team Lead adds"]
         voice["the voice model, ALIFE_VOICE_DIR"]
@@ -187,7 +187,7 @@ flowchart TB
 
             subgraph volumes["Docker volumes, in /home/alife"]
                 vlot["lot: a-life-lot<br/>buildings/, garden/, lot.md"]
-                vstate["state: a-life-state<br/>continues.json, usage.json, models.json, devices.json"]
+                vstate["state: a-life-state<br/>continues.json, usage.json, models.json, devices.json, blueprints.json"]
                 vvoice["voice: a-life-voice<br/>from fetch-voice.sh"]
                 vprojects["projects: a-life-projects<br/>the projects' clones"]
                 vcheckout["checkout: a-life<br/>the a*life Engineer's checkout"]
@@ -341,7 +341,7 @@ All optional, as environment variables:
 | `ALIFE_AGENTS_FILE` | Your own agents: the characters you want on the lot all the time, besides the built-in ones. Only you edit it; the Team Lead never writes to it and can't take its agents away. It needn't be there, or list any agents. Set it to a file of your own, such as `~/.config/a-life/agents.yaml`, to keep it outside the checkout. Unless set, [`Sources/ALifeServer/agents.yaml`](Sources/ALifeServer/agents.yaml) in the checkout the server was built from, or the copy the server ships with if that checkout is gone. See [The agents file](#the-agents-file). |
 | `ALIFE_ADDED_AGENTS_FILE` | The agents the Team Lead adds, and takes away again, written as the agents file is. The server watches it, so they join and leave the lot as it changes. `added-agents.yaml` in `ALIFE_STATE_DIR` unless set (in Docker, in the `cast` volume). See [The Team Lead and the added agents](#the-team-lead-and-the-added-agents). |
 | `ALIFE_VOICE_DIR` | The voice model the server offers the front ends, for the characters to speak with. `~/a-life-voice` unless set. See [Voices](#voices). |
-| `ALIFE_STATE_DIR` | Where the server keeps what it remembers between starts: the characters waiting for the usage limit to reset, in `continues.json`, the last usage reading, in `usage.json`, the models chosen in the app, in `models.json`, and the devices registered for notifications, with the server's own id, in `devices.json`. `~/a-life-state` unless set; it is made when there is something to keep. See [The usage limit](#the-usage-limit). |
+| `ALIFE_STATE_DIR` | Where the server keeps what it remembers between starts: the characters waiting for the usage limit to reset, in `continues.json`, the last usage reading, in `usage.json`, the models chosen in the app, in `models.json`, the devices registered for notifications, with the server's own id, in `devices.json`, and the blueprints on the lot, in `blueprints.json`. `~/a-life-state` unless set; it is made when there is something to keep. See [The usage limit](#the-usage-limit). |
 | `ALIFE_UPLOADS_DIR` | Where the files handed over in the conversations are kept, both ways, for as long as each conversation lasts: a folder per character, with a folder per conversation in it. `uploads` in `ALIFE_STATE_DIR` unless set. See [Files in the conversations](#files-in-the-conversations). |
 | `ALIFE_PROJECTS_DIR` | Where the server clones the projects that are git repositories, one directory per character, named after its id (with a clone of each repository in it, for a project of several). `~/a-life-projects` unless set. See [A character for another project](#a-character-for-another-project). |
 | `ALIFE_APNS_KEY_FILE` | The `.p8` key file from your Apple developer account, for sending push notifications. See [Push notifications](#push-notifications). |
@@ -512,7 +512,7 @@ The server runs as the user `alife` in its container, never root, and keeps ever
 | Volume | In the container | What's in it |
 |---|---|---|
 | `lot` | `/home/alife/a-life-lot` | The lot: what the characters build and plant. |
-| `state` | `/home/alife/a-life-state` | Who is waiting for the usage limit, the last usage reading, the models chosen in the app, the devices registered for notifications, and the files handed over in the conversations going on (`uploads`). |
+| `state` | `/home/alife/a-life-state` | Who is waiting for the usage limit, the last usage reading, the models chosen in the app, the devices registered for notifications, the blueprints on the lot, and the files handed over in the conversations going on (`uploads`). |
 | `voice` | `/home/alife/a-life-voice` | The voice model. |
 | `projects` | `/home/alife/a-life-projects` | The clones of the projects the characters work on. |
 | `checkout` | `/home/alife/a-life` | The a\*life Engineer's a\*life checkout. |
@@ -652,6 +652,8 @@ A session's `{id}` is its character's, such as `builder` or `engineer`, and neve
 | `POST` | `/v1/sessions/{id}/reset` | | Ends the session's conversation and starts an empty one, for every front end. The other sessions carry on. |
 | `GET` | `/v1/lot` | | Everything built and planted on the lot. See [below](#the-lot-and-its-stream). |
 | `GET` | `/v1/lot/events` | | The lot's stream (server-sent events): the lot as it is now, then again each time it changes. |
+| `POST` | `/v1/lot/blueprints` | `{"kind": "restaurant", "name": "Luigi's", "area": {"x": 38, "y": 22, "width": 5, "depth": 4}, "moves": {"garden/roses.md": {"x": 43, "y": 22, "width": 3, "depth": 1}}}` | Puts down a blueprint: keeps `area` for a new building, moves each thing in its way where `moves` says, and tells the Builder to build exactly there, as if you had said it. `moves` is what `MakeRoom.arrangement(for:on:)` worked out on the lot the front end has; the server works it out again on the lot as it is, and answers `409`, changing nothing, if it can't go there or the moves differ (the lot changed). Answers with the `Blueprint`. See [Blueprints](#blueprints). |
+| `DELETE` | `/v1/lot/blueprints/{id}` | | Tears up a blueprint, so its tiles are free again, and tells the Builder not to build it. What was pushed aside for it stays where it went. `204`, or `404` if it was built or torn up already. |
 | `GET` | `/v1/usage` | | How much of Claude's 5-hour usage window is used, as the server last heard. See [below](#the-usage-and-its-stream). |
 | `GET` | `/v1/usage/events` | | The usage's stream (server-sent events): the usage as it is now, then again each time it changes. |
 | `GET` | `/v1/voice/{path}` | | The voice model's files, as they are in `ALIFE_VOICE_DIR`: `bundle.json`, then each file it lists. `404` for anything else, and for everything if there's no model. See [Voices](#voices). |
@@ -737,11 +739,15 @@ data: {"revision":2,"sessions":["builder","engineer","team-lead","conservationis
     {"id": "garden/roses.md", "category": "plant", "kind": "rose", "name": "Rose bed",
      "x": 20, "y": 30, "width": 3, "depth": 1, "color": "#D7263D"}
   ],
-  "problems": ["buildings/office.md: it isn't on the lot: it doesn't start with the lines that say its kind and where it stands. See lot.md."]
+  "problems": ["buildings/office.md: it isn't on the lot: it doesn't start with the lines that say its kind and where it stands. See lot.md."],
+  "blueprints": [
+    {"id": "6F1C…", "kind": "cafe", "name": "Bean there", "file": "buildings/bean-there.md",
+     "area": {"x": 18, "y": 28, "width": 4, "depth": 4}}
+  ]
 }
 ```
 
-Each item is a file in the lot: its `category` is `building` or `plant`, its `kind` is in lowercase, `x` and `y` are its top left tile and `width` and `depth` how many tiles it covers, and `color` is `#RRGGBB` if it was given one. `problems` says what couldn't be put on the lot, and why. `revision` goes up by one each time anything changes; it is 1 once the server has looked at the lot, and starts again when the server restarts.
+Each item is a file in the lot: its `category` is `building` or `plant`, its `kind` is in lowercase, `x` and `y` are its top left tile and `width` and `depth` how many tiles it covers, and `color` is `#RRGGBB` if it was given one. `problems` says what couldn't be put on the lot, and why. `blueprints` are the buildings you chose a spot for that the Builder is yet to build (see [Blueprints](#blueprints)); a front end takes a lot without them, from an older server, as having none. `revision` goes up by one each time anything changes; it is 1 once the server has looked at the lot, and starts again when the server restarts.
 
 `GET /v1/lot/events` sends the whole lot as one `lot` event when it connects, and again each time it changes:
 
@@ -1166,12 +1172,18 @@ The server looks at `buildings/` and `garden/` every second. A file that runs of
 
 After each look, the server writes `lot.md` in the lot: the office and the lawn, under Part of the lot, with the free tiles next to them; what stands where, what couldn't be put on the lot and why, which animals the app draws and what colours they come in, and a map of every tile, with `.` for free ones, `@` for the office, `~` for the lawn and `#` for the path round them. The construction worker and the keeper read it to find room before they build or plant, and again afterwards to check that what they made is on the lot. Don't edit it: the server writes it again.
 
+### Blueprints
+
+You can choose exactly where the Builder builds. In the app, **Choose where to build** in the Builder's conversation shows a hologram of the building over an outline of its tiles; as you drag it, whatever is in its way slides aside to the nearest free spot (`MakeRoom` in `ALifeAPI`, which the app and the server share): only the things under it move, the biggest first, each to the free spot of its size nearest to where it was, pushed away from the hologram's middle, never onto the office, the path round it, another blueprint or off the lot. Other blueprints aren't pushed; they are in the way. **Build here** sends `POST /v1/lot/blueprints`, and the server, in one go: works out the arrangement again on the lot as it is, and answers `409` if it can't go there or the moves differ; moves each thing in the way by rewriting only the `x:` and `y:` lines at the top of its file, keeping the file's modification date, so it is still "there first"; names the file the Builder is to write after the building's name or kind (`buildings/luigis.md`, or `buildings/restaurant-2.md` if that is taken); keeps the blueprint in `blueprints.json` in `ALIFE_STATE_DIR`, so it outlasts a restart; and tells the Builder, as if you had said it: "Build a restaurant called Luigi's on its blueprint: buildings/luigis.md, at x 38 to 42, y 22 to 25 (5 by 4). Build it exactly there." If the Builder can't be told just then, such as while it waits for your answer, the server logs it, and the blueprint is still in `lot.md` for it.
+
+A blueprint's tiles are kept for its file: any other file on them stays off the lot ("it is on the blueprint for Luigi's at …, which is kept for buildings/luigis.md."), and so does its own file anywhere else or at another size ("it should stand on its blueprint at …"). Once its file stands on exactly its tiles, the blueprint is done and goes, in the same look, so the apps see the building pop up as its hologram fades. `lot.md` lists the blueprints under Blueprints, with `+` on the map for their tiles. A blueprint doesn't go by itself: it waits until it is built, or torn up with `DELETE /v1/lot/blueprints/{id}` (tap it in the app), which tells the Builder "The blueprint for Luigi's was torn up: don't build it." and leaves what was pushed aside where it went. Characters can walk through a blueprint; it is only light. The Builder can't put down blueprints itself.
+
 ## The dummy characters
 
 With `ALIFE_BACKEND=dummy`, each character is a `DummyCharacter` instead, which plays a short script for whatever it is told. No model is called and nothing real happens, so the front ends can be worked on without spending tokens.
 
 - A character that doesn't change things (`changes_things: false`) only looks. It reads, then sends two helpers off at once, one to search the flower beds and one to check the hedges, and reports back once both have reported back to it. It never asks for permission.
-- The **Builder** changes things. It reads, sends a helper off to measure the north corner and waits for it, then asks for approval of a shell command. The session goes idle with `requires_action` and waits for as long as it takes. Once answered, it runs the command (or doesn't) and reports back. Every character that changes things, such as the **Engineer**, the **Team Lead** and the **Conservationist**, plays the same script.
+- The **Builder** changes things. It reads, sends a helper off to measure the north corner and waits for it, then asks for approval of a shell command. The session goes idle with `requires_action` and waits for as long as it takes. Once answered, it runs the command (or doesn't) and reports back. Told to build on a blueprint, it sends a helper off to build instead, and asks nothing. Every character that changes things, such as the **Engineer**, the **Team Lead** and the **Conservationist**, plays the same script.
 
 Each helper is out for a few steps (the looker's for four and six, the Builder's for four); while they are out, the character's activity is `agent`.
 
@@ -1220,8 +1232,9 @@ The lot has a hub of its own, `LotHub`, which keeps what stands on the lot, look
 | `PushNotifier.swift` | `PushNotifier`, which follows every session and sends each registered device a notification when a character finishes a job, forgetting the devices Apple says are gone, and `JobWatch`, which decides from a session's events when a job has ended and keeps its `JobRecord`: the task, the files changed, the commands, the helpers and when it started. |
 | `JobSummary.swift` | The line a notification says, made from a job's record: what you asked, the files changed, the commands and helpers counted, how long it took, at most 178 characters, never the reply. |
 | `PushSender.swift` | `PushSender`, which the tests fake, `APNSPushSender`, which sends through Apple with APNSwift and your `.p8` key, `PushNotice`, the payload, and `PushSettings`, the four `ALIFE_APNS_*` settings. |
-| `LotSurvey.swift` | Reads the buildings and beds in the lot's `buildings/` and `garden/`, checks them against the lot's edges, the office, each other and how many animals fit in a bed, and writes `lot.md`, with the office and the lawn, and the animals the app draws. |
-| `LotHub.swift` | What stands on the lot: looks at it every second and sends it to the clients following it when it changes. |
+| `LotSurvey.swift` | Reads the buildings and beds in the lot's `buildings/` and `garden/`, checks them against the lot's edges, the office, each other, the blueprints and how many animals fit in a bed, says which blueprints have been built, and writes `lot.md`, with the office and the lawn, the animals the app draws, and the blueprints. |
+| `LotHub.swift` | What stands on the lot: looks at it every second and sends it to the clients following it when it changes. Keeps the blueprints, in `blueprints.json`: puts one down, moving what is in its way, drops it once it is built, and tears it up. See [Blueprints](#blueprints). |
+| `LotFiles.swift` | What the server changes in the lot itself: moving a building or a bed pushed aside for a blueprint (only its `x:` and `y:` lines, keeping its date), choosing a blueprint's file name, and what the Builder is told when a blueprint is put down or torn up. |
 | `SessionBackend.swift` | The protocol a session's backend implements, and `HostedSession`, which pairs it with its hub. |
 | `ClaudeCharacter.swift` | A character played by a Claude Code session: turns its stream-json into the session's events, hands it the files you send (picture blocks and a line for each) and you the files it saves in `for-you`, and approvals, interrupts and starting over into what the CLI expects, waits out the 5-hour usage limit before it carries on, switches its model (`set_model`), and follows how full the session is, asking Claude Code where it compacts (`get_context_usage`). |
 | `UsageLimit.swift` | Reads what Claude Code says about its usage limits, and the 5-hour window from its `unifiedWindows`, tells the 5-hour limit from the weekly ones and when it resets, and `WakeClock`, the clock a character waits on. |
