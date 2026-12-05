@@ -18,11 +18,23 @@ public enum ALifeClientError: Error, Equatable, LocalizedError {
 /// The HTTP calls an a-life-server offers.
 public struct ALifeServerClient: Sendable {
     private let baseURL: URL
+    private let token: String?
     private let urlSession: URLSession
 
-    public init(baseURL: URL, urlSession: URLSession = .shared) {
+    /// `token` is the server's access token, if it has one: every request,
+    /// the event streams and uploads included, sends it as
+    /// `Authorization: Bearer`. A server that wants one and doesn't get it
+    /// (or gets a wrong one) answers 401.
+    public init(baseURL: URL, token: String? = nil, urlSession: URLSession = .shared) {
         self.baseURL = baseURL
+        self.token = token.flatMap { $0.isEmpty ? nil : $0 }
         self.urlSession = urlSession
+    }
+
+    /// Whether the server is there, and whether it wants an access token.
+    /// The only call that never needs one.
+    public func health() async throws -> ServerHealth {
+        try JSONDecoder().decode(ServerHealth.self, from: await send("GET", "/health"))
     }
 
     /// Everything on the server as it is right now: every session, the lot
@@ -30,6 +42,13 @@ public struct ALifeServerClient: Sendable {
     /// they offered it.
     public func initialState() async throws -> InitialState {
         try JSONDecoder().decode(InitialState.self, from: await send("GET", "/v1/init"))
+    }
+
+    /// Who is on the lot in brief, one entry per character, as it is right
+    /// now: no conversations, so it is small and quick. A 404 from servers
+    /// from before they offered it; `sessions()` has the same characters.
+    public func agents() async throws -> [AgentSummary] {
+        try JSONDecoder().decode([AgentSummary].self, from: await send("GET", "/v1/agents"))
     }
 
     /// Every session on the server, one per character, as it is right now.
@@ -47,8 +66,21 @@ public struct ALifeServerClient: Sendable {
     /// while the character waits for an approval.
     /// `attachments` are the ids of files uploaded to go with it, which the
     /// character is handed with what you say; with some, `text` may be empty.
-    public func sendMessage(_ text: String, attachments: [String] = [], to sessionID: String) async throws {
-        try await send("POST", path(sessionID, "messages"), body: SendMessageRequest(text: text, attachments: attachments))
+    /// `id` is one you choose for the message (a UUID): the server gives the
+    /// message that id and adds nothing for an id it has already, so trying
+    /// again is safe. `via` says how it got here, if not from the app's own
+    /// message field.
+    ///
+    /// Returns what the server says it made of it, or `nil` from a server
+    /// from before it said, which answers with nothing.
+    @discardableResult
+    public func sendMessage(
+        _ text: String, attachments: [String] = [], id: String? = nil, via: MessageOrigin? = nil, to sessionID: String
+    ) async throws -> SentMessage? {
+        let answer = try await send(
+            "POST", path(sessionID, "messages"), body: SendMessageRequest(text: text, attachments: attachments, id: id, via: via)
+        )
+        return try? JSONDecoder().decode(SentMessage.self, from: answer)
     }
 
     /// Uploads a file to a session's conversation, to go with a message:
@@ -65,8 +97,9 @@ public struct ALifeServerClient: Sendable {
         return try JSONDecoder().decode(Upload.self, from: await perform(request))
     }
 
-    /// Where a file handed over in a session's conversation can be fetched
-    /// from, for as long as the conversation lasts.
+    /// Where a file handed over in a session's conversation is, for as long
+    /// as the conversation lasts. Fetching it from this address alone is
+    /// refused by a server that wants its access token: use `uploadedFile`.
     public func uploadURL(_ uploadID: String, in sessionID: String) -> URL {
         baseURL.appendingPathComponent(path(sessionID, "uploads", uploadID))
     }
@@ -144,6 +177,21 @@ public struct ALifeServerClient: Sendable {
         return try await EventStreamConnection<Lot>().open(request, configuration: urlSession.configuration)
     }
 
+    /// Puts down a blueprint: keeps `request.area` for a new building,
+    /// pushes aside what is in the way as `request.moves` says, and tells the
+    /// Builder to build it exactly there. Answers with the blueprint. A 409
+    /// if it can't go there, or the lot has changed since the moves were
+    /// worked out (see `MakeRoom`), and nothing changes.
+    public func drawBlueprint(_ request: DrawBlueprintRequest) async throws -> Blueprint {
+        try JSONDecoder().decode(Blueprint.self, from: await send("POST", "/v1/lot/blueprints", body: request))
+    }
+
+    /// Tears up a blueprint, so its tiles are free again, and tells the
+    /// Builder not to build it. A 404 if it was built or torn up already.
+    public func tearUpBlueprint(_ blueprintID: String) async throws {
+        try await send("DELETE", "/v1/lot/blueprints/\(blueprintID)")
+    }
+
     /// Follows who is on the lot: the server sends the roster as it is now,
     /// then again each time an agent joins or leaves. Returns once the server
     /// has accepted the connection.
@@ -194,6 +242,14 @@ public struct ALifeServerClient: Sendable {
         baseURL.appendingPathComponent("v1/voice", isDirectory: true)
     }
 
+    /// The request for one of the voice model's files, by its path in the
+    /// bundle (`bundle.json`, or one of the files it lists), with the access
+    /// token on it. Whoever downloads the model uses this rather than
+    /// `voiceModelURL` alone.
+    public func voiceModelRequest(_ path: String) -> URLRequest {
+        makeRequest("GET", "/v1/voice/" + path)
+    }
+
     // MARK: Plumbing
 
     /// `/v1/sessions/{id}`, then `components`.
@@ -211,6 +267,7 @@ public struct ALifeServerClient: Sendable {
         if !query.isEmpty { components.queryItems = query }
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         return request
     }
 
@@ -330,5 +387,18 @@ private final class EventStreamConnection<Element: Decodable & Sendable>: NSObje
         }
         events = nil
         session.finishTasksAndInvalidate() // the session holds its delegate until then
+    }
+}
+
+/// What a server says about itself at `GET /health`, which it says to anyone.
+public struct ServerHealth: Decodable, Equatable, Sendable {
+    public let status: String?
+    /// Whether the server wants its access token. `nil` from servers from
+    /// before they had one, which want none.
+    public let tokenRequired: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case tokenRequired = "token_required"
     }
 }

@@ -29,6 +29,23 @@ public enum StopReason: String, Codable, Sendable {
     }
 }
 
+/// How a message from you got to the character, when it wasn't typed into
+/// the app's own message field. It only changes how the message is shown
+/// ("You, through Siri"); the speaker is still you.
+public enum MessageOrigin: String, Codable, Sendable {
+    /// Through Siri, Shortcuts, Spotlight or the Action button, so what was
+    /// said may have been misheard.
+    case siri
+    /// Through the share sheet.
+    case share
+    /// A value this version doesn't know.
+    case unknown
+
+    public init(from decoder: Decoder) throws {
+        self = MessageOrigin(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
 /// One line of the conversation in a session.
 public struct Message: Codable, Identifiable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
@@ -44,16 +61,37 @@ public struct Message: Codable, Identifiable, Equatable, Sendable {
     /// message, from a*life rather than from you.
     public static let aLife = "a*life"
 
+    /// The speaker of what you say yourself.
+    public static let you = "You"
+
     public let id: String
     public let kind: Kind
     public let speaker: String
     public let text: String
+    /// How it got to the character, if not through the app's own message
+    /// field. Left out when it did, and by servers from before it was said.
+    public let via: MessageOrigin?
 
-    public init(id: String = UUID().uuidString, kind: Kind, speaker: String, text: String) {
+    public init(id: String = UUID().uuidString, kind: Kind, speaker: String, text: String, via: MessageOrigin? = nil) {
         self.id = id
         self.kind = kind
         self.speaker = speaker
         self.text = text
+        self.via = via
+    }
+
+    /// Who to say said it: the speaker, but for something you said through
+    /// Siri or the share sheet, "You, through Siri" or "You, through the
+    /// share sheet", so that if Siri misheard you, the odd words make sense
+    /// when you read them back. An origin this version doesn't know is just
+    /// "You".
+    public var shownSpeaker: String {
+        guard speaker == Self.you else { return speaker }
+        switch via {
+        case .siri: return "You, through Siri"
+        case .share: return "You, through the share sheet"
+        case .unknown, nil: return speaker
+        }
     }
 }
 
@@ -426,14 +464,24 @@ public struct SendMessageRequest: Codable, Equatable, Sendable {
     /// /v1/sessions/{id}/uploads`), in order. Left out when there are none,
     /// so servers from before uploads read it as ever.
     public var attachments: [String]
+    /// An id the sender chose for the message, a UUID. The server gives the
+    /// message this id, and if a message with it is already in the
+    /// conversation, adds nothing, so a send that is tried again never says
+    /// it twice. Left out when `nil`, and the server chooses.
+    public var id: String?
+    /// How the message got here, if not through the app's own message field.
+    /// Left out when `nil`; older servers ignore it.
+    public var via: MessageOrigin?
 
-    public init(text: String, attachments: [String] = []) {
+    public init(text: String, attachments: [String] = [], id: String? = nil, via: MessageOrigin? = nil) {
         self.text = text
         self.attachments = attachments
+        self.id = id
+        self.via = via
     }
 
     enum CodingKeys: String, CodingKey {
-        case text, attachments
+        case text, attachments, id, via
     }
 
     public init(from decoder: Decoder) throws {
@@ -441,6 +489,8 @@ public struct SendMessageRequest: Codable, Equatable, Sendable {
         // Only attachments, and no text, is fine too.
         text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
         attachments = try container.decodeIfPresent([String].self, forKey: .attachments) ?? []
+        id = try container.decodeIfPresent(String.self, forKey: .id)
+        via = try container.decodeIfPresent(MessageOrigin.self, forKey: .via)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -449,6 +499,8 @@ public struct SendMessageRequest: Codable, Equatable, Sendable {
         if !attachments.isEmpty {
             try container.encode(attachments, forKey: .attachments)
         }
+        try container.encodeIfPresent(id, forKey: .id)
+        try container.encodeIfPresent(via, forKey: .via)
     }
 }
 
@@ -497,5 +549,25 @@ public struct ModelChoiceRequest: Codable, Equatable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         // Said even when it's nil, which means the agents file's.
         try container.encode(model, forKey: .model)
+    }
+}
+
+/// What `POST /v1/sessions/{id}/messages` answers with (`202`): which
+/// message it made of what was sent, and the conversation it is in. Older
+/// servers answer with nothing, so a client reads it if it is there.
+public struct SentMessage: Codable, Equatable, Sendable {
+    /// The message's id: the one the sender chose, or the one the server
+    /// made. Left out for files sent with no text, which make no message.
+    public var messageID: String?
+    public var conversationID: String?
+
+    public init(messageID: String? = nil, conversationID: String? = nil) {
+        self.messageID = messageID
+        self.conversationID = conversationID
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case messageID = "message_id"
+        case conversationID = "conversation_id"
     }
 }

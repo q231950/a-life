@@ -215,6 +215,10 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
     /// The character's colour, as `#RRGGBB`: the shirt it wears on the lot,
     /// which its helpers wear too. `nil` leaves it to the front end.
     public var color: String?
+    /// What the character is for, in a line, such as "Builds, changes and pulls
+    /// down buildings on the lot": the agents file's `about`. `nil` if it
+    /// has none, and from servers from before agents had one.
+    public var about: String?
     /// The conversation going on in the session. Starting the session over
     /// begins a new one.
     public var conversationID: String?
@@ -254,10 +258,11 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
     /// Sequence number of the last event applied.
     public var lastSeq = 0
 
-    public init(id: String, name: String, color: String? = nil) {
+    public init(id: String, name: String, color: String? = nil, about: String? = nil) {
         self.id = id
         self.name = name
         self.color = color
+        self.about = about
     }
 
     public mutating func apply(_ envelope: EventEnvelope) {
@@ -267,7 +272,7 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
             // new conversation says so again straight after. The model is
             // the character's, not the conversation's, so it stays.
             let (model, fileModel) = (model, fileModel)
-            self = SessionState(id: id, name: name, color: color)
+            self = SessionState(id: id, name: name, color: color, about: about)
             self.conversationID = conversationID
             self.model = model
             self.fileModel = fileModel
@@ -337,7 +342,7 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, color, status, activity, messages, approvals, conversation, subagents, context, model
+        case id, name, color, about, status, activity, messages, approvals, conversation, subagents, context, model
         case fileModel = "file_model"
         case autoApprove = "auto_approve"
         case conversationID = "conversation_id"
@@ -352,6 +357,7 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
         name = try container.decode(String.self, forKey: .name)
         // Servers from before characters had colours don't send one.
         color = try container.decodeIfPresent(String.self, forKey: .color)
+        about = try container.decodeIfPresent(String.self, forKey: .about)
         conversationID = try container.decodeIfPresent(String.self, forKey: .conversationID)
         status = try container.decode(RunStatus.self, forKey: .status)
         stopReason = try container.decodeIfPresent(StopReason.self, forKey: .stopReason)
@@ -391,6 +397,7 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
         try container.encodeIfPresent(color, forKey: .color)
+        try container.encodeIfPresent(about, forKey: .about)
         try container.encodeIfPresent(conversationID, forKey: .conversationID)
         try container.encode(status, forKey: .status)
         try container.encodeIfPresent(stopReason, forKey: .stopReason)

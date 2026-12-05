@@ -119,8 +119,11 @@ public final class AgentSession {
     /// If a file is too big, or can't be uploaded, nothing is sent, and
     /// `lastError` says which file and why. Returns whether it was sent, so
     /// the draft and the attachments can stay if it wasn't.
+    /// `id` and `via` are as for `ALifeServerClient.sendMessage`.
     @discardableResult
-    public func send(_ text: String, attachments: [PendingAttachment] = []) async -> Bool {
+    public func send(
+        _ text: String, attachments: [PendingAttachment] = [], id messageID: String? = nil, via: MessageOrigin? = nil
+    ) async -> Bool {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return false }
         if let tooBig = attachments.first(where: { Upload.isTooBig($0.data.count) }) {
@@ -143,7 +146,7 @@ public final class AgentSession {
                 return false
             }
         }
-        await perform { try await $0.sendMessage(text, attachments: ids, to: self.id) }
+        await perform { _ = try await $0.sendMessage(text, attachments: ids, id: messageID, via: via, to: self.id) }
         return lastError == nil
     }
 
@@ -158,8 +161,9 @@ public final class AgentSession {
         lastError = "Couldn't read “\(filename)”: \(error.localizedDescription)"
     }
 
-    /// Where a file handed over in this conversation can be fetched from,
-    /// or `nil` while there's no server.
+    /// Where a file handed over in this conversation is, or `nil` while
+    /// there's no server. A server that wants its access token refuses a
+    /// fetch from this address alone: use `contents(of:)`.
     public func url(of upload: Upload) -> URL? {
         client?.uploadURL(upload.id, in: id)
     }

@@ -25,6 +25,10 @@ struct Character: Equatable, Sendable {
     /// Where the character's session works: on the lot, on a*life itself, or
     /// on a project of your own.
     let workspace: Workspace
+    /// What the character is for, in a line, such as "Builds, changes and pulls
+    /// down buildings on the lot". Siri, Spotlight and the front ends say it
+    /// to help pick who to hand a task to. `nil` if the agent has none.
+    var about: String? = nil
     /// Who the character is, added to Claude Code's own system prompt.
     let role: String
     /// The helper the character sends off to do its work: a Claude Code
@@ -721,6 +725,7 @@ private struct AgentEntry: Decodable {
         case worksIn = "works_in"
         case project
         case changesThings = "changes_things"
+        case about
         case role, helper
     }
 
@@ -771,6 +776,10 @@ private struct AgentEntry: Decodable {
             workspace = .project(Project(id: id, source: project.source))
         }
 
+        var about = try container.optional(String.self, .about)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if about?.isEmpty == true { throw FieldError(container.codingPath + [CodingKeys.about], "is empty. Leave it out, or say what the agent is for in a line.") }
+        if let line = about, line.contains("\n") { about = line.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
+
         character = Character(
             id: id,
             name: try container.text(.name),
@@ -779,6 +788,7 @@ private struct AgentEntry: Decodable {
             permissionMode: permissionMode,
             model: model,
             workspace: workspace,
+            about: about,
             role: try container.text(.role),
             helper: try container.decode(HelperEntry.self, forKey: .helper).helper
         )

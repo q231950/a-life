@@ -61,6 +61,43 @@ final class LotTests: XCTestCase {
         XCTAssertEqual(decoded.items.first?.area, LotArea(x: 40, y: 30, width: 3, depth: 1))
     }
 
+    func testBlueprintsTravelWithTheLot() throws {
+        let blueprint = Blueprint(
+            id: "B1", kind: "restaurant", name: "Luigi's", file: "buildings/luigis.md",
+            area: LotArea(x: 38, y: 22, width: 5, depth: 4)
+        )
+        let lot = Lot(revision: 4, blueprints: [blueprint])
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: JSONEncoder().encode(lot)) as? [String: Any])
+        let sent = try XCTUnwrap((json["blueprints"] as? [[String: Any]])?.first)
+        XCTAssertEqual(sent["file"] as? String, "buildings/luigis.md")
+        XCTAssertEqual((sent["area"] as? [String: Any])?["width"] as? Int, 5)
+        XCTAssertEqual(try JSONDecoder().decode(Lot.self, from: JSONEncoder().encode(lot)), lot)
+
+        // From a server from before there were blueprints.
+        let older = try JSONDecoder().decode(Lot.self, from: Data(#"{"revision":2,"items":[],"problems":[]}"#.utf8))
+        XCTAssertEqual(older, Lot(revision: 2))
+        XCTAssertEqual(older.blueprints, [])
+    }
+
+    func testARequestForABlueprintSaysWhatMoves() throws {
+        let request = DrawBlueprintRequest(
+            kind: "cafe", name: "Bean there", area: LotArea(x: 2, y: 2, width: 4, depth: 4),
+            moves: ["garden/roses.md": LotArea(x: 6, y: 2, width: 3, depth: 1)]
+        )
+        XCTAssertEqual(try JSONDecoder().decode(DrawBlueprintRequest.self, from: JSONEncoder().encode(request)), request)
+    }
+
+    func testEachBuildingHasAUsualSize() {
+        XCTAssertTrue(LotItem.Building.shed.usualSize == (width: 2, depth: 2))
+        XCTAssertTrue(LotItem.Building.restaurant.usualSize == (width: 5, depth: 4))
+        XCTAssertTrue(LotItem.Building.barn.usualSize == (width: 13, depth: 5))
+        for building in LotItem.Building.allCases {
+            let size = building.usualSize
+            XCTAssertTrue((1...LotPlan.largestSide).contains(size.width), building.name)
+            XCTAssertTrue((1...LotPlan.largestSide).contains(size.depth), building.name)
+        }
+    }
+
     func testACategoryFromALaterVersionIsUnknown() throws {
         let json = #"{"id":"ponds/duck.md","category":"pond","kind":"duck pond","name":"Duck pond","x":1,"y":2,"width":3,"depth":3}"#
         let item = try JSONDecoder().decode(LotItem.self, from: Data(json.utf8))

@@ -497,6 +497,37 @@ final class ServerConnectionTests: XCTestCase {
         server.disconnect()
     }
 
+    func testPutsDownAndTearsUpBlueprints() async throws {
+        let (server, _) = makeConnection()
+        server.connect()
+        await wait(for: "live") { server.phase == .live }
+
+        let request = DrawBlueprintRequest(
+            kind: "restaurant", name: "Luigi's", area: LotArea(x: 38, y: 22, width: 5, depth: 4),
+            moves: ["garden/roses.md": LotArea(x: 43, y: 22, width: 3, depth: 1)]
+        )
+        let blueprint = try await server.drawBlueprint(request)
+        XCTAssertEqual(blueprint.name, "Luigi's")
+        XCTAssertEqual(blueprint.area, request.area)
+        let drawn = try XCTUnwrap(StubServer.requests.last { $0.url.path == "/v1/lot/blueprints" })
+        XCTAssertEqual(drawn.method, "POST")
+        XCTAssertEqual(try JSONDecoder().decode(DrawBlueprintRequest.self, from: XCTUnwrap(drawn.body)), request)
+
+        try await server.tearUpBlueprint(blueprint.id)
+        XCTAssertTrue(StubServer.requests.contains { $0.method == "DELETE" && $0.url.path == "/v1/lot/blueprints/\(blueprint.id)" })
+
+        // The lot changed meanwhile.
+        StubServer.failPosts = (409, "The lot changed while you were placing it; have another look.")
+        do {
+            try await server.drawBlueprint(request)
+            XCTFail("The blueprint went down")
+        } catch {
+            XCTAssertTrue(ServerConnection.isConflict(error), "\(error)")
+        }
+        XCTAssertFalse(ServerConnection.isConflict(ALifeClientError.server(status: 404, reason: "Not Found")))
+        server.disconnect()
+    }
+
     func testAServerWithoutALotStillHasItsSessionsFollowed() async throws {
         let (server, _) = makeConnection()
         StubServer.hasLot = false
@@ -704,6 +735,8 @@ final class StubServer: URLProtocol, @unchecked Sendable {
         let method: String
         let url: URL
         let body: Data?
+        /// What the request said in its `Authorization` header.
+        var authorization: String? = nil
     }
 
     private static let lock = NSLock()
@@ -720,6 +753,9 @@ final class StubServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var _hasInit = true
     nonisolated(unsafe) private static var _lot = Lot()
     nonisolated(unsafe) private static var _usage = Usage()
+    nonisolated(unsafe) private static var _requiredToken: String?
+    nonisolated(unsafe) private static var _answersWithSentMessage = false
+    nonisolated(unsafe) private static var _hasAgents = true
 
     static var requests: [Recorded] { lock.withLock { _requests } }
     /// The sessions as the server has them, which `GET /v1/init` and
@@ -780,6 +816,28 @@ final class StubServer: URLProtocol, @unchecked Sendable {
         set { lock.withLock { _usage = newValue } }
     }
 
+    /// The access token it wants, as `Authorization: Bearer`: every request
+    /// but `GET /health` without it is answered with 401. `nil` for a server
+    /// that wants none.
+    static var requiredToken: String? {
+        get { lock.withLock { _requiredToken } }
+        set { lock.withLock { _requiredToken = newValue } }
+    }
+
+    /// Whether it answers `GET /v1/agents`, as servers from before it was
+    /// offered don't.
+    static var hasAgents: Bool {
+        get { lock.withLock { _hasAgents } }
+        set { lock.withLock { _hasAgents = newValue } }
+    }
+
+    /// Whether it answers a message with `{"message_id", "conversation_id"}`
+    /// as servers do now, rather than with nothing, as older ones did.
+    static var answersWithSentMessage: Bool {
+        get { lock.withLock { _answersWithSentMessage } }
+        set { lock.withLock { _answersWithSentMessage = newValue } }
+    }
+
     /// Whether it says it sends notifications when a device registers.
     static var pushEnabled: Bool {
         get { lock.withLock { _pushEnabled } }
@@ -800,6 +858,9 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             _hasInit = true
             _lot = Lot()
             _usage = Usage()
+            _requiredToken = nil
+            _answersWithSentMessage = false
+            _hasAgents = true
         }
     }
 
@@ -874,9 +935,14 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             input.close()
             body = data
         }
-        Self.lock.withLock { Self._requests.append(Recorded(method: method, url: url, body: body)) }
+        let authorization = request.value(forHTTPHeaderField: "Authorization")
+        Self.lock.withLock { Self._requests.append(Recorded(method: method, url: url, body: body, authorization: authorization)) }
 
-        if method == "GET", url.path == "/v1/lot/events", !Self.hasLot {
+        if method == "GET", url.path == "/health" {
+            respond(200, body: #"{"status":"ok","token_required":\#(Self.requiredToken != nil)}"#)
+        } else if let token = Self.requiredToken, authorization != "Bearer \(token)" {
+            respond(401, body: #"{"error":true,"reason":"This server needs its access token."}"#)
+        } else if method == "GET", url.path == "/v1/lot/events", !Self.hasLot {
             respond(404, body: #"{"error":true,"reason":"Not Found"}"#)
         } else if method == "GET", url.path == "/v1/usage/events", !Self.hasUsage {
             respond(404, body: #"{"error":true,"reason":"Not Found"}"#)
@@ -904,8 +970,21 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             } else {
                 respond(404, body: #"{"error":true,"reason":"Not Found"}"#)
             }
+        } else if method == "GET", url.path == "/v1/agents" {
+            if Self.hasAgents {
+                respond(200, body: String(decoding: try! JSONEncoder().encode(Self.roster.map { AgentSummary($0) }), as: UTF8.self))
+            } else {
+                respond(404, body: #"{"error":true,"reason":"Not Found"}"#)
+            }
         } else if method == "GET", url.path == "/v1/sessions" {
             respond(200, body: String(decoding: try! JSONEncoder().encode(Self.roster), as: UTF8.self))
+        } else if method == "GET", url.pathComponents.count == 4, url.path.hasPrefix("/v1/sessions/") {
+            // One session, as it is now.
+            if let state = Self.roster.first(where: { $0.id == url.lastPathComponent }) {
+                respond(200, body: String(decoding: try! JSONEncoder().encode(state), as: UTF8.self))
+            } else {
+                respond(404, body: #"{"error":true,"reason":"No such session"}"#)
+            }
         } else if method == "PUT", url.path.hasPrefix("/v1/devices/") {
             // Each address is a server of its own, with its host for its id.
             respond(200, body: #"{"server_id":"\#(url.host ?? "")","push_enabled":\#(Self.pushEnabled)}"#)
@@ -913,6 +992,16 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             respond(204, body: "")
         } else if let failure = Self.failPosts {
             respond(failure.status, body: #"{"error":true,"reason":"\#(failure.reason)"}"#)
+        } else if method == "POST", url.path.hasSuffix("/messages"), Self.answersWithSentMessage {
+            let sent = body.flatMap { try? JSONDecoder().decode(SendMessageRequest.self, from: $0) }
+            respond(202, body: #"{"message_id":"\#(sent?.id ?? "made-up")","conversation_id":"c-stub"}"#)
+        } else if method == "POST", url.path == "/v1/lot/blueprints" {
+            // Kept as asked, under an id of its own, as the server does.
+            let asked = try! JSONDecoder().decode(DrawBlueprintRequest.self, from: body ?? Data())
+            let blueprint = Blueprint(id: "blueprint-\(Self.requests.count)", kind: asked.kind, name: asked.name ?? asked.kind, file: "buildings/\(asked.kind).md", area: asked.area)
+            respond(200, body: String(decoding: try! JSONEncoder().encode(blueprint), as: UTF8.self))
+        } else if method == "DELETE", url.path.hasPrefix("/v1/lot/blueprints/") {
+            respond(204, body: "")
         } else if method == "POST", url.path.hasSuffix("/uploads") {
             // Kept under an id of its own, as the server does.
             let filename = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "filename" }?.value ?? "upload"

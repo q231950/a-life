@@ -16,6 +16,8 @@ public final class ServerConnection {
     public enum Phase: Equatable, Sendable {
         /// No server address stored yet.
         case needsServer
+        /// The server wants its access token, and there is none or it is wrong.
+        case needsToken
         case disconnected
         case connecting
         /// Up to date and following every session.
@@ -26,6 +28,11 @@ public final class ServerConnection {
 
     public private(set) var phase: Phase = .disconnected
     public private(set) var serverURL: URL?
+    /// The access token stored for this server, if any.
+    public private(set) var accessToken: String?
+    /// Whether the server says it wants an access token: `nil` until it has
+    /// said, and from servers from before they had one, which want none.
+    public private(set) var tokenRequired: Bool?
     /// One per character, in the order the server lists them.
     public private(set) var sessions: [AgentSession] = []
     /// What the characters have built and planted on the lot. Empty until
@@ -49,19 +56,34 @@ public final class ServerConnection {
     public let log: EventLog
 
     @ObservationIgnored private let serverURLStore: any ServerURLStoring
+    @ObservationIgnored private let accessTokenStore: any AccessTokenStoring
     @ObservationIgnored private let urlSession: URLSession
     @ObservationIgnored private var client: ALifeServerClient?
     @ObservationIgnored private var runTask: Task<Void, Never>?
 
     public init(
         serverURLStore: any ServerURLStoring = UserDefaultsServerURLStore(),
+        accessTokenStore: any AccessTokenStoring = InMemoryAccessTokenStore(),
         urlSession: URLSession = .shared,
         logSeenStore: any LogSeenStoring = UserDefaultsLogSeenStore()
     ) {
         self.serverURLStore = serverURLStore
+        self.accessTokenStore = accessTokenStore
         self.urlSession = urlSession
         log = EventLog(seenStore: logSeenStore)
         serverURL = serverURLStore.load()
+        accessToken = serverURL.flatMap { accessTokenStore.load(for: $0) }
+    }
+
+    /// A client for the server at `url`, with the access token stored for
+    /// it, on this connection's `URLSession` unless `urlSession` is given.
+    public func client(for url: URL, urlSession: URLSession? = nil) -> ALifeServerClient {
+        ALifeServerClient(baseURL: url, token: accessTokenStore.load(for: url), urlSession: urlSession ?? self.urlSession)
+    }
+
+    /// A client for the server this connection is set to, if it has one.
+    public var serverClient: ALifeServerClient? {
+        serverURL.map { client(for: $0) }
     }
 
     /// Where the server offers the voice model the characters speak with,
@@ -85,7 +107,7 @@ public final class ServerConnection {
             phase = .needsServer
             return
         }
-        let client = ALifeServerClient(baseURL: serverURL, urlSession: urlSession)
+        let client = self.client(for: serverURL)
         self.client = client
         phase = .connecting
         runTask = Task { [weak self] in await self?.run(client) }
@@ -115,6 +137,8 @@ public final class ServerConnection {
         }
         serverURLStore.save(url)
         serverURL = url
+        accessToken = url.flatMap { accessTokenStore.load(for: $0) }
+        tokenRequired = nil
         disconnect()
         sessions = []
         lot = Lot()
@@ -124,6 +148,43 @@ public final class ServerConnection {
         log.clear()
         connect()
         return true
+    }
+
+    /// Stores the access token for the server this connection is set to, and
+    /// connects again with it. An empty string forgets the stored one. Does
+    /// nothing without a server.
+    public func setAccessToken(_ text: String) {
+        guard let serverURL else { return }
+        let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        accessTokenStore.save(token.isEmpty ? nil : token, for: serverURL)
+        accessToken = token.isEmpty ? nil : token
+        connect()
+    }
+
+    // MARK: Blueprints
+
+    /// Puts down a blueprint for a new building, for every front end: see
+    /// `ALifeServerClient.drawBlueprint(_:)`. It shows on the lot once the
+    /// lot comes back with it. Throws if there's no server, or the server
+    /// refuses it, such as with a 409 when the lot has changed.
+    @discardableResult
+    public func drawBlueprint(_ request: DrawBlueprintRequest) async throws -> Blueprint {
+        guard let client else { throw ALifeClientError.server(status: 0, reason: "Not connected to a server") }
+        return try await client.drawBlueprint(request)
+    }
+
+    /// Tears up a blueprint, for every front end: see
+    /// `ALifeServerClient.tearUpBlueprint(_:)`.
+    public func tearUpBlueprint(_ blueprintID: String) async throws {
+        guard let client else { throw ALifeClientError.server(status: 0, reason: "Not connected to a server") }
+        try await client.tearUpBlueprint(blueprintID)
+    }
+
+    /// Whether the lot changed under a blueprint that was being put down,
+    /// as the server says with a 409: its place should be worked out again.
+    public nonisolated static func isConflict(_ error: Error) -> Bool {
+        guard let error = error as? ALifeClientError, case .server(let status, _) = error else { return false }
+        return status == 409
     }
 
     /// Starts every session over, for every front end.
@@ -136,6 +197,10 @@ public final class ServerConnection {
     // MARK: Following the sessions
 
     private func run(_ client: ALifeServerClient) async {
+        // Whether the server wants a token, which it says to anyone.
+        Task { [weak self] in
+            if let health = try? await client.health() { self?.tokenRequired = health.tokenRequired ?? false }
+        }
         var delay: UInt64 = 1
         while !Task.isCancelled {
             var reason = "The server closed the connection."
@@ -214,6 +279,11 @@ public final class ServerConnection {
             } catch is RosterChanged {
                 // An agent joined or left: take everything on again at once.
                 continue
+            } catch ALifeClientError.server(status: 401, reason: _) {
+                // No use trying again until there is another token.
+                if Task.isCancelled { return }
+                phase = .needsToken
+                return
             } catch {
                 reason = error.localizedDescription
             }
