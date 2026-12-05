@@ -34,12 +34,14 @@ struct ErrandEntity: AppEntity {
 
     /// `progress` is how it is getting on, if that has been looked up.
     init(_ errand: Errand, progress: ErrandProgress? = nil) {
+        // The plain stored properties first: setting a `@Property` goes
+        // through `self`, which has to be whole by then.
         id = errand.id
         sessionID = errand.sessionID
+        sentAt = errand.sentAt
         agentName = errand.agentName
         task = errand.task
         summary = errand.title
-        sentAt = errand.sentAt
         self.progress = progress?.sentence(agent: errand.agentName, task: errand.title, time: IntentServices.time)
             ?? "Sent to \(errand.agentName)."
         isOver = progress?.isOver ?? false

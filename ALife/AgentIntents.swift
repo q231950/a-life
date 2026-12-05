@@ -1,5 +1,6 @@
 import ALifeClient
 import AppIntents
+import UniformTypeIdentifiers
 
 /// "Send an agent on a task in a*life", "Give the Builder a task", "Ask the
 /// Builder in a*life": hands a task to one of the characters on the lot,
@@ -100,7 +101,7 @@ struct SendAgentOnTaskIntent: AppIntent {
 
 /// Opens a character's conversation in the app: from "Open the Builder", a
 /// card's Open button, Spotlight and Shortcuts.
-struct OpenAgentIntent: OpenIntent, TargetContentProvidingIntent {
+struct OpenAgentIntent: OpenIntent {
     static let title: LocalizedStringResource = "Open an Agent"
     static let description = IntentDescription("Opens a character's conversation in a*life.")
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
@@ -115,8 +116,8 @@ struct OpenAgentIntent: OpenIntent, TargetContentProvidingIntent {
         self.target = target
     }
 
-    /// When the app handles it itself (`onAppIntentExecution` in `WorldView`)
-    /// this isn't called; otherwise it asks the router, as a tapped
+    /// When the app handles it itself (`onAppIntentExecution` in `WorldView`,
+    /// iOS only) this isn't called; otherwise it asks the router, as a tapped
     /// notification does.
     @MainActor
     func perform() async throws -> some IntentResult {
@@ -124,3 +125,9 @@ struct OpenAgentIntent: OpenIntent, TargetContentProvidingIntent {
         return .result()
     }
 }
+
+// TargetContentProvidingIntent, and with it `onAppIntentExecution`, is
+// unavailable on macOS: there `perform()` does the opening.
+#if !os(macOS)
+extension OpenAgentIntent: TargetContentProvidingIntent {}
+#endif

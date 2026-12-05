@@ -78,9 +78,12 @@ struct WorldView: View {
             await followOpening()
         }
         // Siri, Shortcuts and Spotlight opening a character's conversation.
+        // Not on macOS, where the intent's own `perform()` opens it.
+        #if !os(macOS)
         .onAppIntentExecution(OpenAgentIntent.self) { intent in
             router?.open(session: intent.target.id)
         }
+        #endif
         .onChange(of: speakers) { _, speakers in
             narrator?.listen(to: speakers, inEarshot: world?.residentsInEarshot() ?? [])
         }

@@ -181,7 +181,11 @@ struct StopAgentIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         try await requestConfirmation(
-            actionName: .custom(acceptTitle: "Stop", denyTitle: "Keep going"),
+            actionName: .custom(
+                acceptLabel: "Stop", acceptAlternatives: [],
+                denyLabel: "Keep going", denyAlternatives: [],
+                destructive: true
+            ),
             dialog: IntentDialog(stringLiteral: "Stop \(agent.name)? It will drop whatever it is doing, not only your task.")
         )
         do {

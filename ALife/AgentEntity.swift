@@ -25,13 +25,15 @@ struct AgentEntity: AppEntity {
     var isOnTheLot: Bool
 
     init(id: String, name: String, about: String? = nil, color: String? = nil, status: String = "Free", asOf: Date? = nil, isOnTheLot: Bool = true) {
+        // The plain stored properties first: setting a `@Property` goes
+        // through `self`, which has to be whole by then.
         self.id = id
-        self.name = name
-        self.about = about
         self.color = color
         self.status = status
         self.asOf = asOf
         self.isOnTheLot = isOnTheLot
+        self.name = name
+        self.about = about
     }
 
     init(_ agent: LotAgent, asOf: Date? = nil, isOnTheLot: Bool = true) {
