@@ -62,11 +62,12 @@ Mac app aren't part of this plan.
   `AppGroupServerURLStore`, the token from the shared keychain group, a
   five-second timeout, and `AgentDirectory`'s cache when the server can't
   be reached.
-- **Every intent needs the device unlocked**
+- **Every intent needs the device unlocked today**
   (`authenticationPolicy = .requiresLocalDeviceAuthentication`), since a
   character can run commands and the device holds the server's token. In
-  a car the phone is usually locked in a pocket or a cradle. How CarPlay's
-  Siri treats that is the first thing to find out (see Phase 0).
+  a car the phone is usually locked in a pocket or a cradle, so this
+  changes: the person has decided that all of a*life's intents run with
+  the phone locked (see "Running while locked" and Phase 1).
 - **Notifications.** The server pushes `finished` and `error`
   notifications (`PushNotifier`, `JobSummary`), and `AppDelegate` gives
   them Reply and Open actions (`alife.finished`, `alife.error`), both
@@ -92,6 +93,70 @@ Mac app aren't part of this plan.
 - **The server** needs nothing new for any of this. `GET /v1/agents` is
   small, and the pushes are already there.
 
+## Running while locked
+
+The person asked: "Please update the plan to remove the requirement that
+the phone needs to be unlocked in order to make use of any of the
+intents. Allow them always to trigger."
+
+So every one of a*life's App Intents runs without the phone being
+unlocked, in the car and everywhere else:
+
+- **Each intent says so.** `authenticationPolicy` becomes `.alwaysAllowed`
+  (`IntentAuthenticationPolicy`) on every intent that sets it now:
+
+  | File | Intents |
+  |---|---|
+  | `ALife/TaskIntents.swift` | `CheckOnTaskIntent`, `WaitForTaskIntent`, `ListAgentsIntent`, `StopAgentIntent` |
+  | `ALife/AgentIntents.swift` | `SendAgentOnTaskIntent`, `OpenAgentIntent` |
+
+  The snippet intents in `ALife/IntentSnippets.swift` (`SentTaskSnippet`,
+  `TaskStatusSnippet`, `LotSnippet`) set no policy and so are allowed
+  already; leave them so. Write `.alwaysAllowed` out on the six above
+  rather than dropping the line, so it reads as a decision, not a default.
+- **None of them opens the app on the way.** The five that do the work
+  (sending, checking, waiting, listing, stopping) already run in the
+  background (`supportedModes = .background`, iOS 26's replacement for
+  `openAppWhenRun = false`), and stay so: no `.foreground` mode, no
+  `ForegroundContinuableIntent` hand-off, nothing that asks to bring the
+  app forward, since that is what makes iOS ask for the unlock.
+  `OpenAgentIntent` is the one whose job is opening the app (from "Open
+  the Builder" and a card's Open button). It is allowed too, but showing
+  the app on a locked phone is iOS's to gate, so it isn't one of the
+  car's phrases and nothing in the car relies on it.
+- **What they read is there while locked.** The intents run with the
+  phone locked but after it has been unlocked once since starting up, so
+  everything they need has to use a class that is open then:
+  - The server's token, in the shared keychain group (`AccessToken.swift`
+    in ALifeClient), is saved with
+    `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, which is the
+    "after first unlock" class and right as it is. `SecItemUpdate` only
+    changes the token, not the class, so check that no token was ever
+    saved with a stricter one (`WhenUnlocked`, `WhenPasscodeSet`); if so,
+    set `kSecAttrAccessible` in the update too.
+  - The server address and `AgentDirectory`'s cache in the App Group's
+    `UserDefaults` (`SharedStores.swift`), and the tasks in `errands.json`
+    in the App Group's container (`ErrandStore.swift`), use the system's
+    default file protection, which is `completeUntilFirstUserAuthentication`
+    since `ALife.entitlements` sets no `com.apple.developer.default-data-protection`.
+    Keep it that way: don't add that key with `NSFileProtectionComplete`,
+    and don't write any of these with `.completeFileProtection`. Saying
+    `.completeFileProtectionUntilFirstUserAuthentication` in
+    `FileErrandStore.add` would make it plain.
+  - The same goes for anything new in this plan: the notification service
+    extension (Phase 2) and the widgets (Phase 3) read the same keychain
+    group and App Group.
+- **The trade-off is accepted.** Anyone holding the locked phone, or
+  sitting in the car, can ask Siri to send a character a task, which may
+  run commands on the Mac, or to stop one. The person has chosen that over
+  having to unlock the phone; it isn't an open question.
+
+What doesn't change: the notification actions in `AppDelegate`
+(`alife.finished`'s Reply and Open, `alife.error`'s Open) keep
+`.authenticationRequired`. They aren't intents; in the car, replying goes
+by voice through Phase 2's `INSendMessageIntent`, which, like the App
+Intents, mustn't ask for the unlock.
+
 ## The recommendation
 
 Go voice first, and don't build a CarPlay screen until Apple says yes to
@@ -112,16 +177,11 @@ one.
 ### Phase 0: find out what already works
 
 Before writing any code, drive the app's existing phrases through CarPlay,
-in the Simulator's CarPlay window and in a real car (see Testing), with the
-phone locked and unlocked:
+in the Simulator's CarPlay window and in a real car (see Testing):
 
 - "Who's on the lot in a life?", "How's the Builder getting on in a life?",
   "Give the Builder a task in a life", "Stop the Builder in a life".
 - Does Siri say the dialog in full where it would show a card?
-- Does `requiresLocalDeviceAuthentication` refuse with the phone locked,
-  ask you to unlock it (which you shouldn't while driving), or count the
-  car as unlocked? Apple's documentation doesn't say plainly; this decides
-  how much of Phase 1 is needed.
 - Does "a life" still work as the app's name over the car's microphone?
   `CFBundleSpokenName` and `INAlternativeAppNames` are in
   `ALife-Info.plist` already.
@@ -135,14 +195,12 @@ going on.
 
 Small changes to the intents, all in the app:
 
-- **Who may ask, locked.** If Phase 0 shows that the locked phone stops
-  everything, the choice is the person's (see the open questions). The
-  plan's default: `ListAgentsIntent` and `CheckOnTaskIntent` move to
-  `.requiresAuthentication` (which asks less of a locked phone than
-  `.requiresLocalDeviceAuthentication`), and the two
-  that do something, `SendAgentOnTaskIntent` and `StopAgentIntent`, stay
-  on `.requiresLocalDeviceAuthentication`. Check what each policy really
-  does in CarPlay before deciding.
+- **Make them work while locked.** Every intent moves to
+  `.alwaysAllowed`, as set out in "Running while locked": the four in
+  `TaskIntents.swift` and the two in `AgentIntents.swift`. Then try all
+  four phrases with the phone locked, through CarPlay and on the phone
+  alone, and make sure none asks for the unlock: not for the intent, not
+  for the token, not for the server address or the tasks.
 - **Words for the ear.** In the car the dialog is all there is. Go through
   each intent's dialog for what reads badly aloud: `ListAgentsIntent`
   reads every character, which is long on a full lot, so say the busy ones
@@ -153,7 +211,9 @@ Small changes to the intents, all in the app:
   fifth, "Read me the Builder's reply in a life", could come later if
   Check on a Task's few sentences aren't enough.
 
-Where it goes: `TaskIntents.swift`, `AgentIntents.swift`; the
+Where it goes: `TaskIntents.swift`, `AgentIntents.swift` (and
+`ErrandStore.swift`, `AccessToken.swift` if the protection classes need
+saying outright); the
 sentence-making for the roster goes into ALifeClient (next to
 `ErrandProgress.sentence`, say `AgentListing.spokenSummary`) so it can be
 tested.
@@ -191,7 +251,9 @@ in the car, and lets you reply to by voice.
   only some characters announced; see the open questions.
 
 The extension needs the App Group and the shared keychain group, as the
-app has, and the `PushRoute` decoding that is in ALifeClient already.
+app has, and the `PushRoute` decoding that is in ALifeClient already. It
+runs on a locked phone, as the intents do, and so reads only what is open
+after first unlock. The voice reply mustn't ask for the unlock either.
 
 ### Phase 3: on the CarPlay screen, without an entitlement
 
@@ -200,7 +262,8 @@ When the Siri plan's Phase 4 brings `Activity<ErrandAttributes>` and the
 
 - **The Live Activity** of a task you sent: the character, the task in
   eight words, what it is doing, and "Done" when it is. Keep it legible
-  at CarPlay's size; no buttons that need the phone unlocked.
+  at CarPlay's size; any buttons run the same intents, allowed while
+  locked, and none opens the app.
 - **A widget**: who is on the lot and what each is doing, from
   `AgentDirectory`'s cache, in the families CarPlay shows.
 
@@ -293,8 +356,12 @@ iPhone first."
 
 - `docs/using-the-app.md`: a CarPlay section, what works in the car and
   how to turn on Announce Notifications for CarPlay.
-- `docs/siri.md`: a line in "Before you start" about the car once Phase 0
-  is known, and the car's answers in "If it doesn't work".
+- `docs/siri.md`: "The device has to be unlocked" in "Before you start"
+  goes, replaced by a line saying the phrases work with the phone locked
+  (and that anyone holding it can use them); a line about the car once
+  Phase 0 is known, and the car's answers in "If it doesn't work".
+- `docs/using-the-app.md`: the same for its "only runs on a device that
+  is unlocked" line.
 - `docs/architecture.md`: the new files, `CarBoard` in the ALifeClient
   row, and the notification service extension.
 - `a-life-server/README.md`: `mutable-content` under Push notifications
@@ -336,8 +403,9 @@ iPhone first."
 - Phase 0's findings are written here.
 - In a car, with the phone in a pocket, you can ask who's on the lot and
   how a task is getting on, and hear a short, clear answer.
-- Sending a task and stopping a character work in the car as far as the
-  person decided they should when the phone is locked.
+- Every intent, sending a task and stopping a character included, works
+  in the car and on the phone with the phone locked, without asking for
+  the unlock.
 - A finished job is announced in the car as from the character, and
   replying by voice sends the reply to it.
 - The Live Activity and widget look right on the CarPlay screen, once
@@ -349,21 +417,17 @@ iPhone first."
 
 ## Open questions
 
-1. **The locked phone.** If CarPlay's Siri won't run intents with the
-   phone locked, which may run anyway: none, only those that read (who's
-   on the lot, check on a task), or all of them? Sending a task makes a
-   character run commands; anyone in the car could say it.
-2. **Which characters are announced.** All of them, as the push plan
+1. **Which characters are announced.** All of them, as the push plan
    decided, or a setting for which ones the car reads out (a Focus filter
    "while driving" would fit here, see the Siri plan's "Later, if
    wanted")?
-3. **Asking Apple.** Is it worth asking for the communication entitlement
+2. **Asking Apple.** Is it worth asking for the communication entitlement
    at all, given the app talks to agents and not to people, and the
    chance of a no? Or is it better to stop at Phase 3?
-4. **Reading replies.** Check on a Task reads the first sentences. Should
+3. **Reading replies.** Check on a Task reads the first sentences. Should
    there be a way to hear a whole reply in the car, with the characters'
    own voices (`Voices`), and is that sensible while driving?
-5. **Waiting for you.** A character waiting for an approval is stuck until
+4. **Waiting for you.** A character waiting for an approval is stuck until
    you answer, which in a car may be an hour. Announce those too (the
    push plan's `waiting`, not yet built), even though they can't be
    answered from the car?
@@ -372,9 +436,14 @@ iPhone first."
 
 - **No entitlement.** Apple may not grant one for this app; Phase 4 then
   doesn't happen, and the plan is still worth it through Phases 0 to 3.
-- **Authentication.** If the car can't run the intents with the phone
-  locked and the person keeps them locked down, Siri in the car is little
-  use beyond announcements.
+- **Siri's own lock setting.** The intents allow themselves on a locked
+  phone, but Siri only listens then if "Allow Siri When Locked" is on in
+  Settings; `docs/siri.md` should say so. A phone that hasn't been
+  unlocked since it started can't read the token at all, and the intents
+  should say plainly that it needs unlocking once.
+- **A locked phone can send tasks.** Anyone holding it, or in the car, can
+  have a character run commands on the Mac. The person has accepted this
+  (see "Running while locked").
 - **Announcements are Siri's to decide.** Whether a communication
   notification is read out depends on the person's settings and on Siri;
   the app can only make it eligible.
