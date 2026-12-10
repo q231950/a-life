@@ -54,7 +54,7 @@ The same action, **Send an Agent on a Task**, is in Shortcuts, in Spotlight on t
 - It only runs on a device that is unlocked: a locked iPhone asks you to unlock it first, and a HomePod can't run it at all.
 - It needs Tailscale on, as the app does. Without it Siri says it couldn't reach your a*life server, rather than waiting.
 - A character that waits for you to answer a request takes no task until you have: Siri says so.
-- Siri hears "a*life" as "a life". Siri hears the characters' names as they are on the lot, including an agent the Team Lead added an hour ago, as the app updates them whenever who is on the lot changes.
+- Siri hears "a*life" as "a life". Siri hears the characters' names as they are on the lot, including an agent the Team Lead added an hour ago, as the app updates them whenever who is on the lot changes. Every phrase that names a character works with "the" before the name or without, and with "agent" after it or without: "Ask Builder", "Ask the Builder", "Ask Builder agent" or "Ask the Builder agent".
 
 You can follow a task afterwards, too, without opening the lot:
 

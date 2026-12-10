@@ -32,6 +32,8 @@ If you don't say who, Siri asks "Who should do it?", and then what they should d
 
 In the conversation, the task shows as from "You, through Siri", and the character is told that Siri may have misheard you.
 
+Name a character with "the" or without, and with "agent" after the name or without: "Ask Builder", "Ask the Builder", "Ask Builder agent" and "Ask the Builder agent" all work, and the same goes for every phrase that names a character.
+
 Any character on the lot works, including one the Team Lead added a moment ago: the app tells Siri the characters' names whenever who is on the lot changes.
 
 A character that is waiting for you to answer a request takes no task until you have, and Siri says so.
@@ -60,7 +62,7 @@ On an iPhone with an Action button, open Settings, then **Action Button**, swipe
 
 ## If it doesn't work
 
-- **Siri doesn't know the phrase**: open the app once after you install it, and check that you said "in a life".
+- **Siri doesn't know the phrase**: open the app once after you install it, and check that you said "in a life". Siri learns new phrases only when the app is installed, so after an update that adds some, install it again and open it once.
 - **"Couldn't reach your a\*life server. Is Tailscale on?"**: turn Tailscale on, check that the server is running, and check the address in the app's Settings.
 - **"Your a\*life server needs its access token"**: the token in the app's Settings is missing or doesn't match `ALIFE_TOKEN` on the server. Paste the right one in.
 - **"You haven't sent … on a task from this device lately"**: Check on a Task only knows the tasks sent from the device you ask on.
