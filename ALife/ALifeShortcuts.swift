@@ -5,7 +5,11 @@ import AppIntents
 /// parameter, an entity, never free text: hence "Ask the Builder in a*life",
 /// and Siri asking for the task. The characters' names are as they are on
 /// the lot: see `ALifeShortcuts.updateAppShortcutParameters()`, which the
-/// app calls whenever it changes.
+/// app calls whenever it changes. Siri fills a parameter with the name as
+/// it is ("Builder"), and a phrase has to fit what was said closely, so
+/// each phrase that names a character comes as it is, with "the" before
+/// the name and with "agent" after it: "How's the Builder agent getting on
+/// in a*life".
 struct ALifeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -13,7 +17,13 @@ struct ALifeShortcuts: AppShortcutsProvider {
             phrases: [
                 "Send an agent on a task in \(.applicationName)",
                 "Give \(\.$agent) a task in \(.applicationName)",
+                "Give the \(\.$agent) a task in \(.applicationName)",
+                "Give \(\.$agent) agent a task in \(.applicationName)",
+                "Give the \(\.$agent) agent a task in \(.applicationName)",
                 "Ask \(\.$agent) in \(.applicationName)",
+                "Ask the \(\.$agent) in \(.applicationName)",
+                "Ask \(\.$agent) agent in \(.applicationName)",
+                "Ask the \(\.$agent) agent in \(.applicationName)",
             ],
             shortTitle: "Send an Agent",
             systemImageName: "figure.walk"
@@ -22,6 +32,9 @@ struct ALifeShortcuts: AppShortcutsProvider {
             intent: CheckOnTaskIntent(),
             phrases: [
                 "How's \(\.$agent) getting on in \(.applicationName)",
+                "How's the \(\.$agent) getting on in \(.applicationName)",
+                "How's \(\.$agent) agent getting on in \(.applicationName)",
+                "How's the \(\.$agent) agent getting on in \(.applicationName)",
                 "Check on my task in \(.applicationName)",
             ],
             shortTitle: "Check on a Task",
@@ -39,6 +52,9 @@ struct ALifeShortcuts: AppShortcutsProvider {
             intent: StopAgentIntent(),
             phrases: [
                 "Stop \(\.$agent) in \(.applicationName)",
+                "Stop the \(\.$agent) in \(.applicationName)",
+                "Stop \(\.$agent) agent in \(.applicationName)",
+                "Stop the \(\.$agent) agent in \(.applicationName)",
             ],
             shortTitle: "Stop an Agent",
             systemImageName: "stop.circle"
