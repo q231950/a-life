@@ -4,7 +4,8 @@ import RealityKit
 
 /// The Builder's buildings, drawn by their kind: a house has a pitched red
 /// roof and a chimney, a restaurant is of glass with a terrace and a bar
-/// under lanterns upstairs, a cafe has a striped awning, a shop sells barista
+/// under lanterns upstairs, a cafe is a grand old hall of cream stone with
+/// tall round-topped windows and a glass dome, a shop sells barista
 /// coffee machines that shine behind its big windows, an office bands of
 /// windows, a church a spire, a tower is a wind turbine, a barn comes with
 /// its farmyard and horses (see `Barn`), and so on. A kind it doesn't know is
@@ -31,6 +32,10 @@ enum Buildings {
         }
         if let shopfront = style.shopfront {
             addShop(to: building, item: item, style: style, shopfront: shopfront, width: width, depth: depth)
+            return building
+        }
+        if style.isGrandCafe {
+            addCafe(to: building, item: item, style: style, width: width, depth: depth)
             return building
         }
 
@@ -81,9 +86,6 @@ enum Buildings {
             top += addPitchedRoof(to: building, color: color, width: w, depth: d, on: h)
         }
 
-        if let awning = style.awning {
-            addAwning(to: building, color: awning, width: w, depth: d, height: min(0.85, h * 0.75))
-        }
         if style.hasChimney {
             let chimney = ModelEntity(mesh: .generateBox(width: 0.18, height: 0.5, depth: 0.18), materials: [material(PlatformColor(red: 0.55, green: 0.3, blue: 0.25, alpha: 1))])
             chimney.position = [w * 0.28, h + 0.35, -d * 0.15]
@@ -133,8 +135,6 @@ enum Buildings {
         var roof: Roof
         var height: Float
         var door = PlatformColor(red: 0.42, green: 0.27, blue: 0.17, alpha: 1)
-        /// A striped awning over the front, in this colour and white.
-        var awning: PlatformColor?
         var hasWindowBands = false
         var hasChimney = false
         var hasSpire = false
@@ -148,6 +148,9 @@ enum Buildings {
         /// A shop selling barista coffee machines, with big windows and a
         /// band in this colour over its shopfront, drawn by `addShop`.
         var shopfront: PlatformColor?
+        /// A grand old cafe of cream stone with tall round-topped windows
+        /// and a glass dome, drawn by `addCafe`.
+        var isGrandCafe = false
 
         init(walls: PlatformColor, roof: Roof, height: Float) {
             self.walls = walls
@@ -168,8 +171,9 @@ enum Buildings {
                 self.init(walls: rgb(0.96, 0.95, 0.92), roof: .flat(rgb(0.96, 0.95, 0.92)), height: HangoutPlan.restaurantStoreyHeight)
                 isRestaurant = true
             case .cafe:
-                self.init(walls: rgb(0.72, 0.9, 0.82), roof: .flat(rgb(0.38, 0.42, 0.4)), height: 1.0)
-                awning = rgb(0.93, 0.45, 0.6)
+                self.init(walls: rgb(0.9, 0.85, 0.74), roof: .flat(rgb(0.96, 0.93, 0.85)), height: 2.4)
+                door = rgb(0.34, 0.16, 0.1)
+                isGrandCafe = true
             case .shed:
                 self.init(walls: rgb(0.6, 0.45, 0.3), roof: .pitched(rgb(0.38, 0.28, 0.2)), height: 0.8)
             case .shop:
@@ -229,23 +233,264 @@ enum Buildings {
         return span / 2 * squash
     }
 
-    /// A striped awning sloping out over the front.
-    private static func addAwning(to building: Entity, color: PlatformColor, width: Float, depth: Float, height: Float) {
-        let stripes = max(3, Int(width / 0.3))
-        let stripe = width / Float(stripes)
-        let white = material(PlatformColor(white: 0.97, alpha: 1))
-        let awning = Entity()
-        for index in 0..<stripes {
-            let part = ModelEntity(
-                mesh: .generateBox(width: stripe, height: 0.03, depth: 0.45),
-                materials: [index.isMultiple(of: 2) ? material(color) : white]
-            )
-            part.position = [-width / 2 + stripe * (Float(index) + 0.5), 0, 0]
-            awning.addChild(part)
+    /// A grand old cafe of cream stone on `width` by `depth` metres, one tall
+    /// hall like a hotel's palm court, on a plinth: all round, tall windows
+    /// with round tops, framed in mahogany with a brass bar across, under
+    /// stone sills and between pale pilasters with capitals; in the middle
+    /// of the front an arched mahogany door with a fanlight, a round window
+    /// over it and a brass lamp either side; a cornice round the top; and on
+    /// the roof a dome of pale green glass on a drum ringed with round
+    /// windows, leaded and topped with brass. The glass glows gold at night
+    /// (`NightLightsComponent`). The seats inside are `HangoutPlan`'s, where
+    /// the characters sit after work.
+    private static func addCafe(to building: Entity, item: LotItem, style: Style, width: Float, depth: Float) {
+        func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> PlatformColor { PlatformColor(red: r, green: g, blue: b, alpha: 1) }
+        let w = max(width - 0.2, 0.6)
+        let d = max(depth - 0.2, 0.6)
+        let h = style.height
+        let plinth: Float = 0.14
+        let architrave = h - 0.34 // the moulding along the top of the pilasters
+        let roofColor: PlatformColor
+        switch style.roof {
+        case .flat(let color), .pitched(let color):
+            roofColor = color
         }
-        awning.orientation = simd_quatf(angle: 0.35, axis: [1, 0, 0]) // sloping down and out
-        awning.position = [0, height, depth / 2 + 0.2]
-        building.addChild(awning)
+
+        let walls = material(style.walls, roughness: 0.85)
+        let pale = material(roofColor, roughness: 0.7)
+        let base = material(rgb(0.74, 0.7, 0.62), roughness: 0.9)
+        let mahogany = material(style.door, roughness: 0.45)
+        let brass = SimpleMaterial(color: rgb(0.85, 0.66, 0.32), roughness: .float(0.3), isMetallic: true)
+        let lead = material(rgb(0.3, 0.34, 0.32), roughness: 0.4)
+        let warm = UnlitMaterial(color: rgb(1, 0.85, 0.55))
+
+        /// A box `size` across, its middle at `position` in `parent`, or else in the building.
+        func box(_ size: SIMD3<Float>, at position: SIMD3<Float>, _ material: some Material, in parent: Entity? = nil) {
+            let part = ModelEntity(mesh: .generateBox(width: size.x, height: size.y, depth: size.z), materials: [material])
+            part.position = position
+            (parent ?? building).addChild(part)
+        }
+        /// A flat part, `mesh`, facing the front of `parent` at `position`.
+        func flat(_ mesh: MeshResource, at position: SIMD3<Float>, _ material: some Material, in parent: Entity) {
+            let part = ModelEntity(mesh: mesh, materials: [material])
+            part.position = position
+            parent.addChild(part)
+        }
+        /// Glass made by `flatShape`, dark by day and lit gold at night.
+        func glass(_ mesh: MeshResource, at position: SIMD3<Float>, in parent: Entity) {
+            let pane = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: PlatformColor(cafeGlassByDay)), UnlitMaterial(color: PlatformColor(cafeGlassByDay))])
+            pane.position = position
+            pane.components.set(NightLightsComponent(off: cafeGlassByDay, on: cafeGlassAtNight))
+            parent.addChild(pane)
+        }
+        /// A brass ring round a round window `radius` across, facing the front of `parent`.
+        func ring(radius: Float, at position: SIMD3<Float>, in parent: Entity) {
+            let part = ModelEntity(mesh: .generateCylinder(height: 0.025, radius: radius), materials: [brass])
+            part.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0]) // facing the front
+            part.position = position
+            parent.addChild(part)
+        }
+
+        // The walls on a darker plinth, a moulding over the pilasters, and a
+        // cornice of two steps round the top, with a low attic over it.
+        box([w, h, d], at: [0, h / 2, 0], walls)
+        box([w + 0.08, plinth, d + 0.08], at: [0, plinth / 2, 0], base)
+        box([w + 0.1, 0.05, d + 0.1], at: [0, architrave + 0.025, 0], pale)
+        box([w + 0.16, 0.05, d + 0.16], at: [0, h - 0.105, 0], pale)
+        box([w + 0.24, 0.1, d + 0.24], at: [0, h - 0.03, 0], pale)
+        let attic: Float = 0.16
+        box([w - 0.3, attic, d - 0.3], at: [0, h + 0.02 + attic / 2, 0], walls)
+        let roof = h + 0.02 + attic
+
+        // Each side in turn, its front facing out: the front, the right, the
+        // back and the left.
+        let sides: [(angle: Float, at: SIMD3<Float>, span: Float, isFront: Bool)] = [
+            (0, [0, 0, d / 2], w, true),
+            (.pi / 2, [w / 2, 0, 0], d, false),
+            (.pi, [0, 0, -d / 2], w, false),
+            (-.pi / 2, [-w / 2, 0, 0], d, false),
+        ]
+        let sill: Float = 0.34
+        let archTop = architrave - 0.12
+        for side in sides {
+            let face = Entity()
+            face.orientation = simd_quatf(angle: side.angle, axis: [0, 1, 0])
+            face.position = side.at
+            building.addChild(face)
+
+            // An odd number of bays, so the door has the middle one.
+            var bays = max(1, Int(side.span / 0.7))
+            if bays.isMultiple(of: 2) { bays -= 1 }
+            let bay = side.span / Float(bays)
+
+            // A pilaster between the bays and at the corners, with its capital.
+            let shaft = architrave - plinth - 0.07
+            for index in 0...bays {
+                let x = -side.span / 2 + bay * Float(index)
+                box([0.12, shaft, 0.04], at: [x, plinth + shaft / 2, 0.02], pale, in: face)
+                box([0.18, 0.07, 0.07], at: [x, architrave - 0.035, 0.035], pale, in: face)
+            }
+
+            // A tall window with a round top in each bay, the same on every side.
+            let windowWidth = min(bay * 0.56, 0.46)
+            let springing = archTop - windowWidth / 2 - sill // where the round top starts
+            let frame = flatShape(archOutline(width: windowWidth + 0.08, springing: springing + 0.04), materialIndex: 0)
+            let pane = flatShape(archOutline(width: windowWidth, springing: springing))
+            for index in 0..<bays {
+                let x = -side.span / 2 + bay * (Float(index) + 0.5)
+                if side.isFront && index == bays / 2 { continue } // the door
+                flat(frame, at: [x, sill - 0.04, 0.006], mahogany, in: face)
+                glass(pane, at: [x, sill, 0.012], in: face)
+                face.addChild(line(from: [x - windowWidth / 2, sill + springing, 0.016], to: [x + windowWidth / 2, sill + springing, 0.016], thickness: 0.02, brass))
+                box([windowWidth + 0.14, 0.04, 0.06], at: [x, sill - 0.06, 0.03], pale, in: face)
+            }
+            guard side.isFront else { continue }
+
+            // The door: mahogany under a round top, in a stone surround,
+            // with a fanlight, brass handles and a brass bar across.
+            let doorWidth = min(0.5, bay * 0.66)
+            let doorSpringing: Float = 0.85
+            let surround = doorWidth + 0.12
+            flat(flatShape(archOutline(width: surround, springing: doorSpringing + 0.06), materialIndex: 0), at: [0, 0, 0.045], pale, in: face)
+            flat(flatShape(archOutline(width: doorWidth, springing: doorSpringing), materialIndex: 0), at: [0, 0, 0.05], mahogany, in: face)
+            glass(flatShape(archOutline(width: doorWidth - 0.08, springing: 0)), at: [0, doorSpringing, 0.055], in: face)
+            face.addChild(line(from: [-doorWidth / 2, doorSpringing, 0.06], to: [doorWidth / 2, doorSpringing, 0.06], thickness: 0.025, brass))
+            face.addChild(line(from: [0, 0, 0.056], to: [0, doorSpringing, 0.056], thickness: 0.01, brass))
+            let handle = MeshResource.generateSphere(radius: 0.018)
+            for x: Float in [-0.04, 0.04] {
+                flat(handle, at: [x, doorSpringing * 0.5, 0.065], brass, in: face)
+            }
+
+            // A round window over the door, leaded in a cross.
+            let surroundTop = doorSpringing + 0.06 + surround / 2
+            let oculus = min(0.17, (architrave - surroundTop) / 2 - 0.06)
+            if oculus > 0.05 {
+                let middle = SIMD3<Float>(0, (surroundTop + architrave) / 2, 0)
+                ring(radius: oculus + 0.04, at: middle + [0, 0, 0.0125], in: face)
+                glass(flatShape(circleOutline(radius: oculus)), at: middle + [0, 0, 0.03], in: face)
+                face.addChild(line(from: middle + [-oculus, 0, 0.034], to: middle + [oculus, 0, 0.034], thickness: 0.012, brass))
+                face.addChild(line(from: middle + [0, -oculus, 0.034], to: middle + [0, oculus, 0.034], thickness: 0.012, brass))
+            }
+
+            // A brass lamp on the pilaster either side of the door, and their
+            // warm light on the front.
+            let lamp = MeshResource.generateSphere(radius: 0.045)
+            for x in [-bay / 2, bay / 2] {
+                face.addChild(line(from: [x, 0.95, 0.04], to: [x, 1.02, 0.13], thickness: 0.02, brass))
+                flat(lamp, at: [x, 1.06, 0.13], warm, in: face)
+            }
+            let glow = PointLight()
+            glow.light.color = rgb(1, 0.8, 0.55)
+            glow.light.intensity = 1500
+            glow.light.attenuationRadius = 2.5
+            glow.position = [0, 1.1, 0.5]
+            face.addChild(glow)
+        }
+
+        // The dome: a stone drum ringed with round windows, under a brass
+        // band, and pale green glass leaded in ribs and rings, with a brass
+        // finial on top.
+        let radius = min(w, d) * 0.24
+        let drum: Float = 0.26
+        let drumPart = ModelEntity(mesh: .generateCylinder(height: drum, radius: radius), materials: [pale])
+        drumPart.position = [0, roof + drum / 2, 0]
+        building.addChild(drumPart)
+        let porthole: Float = min(0.06, radius * 0.2)
+        let portholeGlass = flatShape(circleOutline(radius: porthole))
+        for index in 0..<8 {
+            let holder = Entity()
+            let angle = Float(index) / 8 * 2 * .pi + .pi / 8 // none straight over the door
+            holder.orientation = simd_quatf(angle: angle, axis: [0, 1, 0])
+            holder.position = [radius * sin(angle), roof + drum / 2, radius * cos(angle)]
+            building.addChild(holder)
+            ring(radius: porthole + 0.02, at: .zero, in: holder)
+            glass(portholeGlass, at: [0, 0, 0.014], in: holder)
+        }
+        let springs = roof + drum
+        let band = ModelEntity(mesh: .generateCylinder(height: 0.07, radius: radius + 0.03), materials: [brass])
+        band.position = [0, springs, 0]
+        building.addChild(band)
+
+        let rise: Float = 0.75 // how much flatter than a half sphere it is
+        let dome = ModelEntity(mesh: .generateSphere(radius: radius - 0.01), materials: [lacquer(rgb(0.7, 0.86, 0.74))])
+        dome.scale = [1, rise, 1]
+        dome.position = [0, springs, 0]
+        building.addChild(dome)
+        // Ribs: a sphere squashed flat is an outline standing just proud of the dome.
+        let ribMesh = MeshResource.generateSphere(radius: radius + 0.004)
+        for index in 0..<4 {
+            let rib = ModelEntity(mesh: ribMesh, materials: [lead])
+            rib.scale = [0.02 / (2 * (radius + 0.004)), rise, 1]
+            rib.orientation = simd_quatf(angle: Float(index) * .pi / 4, axis: [0, 1, 0])
+            rib.position = [0, springs, 0]
+            building.addChild(rib)
+        }
+        for up: Float in [0.35, 0.7] {
+            let hoop = ModelEntity(mesh: .generateCylinder(height: 0.012, radius: (radius - 0.01) * (1 - up * up).squareRoot() + 0.006), materials: [lead])
+            hoop.position = [0, springs + (radius - 0.01) * rise * up, 0]
+            building.addChild(hoop)
+        }
+        let crown = springs + (radius - 0.01) * rise
+        let stem = ModelEntity(mesh: .generateCylinder(height: 0.1, radius: 0.04), materials: [brass])
+        stem.position = [0, crown + 0.03, 0]
+        building.addChild(stem)
+        let finial = ModelEntity(mesh: .generateSphere(radius: 0.045), materials: [brass])
+        finial.position = [0, crown + 0.12, 0]
+        building.addChild(finial)
+
+        addLabel(item.name, to: building, at: crown + 0.17 + 0.45)
+    }
+
+    /// The colour of the cafe's glass by day, and lit at night.
+    private static let cafeGlassByDay = SIMD3<Float>(0.36, 0.3, 0.22)
+    private static let cafeGlassAtNight = SIMD3<Float>(1, 0.8, 0.45)
+
+    /// A window `width` across with a round top, from the bottom of its
+    /// upright sides, `springing` tall, round to its top. It goes round
+    /// anticlockwise as seen from the front.
+    private static func archOutline(width: Float, springing: Float, segments: Int = 12) -> [SIMD2<Float>] {
+        let radius = width / 2
+        var outline: [SIMD2<Float>] = [[-radius, 0], [radius, 0]]
+        for step in 0...segments {
+            let angle = Float(step) / Float(segments) * .pi
+            outline.append([radius * cos(angle), springing + radius * sin(angle)])
+        }
+        return outline
+    }
+
+    /// A round window `radius` across, round its middle, anticlockwise as
+    /// seen from the front.
+    private static func circleOutline(radius: Float, segments: Int = 20) -> [SIMD2<Float>] {
+        (0..<segments).map { step -> SIMD2<Float> in
+            let angle = Float(step) / Float(segments) * 2 * .pi
+            return SIMD2<Float>(radius * cos(angle), radius * sin(angle))
+        }
+    }
+
+    /// A flat shape facing the front (+z), filled in from `outline`, which
+    /// goes round it anticlockwise and bulges outwards all the way round.
+    /// It is in the material at `materialIndex`: the second, which
+    /// `NightLightsComponent` lights at night, unless it says otherwise.
+    private static func flatShape(_ outline: [SIMD2<Float>], materialIndex: UInt32 = 1) -> MeshResource {
+        var middle = SIMD2<Float>.zero
+        for point in outline { middle += point }
+        middle /= Float(max(outline.count, 1))
+        let positions = ([middle] + outline).map { SIMD3<Float>($0.x, $0.y, 0) }
+        var indices: [UInt32] = []
+        for index in 0..<outline.count {
+            indices += [0, UInt32(index + 1), UInt32((index + 1) % outline.count + 1)]
+        }
+        var descriptor = MeshDescriptor(name: "flatShape")
+        descriptor.positions = MeshBuffers.Positions(positions)
+        descriptor.normals = MeshBuffers.Normals([SIMD3<Float>](repeating: [0, 0, 1], count: positions.count))
+        descriptor.primitives = .triangles(indices)
+        descriptor.materials = .allFaces(materialIndex)
+        if let mesh = try? MeshResource.generate(from: [descriptor]) {
+            return mesh
+        }
+        // A plain square the size of it, should the shape not do.
+        let size = outline.map { max(abs($0.x), abs($0.y)) }.max() ?? 0.1
+        return .generatePlane(width: size, height: size)
     }
 
     /// A restaurant of glass and white concrete, on `width` by `depth`

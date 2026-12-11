@@ -5,12 +5,13 @@ extension LotItem {
     /// words are looked for in a kind, so a coffee shop is a cafe and a
     /// workshop a shed. A kind that is none of them is a plain building.
     public enum Building: String, CaseIterable, Sendable {
-        /// With a striped awning.
+        /// Of glass, with a terrace and a bar upstairs.
         case restaurant
-        /// With a striped awning too, in pink.
+        /// A grand old hall of cream stone, with tall round-topped windows
+        /// and a glass dome.
         case cafe
         case shed
-        /// With a striped awning, in blue.
+        /// Selling barista coffee machines, behind big windows.
         case shop
         /// A wind turbine, with blades that turn.
         case tower
