@@ -683,7 +683,7 @@ struct BarnSystem: System {
             } else {
                 let moved = here + toTarget / distance * step
                 // A chicken hops a little as it goes.
-                let hop = isChicken ? abs(sin(state.clock * 14)) * 0.015 : 0
+                let hop = isChicken ? abs(sin(state.clock * 14)) * 0.025 : 0
                 animal.position = [moved.x, hop, moved.y]
                 animal.orientation = simd_quatf(angle: atan2(toTarget.x, toTarget.y), axis: [0, 1, 0])
             }
