@@ -512,7 +512,7 @@ private struct CharacterButtons: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(server.sessions, id: \.id) { session in
+            ForEach(server.sessionsByName.map(\.session), id: \.id) { session in
                 Button {
                     select(session.id)
                 } label: {
@@ -556,7 +556,7 @@ private struct CompactCharacterPicker: View {
             if let selected = server.session(selectedBy: selectedID) {
                 Menu {
                     Picker("Talk to", selection: Binding(get: { selectedID }, set: { select($0) })) {
-                        ForEach(Array(server.sessions.enumerated()), id: \.element.id) { slot, session in
+                        ForEach(server.sessionsByName, id: \.session.id) { slot, session in
                             CharacterMenuItem(
                                 session: session,
                                 shirt: shirts[session.id] ?? .shirt(hex: session.color, slot: slot)
@@ -1235,6 +1235,15 @@ extension ServerConnection {
     /// The session with `id`, or the first one if there's no such session.
     func session(selectedBy id: String?) -> AgentSession? {
         sessions.first { $0.id == id } ?? sessions.first
+    }
+
+    /// Everyone you can talk to, in alphabetical order of their names, each
+    /// with its slot, its place in the server's order, which its room and
+    /// shirt still go by.
+    var sessionsByName: [(slot: Int, session: AgentSession)] {
+        sessions.enumerated()
+            .map { (slot: $0.offset, session: $0.element) }
+            .sorted { $0.session.name.localizedStandardCompare($1.session.name) == .orderedAscending }
     }
 }
 
