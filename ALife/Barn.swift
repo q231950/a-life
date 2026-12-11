@@ -2,10 +2,11 @@ import ALifeClient
 import RealityKit
 
 /// The Builder's barn, which comes with its farmyard: a red barn with big
-/// white-braced doors and a trough in front, a fenced pen of chickens and
-/// goats beside it, and a round lunging ring with a sand floor, all on the
-/// barn's own tiles. A few horses come with it, standing at the trough to
-/// start with. They are the barn's children, so they go when it goes.
+/// white-braced doors and a trough in front, a fenced pen beside it with a
+/// little hen house in its back corner, white and russet chickens and goats,
+/// and a round lunging ring with a sand floor, all on the barn's own tiles.
+/// A few horses come with it, standing at the trough to start with. They
+/// are the barn's children, so they go when it goes.
 /// `BarnSystem` moves the horses and the animals in the pen.
 @MainActor
 enum Barn {
@@ -184,7 +185,8 @@ enum Barn {
     }
 
     /// A fenced pen on a dirt floor between the corners `low` and `high`,
-    /// with chickens pecking and goats grazing in it.
+    /// with a hen house in its back corner, and chickens pecking and goats
+    /// grazing in front of it.
     private static func addPen(to building: Entity, from low: SIMD2<Float>, to high: SIMD2<Float>) {
         let dirt = ModelEntity(
             mesh: .generatePlane(width: high.x - low.x, depth: high.y - low.y),
@@ -198,18 +200,119 @@ enum Barn {
             addFence(to: building, from: corners[index], to: corners[(index + 1) % corners.count])
         }
 
-        // Inside the fence, with a little room so nobody stands in it.
-        let inner = (low: low + 0.22, high: high - 0.22)
-        let space = (high.x - low.x) * (high.y - low.y)
-        let animals: [PenAnimalComponent.Kind] = Array(repeating: .chicken, count: space >= 6 ? 4 : 3) + Array(repeating: .goat, count: space >= 4 ? 2 : 1)
-        for kind in animals {
-            let animal = kind == .chicken ? makeChicken() : makeGoat()
+        // The hen house in the back corner, away from the barn.
+        let coopReach = addCoop(to: building, corner: [high.x, low.y])
+
+        // Inside the fence and in front of the hen house's ramp, with a
+        // little room so nobody stands in either.
+        let inner = (low: SIMD2<Float>(low.x + 0.22, max(low.y + 0.22, coopReach + 0.15)), high: high - 0.22)
+        let space = max(inner.high.x - inner.low.x, 0) * max(inner.high.y - inner.low.y, 0)
+        let hens = space >= 5 ? 6 : space >= 3 ? 5 : 4
+        let animals: [PenAnimalComponent.Kind] = Array(repeating: .chicken, count: hens) + Array(repeating: .goat, count: space >= 3 ? 2 : 1)
+        let white = (feathers: PlatformColor(red: 0.98, green: 0.97, blue: 0.94, alpha: 1), tail: PlatformColor(red: 0.9, green: 0.88, blue: 0.84, alpha: 1))
+        let russet = (feathers: PlatformColor(red: 0.66, green: 0.3, blue: 0.13, alpha: 1), tail: PlatformColor(red: 0.24, green: 0.13, blue: 0.07, alpha: 1))
+        for (index, kind) in animals.enumerated() {
+            let plumage = index.isMultiple(of: 2) ? white : russet
+            let animal = kind == .chicken ? makeChicken(feathers: plumage.feathers, tail: plumage.tail) : makeGoat()
             let spot = SIMD2<Float>(.random(in: inner.low.x...max(inner.low.x, inner.high.x)), .random(in: inner.low.y...max(inner.low.y, inner.high.y)))
             animal.position = [spot.x, 0, spot.y]
             animal.orientation = simd_quatf(angle: .random(in: 0..<(2 * .pi)), axis: [0, 1, 0])
             animal.components.set(PenAnimalComponent(kind: kind, low: inner.low, high: inner.high))
             building.addChild(animal)
         }
+    }
+
+    /// A little wooden hen house tucked into the pen's back corner at
+    /// `corner` (its back right, on the fence): raised on short legs, with a
+    /// red pitched roof, a nesting box on its side and a doorway at the front
+    /// with a ramp down to the dirt. Returns how far forwards (in z) its ramp
+    /// reaches, so the animals keep in front of it.
+    private static func addCoop(to building: Entity, corner: SIMD2<Float>) -> Float {
+        let wood = Buildings.material(PlatformColor(red: 0.74, green: 0.55, blue: 0.34, alpha: 1))
+        let darkWood = Buildings.material(PlatformColor(red: 0.45, green: 0.3, blue: 0.18, alpha: 1))
+        let roof = Buildings.material(PlatformColor(red: 0.7, green: 0.16, blue: 0.13, alpha: 1))
+        let doorway = Buildings.material(PlatformColor(red: 0.12, green: 0.08, blue: 0.06, alpha: 1))
+        let straw = Buildings.material(PlatformColor(red: 0.9, green: 0.78, blue: 0.4, alpha: 1), roughness: 1)
+
+        let width: Float = 0.62
+        let depth: Float = 0.46
+        let legs: Float = 0.16
+        let height: Float = 0.36
+        let centre = SIMD3<Float>(corner.x - 0.06 - width / 2, 0, corner.y + 0.06 + depth / 2)
+        let face = centre.z + depth / 2
+
+        // Short legs at the corners, and the house on them.
+        for x: Float in [-1, 1] {
+            for z: Float in [-1, 1] {
+                let leg = ModelEntity(mesh: .generateBox(width: 0.05, height: legs, depth: 0.05), materials: [darkWood])
+                leg.position = centre + [x * (width / 2 - 0.04), legs / 2, z * (depth / 2 - 0.04)]
+                building.addChild(leg)
+            }
+        }
+        let house = ModelEntity(mesh: .generateBox(width: width, height: height, depth: depth, cornerRadius: 0.015), materials: [wood])
+        house.position = centre + [0, legs + height / 2, 0]
+        building.addChild(house)
+
+        // The gable at the front, as on the barn: a squashed diamond whose
+        // top half shows, and two slopes of roof over it.
+        let half = width / 2
+        let rise: Float = 0.17
+        let side = width / Float(2).squareRoot()
+        let gable = ModelEntity(mesh: .generateBox(width: side, height: side, depth: depth), materials: [wood])
+        gable.orientation = simd_quatf(angle: .pi / 4, axis: [0, 0, 1])
+        let squashed = Entity()
+        squashed.scale = [1, rise / half, 1]
+        squashed.position = centre + [0, legs + height, 0]
+        squashed.addChild(gable)
+        building.addChild(squashed)
+        let slope = (half * half + rise * rise).squareRoot()
+        let pitch = atan2(rise, half)
+        for side: Float in [-1, 1] {
+            let panel = ModelEntity(mesh: .generateBox(width: slope + 0.08, height: 0.035, depth: depth + 0.1), materials: [roof])
+            panel.position = centre + [side * half / 2, legs + height + rise / 2 + 0.02, 0]
+            panel.orientation = simd_quatf(angle: -side * pitch, axis: [0, 0, 1])
+            building.addChild(panel)
+        }
+
+        // A dark little doorway in a wooden frame, a sill of straw, and a
+        // ramp with rungs down to the dirt in front.
+        let doorBottom = legs + 0.03
+        let frame = ModelEntity(mesh: .generateBox(width: 0.2, height: 0.24, depth: 0.015), materials: [darkWood])
+        frame.position = [centre.x, doorBottom + 0.1, face + 0.008]
+        building.addChild(frame)
+        let door = ModelEntity(mesh: .generateBox(width: 0.15, height: 0.2, depth: 0.015, cornerRadius: 0.005), materials: [doorway])
+        door.position = [centre.x, doorBottom + 0.1, face + 0.012]
+        building.addChild(door)
+        let sill = ModelEntity(mesh: .generateBox(width: 0.15, height: 0.015, depth: 0.03), materials: [straw])
+        sill.position = [centre.x, doorBottom + 0.008, face + 0.02]
+        building.addChild(sill)
+
+        let run: Float = 0.3
+        let length = (run * run + doorBottom * doorBottom).squareRoot()
+        let ramp = ModelEntity(mesh: .generateBox(width: 0.13, height: 0.02, depth: length), materials: [darkWood])
+        ramp.position = [centre.x, doorBottom / 2, face + run / 2]
+        ramp.orientation = simd_quatf(angle: atan2(doorBottom, run), axis: [1, 0, 0]) // its front end down on the dirt
+        for step in stride(from: -length / 2 + 0.06, to: length / 2 - 0.03, by: 0.08) {
+            let rung = ModelEntity(mesh: .generateBox(width: 0.13, height: 0.015, depth: 0.015), materials: [wood])
+            rung.position = [0, 0.017, step]
+            ramp.addChild(rung)
+        }
+        building.addChild(ramp)
+
+        // A nesting box on the side away from the fence, under a sloping lid,
+        // with straw peeping out.
+        let nest = ModelEntity(mesh: .generateBox(width: 0.16, height: 0.18, depth: 0.3, cornerRadius: 0.01), materials: [wood])
+        nest.position = [centre.x - half - 0.08, legs + 0.05 + 0.09, centre.z]
+        building.addChild(nest)
+        let nestStraw = ModelEntity(mesh: .generateBox(width: 0.14, height: 0.02, depth: 0.27), materials: [straw])
+        nestStraw.position = nest.position + [0, 0.09, 0]
+        building.addChild(nestStraw)
+        let lid = ModelEntity(mesh: .generateBox(width: 0.2, height: 0.025, depth: 0.34), materials: [roof])
+        lid.position = nest.position + [-0.01, 0.15, 0]
+        lid.orientation = simd_quatf(angle: 0.35, axis: [0, 0, 1]) // sloping down away from the house
+        building.addChild(lid)
+
+        return face + run
     }
 
     /// A round paddock with a sand floor and a fence round it, open at the
@@ -330,14 +433,20 @@ enum Barn {
         return horse
     }
 
-    /// A little white hen, facing +z, whose head ("Head") bobs down to peck.
-    private static func makeChicken() -> Entity {
-        let feathers = Buildings.material(PlatformColor(red: 0.98, green: 0.97, blue: 0.94, alpha: 1), roughness: 0.9)
+    /// A plump hen with `feathers` of white or russet and a `tail` a shade
+    /// apart, facing +z, big enough to spot in the pen from afar but smaller
+    /// than a goat. Its head ("Head") bobs down to peck.
+    private static func makeChicken(feathers: PlatformColor, tail tailColor: PlatformColor) -> Entity {
+        let feathers = Buildings.material(feathers, roughness: 0.9)
+        let tailFeathers = Buildings.material(tailColor, roughness: 0.9)
         let yellow = Buildings.material(PlatformColor(red: 0.95, green: 0.7, blue: 0.15, alpha: 1))
         let red = Buildings.material(PlatformColor(red: 0.85, green: 0.12, blue: 0.1, alpha: 1))
 
         let chicken = Entity()
         chicken.name = "Chicken"
+        // Drawn at the size of a small hen, then made bigger as a whole, so
+        // `BarnSystem`'s pecking still turns the head about its neck.
+        chicken.scale = .init(repeating: 1.6)
         for x: Float in [-0.025, 0.025] {
             let leg = ModelEntity(mesh: .generateBox(width: 0.015, height: 0.06, depth: 0.015), materials: [yellow])
             leg.position = [x, 0.03, 0]
@@ -347,7 +456,14 @@ enum Barn {
         body.scale = [1, 0.95, 1.3]
         body.position = [0, 0.11, 0]
         chicken.addChild(body)
-        let tail = ModelEntity(mesh: .generateBox(width: 0.05, height: 0.07, depth: 0.03, cornerRadius: 0.01), materials: [feathers])
+        // A folded wing on each side, in the tail's shade.
+        for x: Float in [-0.058, 0.058] {
+            let wing = ModelEntity(mesh: .generateSphere(radius: 0.04), materials: [tailFeathers])
+            wing.scale = [0.3, 0.75, 1.3]
+            wing.position = [x, 0.115, -0.01]
+            chicken.addChild(wing)
+        }
+        let tail = ModelEntity(mesh: .generateBox(width: 0.05, height: 0.07, depth: 0.03, cornerRadius: 0.01), materials: [tailFeathers])
         tail.position = [0, 0.16, -0.08]
         tail.orientation = simd_quatf(angle: -0.4, axis: [1, 0, 0])
         chicken.addChild(tail)
