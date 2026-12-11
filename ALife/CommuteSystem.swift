@@ -24,6 +24,8 @@ struct CommuteComponent: Component {
     var isAtWork = false
     /// Where it goes once it's done. The world sets this, too.
     var offWork: OffWork
+    /// The slot of its room in the office.
+    let slot: Int
     /// The tile where it steps into the lift.
     let lift: Tile
     /// Where it sits in its room, in its parent's space.
@@ -38,11 +40,16 @@ struct CommuteComponent: Component {
     /// `nil` once it's at full size.
     fileprivate var appeared: Float?
 
-    init(offWork: OffWork, lift: Tile, desk: SIMD3<Float>) {
+    init(offWork: OffWork, slot: Int, lift: Tile, desk: SIMD3<Float>) {
         self.offWork = offWork
+        self.slot = slot
         self.lift = lift
         self.desk = desk
     }
+
+    /// Whether it is at its desk, in its room, so that the room's lights
+    /// are on (see `RoomLightSystem`).
+    var isAtDesk: Bool { commute.phase == .atDesk }
 }
 
 /// Takes every agent with a `CommuteComponent` to work and back (see there).

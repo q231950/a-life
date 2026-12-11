@@ -60,6 +60,9 @@ struct ALifeApp: App {
         CameraRigComponent.registerComponent()
         WritingComponent.registerComponent()
         HologramComponent.registerComponent()
+        RoomLightsComponent.registerComponent()
+        RoomGlowComponent.registerComponent()
+        NyanComponent.registerComponent()
         WalkSystem.registerSystem()
         SheepSystem.registerSystem()
         CommuteSystem.registerSystem()
@@ -72,6 +75,8 @@ struct ALifeApp: App {
         BulbFlickerSystem.registerSystem()
         CameraRigSystem.registerSystem()
         HologramSystem.registerSystem()
+        RoomLightSystem.registerSystem()
+        NyanSystem.registerSystem()
     }
 
     // Spelled out because RealityKit has a `Scene` type too.
