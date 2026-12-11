@@ -6,9 +6,11 @@ import RealityKit
 /// the lot (see `OfficePlan`): a modern block of glass with neon along its
 /// edges, a lobby on the ground floor with the door at the front and a lift
 /// at the back, and a storey for every two characters over it. Each
-/// character has a room of its own, lit in the colour of its shirt, with a
-/// desk by the front window where you can see it through the glass while it
-/// works, and a whiteboard. The lobby's walls, which you and the characters
+/// character has a room of its own in the colour of its shirt, with a desk
+/// by the front window where you can see it through the glass while it
+/// works, a whiteboard, a floor lamp, and a couch or a telly on the wall.
+/// The room's lights come on while its character is at its desk (see
+/// `RoomLightSystem`). The lobby's walls, which you and the characters
 /// walk round and in at the door, are on the lot's floor plan; the rooms'
 /// floors take taps of their own, so you can take the lift up and walk about
 /// them (see `VisitSystem`). The rest is only what you see.
@@ -181,8 +183,10 @@ enum OfficeBuilding {
     /// A character's room: a carpet and a wall at the back in its shirt's
     /// colour, a desk by the window with a glowing screen, a whiteboard
     /// (see `Whiteboard`), a strip of neon along the window and the slab's
-    /// edge, and a light in its colour. A room nobody has is grey, with its
-    /// light off. Each tile of its floor takes a tap, so you can walk there.
+    /// edge, a plant, a floor lamp, a couch or a telly (see
+    /// `OfficePlan.couch`), and lights that come on while its character is
+    /// at its desk. A room nobody has is grey, with its lights off. Each
+    /// tile of its floor takes a tap, so you can walk there.
     private static func addRoom(_ room: OfficePlan.Room, shirt: PlatformColor?, to office: Entity, on lot: LotComponent) {
         let corner = lot.position(x: room.minX, y: room.minY)
         let far = lot.position(x: room.maxX, y: room.maxY)
@@ -285,15 +289,134 @@ enum OfficeBuilding {
         plant.position = [plantX, floor + 0.38, back + 0.4]
         office.addChild(plant)
 
-        // Its light, in its character's colour.
+        // Its lights, which come on while its character is at its desk (see
+        // `RoomLightSystem`): a light in its character's colour, a panel in
+        // the ceiling, a floor lamp in the front corner by the outside wall,
+        // and in the rooms without a couch a telly on the back wall. In a
+        // room nobody has, they stay off.
+        let lights = Entity()
+        lights.name = "Room lights \(room.slot)"
+        office.addChild(lights)
         if let shirt {
+            lights.components.set(RoomLightsComponent(slot: room.slot, intensity: 5000))
             let light = PointLight()
             light.light.color = shirt
-            light.light.intensity = 5000
+            light.light.intensity = 0
             light.light.attenuationRadius = 2.6
             light.position = [middle, ceiling - 0.25, (back + front) / 2 + 0.6]
-            office.addChild(light)
+            light.isEnabled = false // until its character comes in
+            lights.addChild(light)
         }
+        let panel = glowing(
+            ModelEntity(mesh: .generateBox(width: 0.9, height: 0.02, depth: 1.4, cornerRadius: 0.005), materials: []),
+            off: PlatformColor(white: 0.45, alpha: 1),
+            on: PlatformColor(red: 1, green: 0.97, blue: 0.88, alpha: 1)
+        )
+        panel.position = [middle, ceiling - 0.011, (back + front) / 2]
+        lights.addChild(panel)
+
+        let outside: Float = room.side == 0 ? left : right
+        let intoRoom: Float = room.side == 0 ? 1 : -1 // from the outside wall
+        let lamp = floorLamp()
+        lamp.position = [outside + intoRoom * 0.2, floor, front - 0.2]
+        lights.addChild(lamp)
+
+        if let couch = OfficePlan.couch(in: room) {
+            office.addChild(makeCouch(couch, tint: tint, floor: floor, on: lot))
+        } else {
+            // Clear of the plant in the corner, and of the whiteboard
+            // standing in the other.
+            let telly = Television.make()
+            telly.position = [outside + intoRoom * 1.2, floor + 1.0, back + 0.0875]
+            lights.addChild(telly)
+        }
+    }
+
+    /// `entity`, drawn in `off` while its room is dark and glowing in `on`
+    /// while it's lit (see `RoomGlowComponent`).
+    private static func glowing(_ entity: ModelEntity, off: PlatformColor, on: PlatformColor) -> ModelEntity {
+        entity.model?.materials = [UnlitMaterial(color: off)]
+        entity.components.set(RoomGlowComponent(off: off, on: on))
+        return entity
+    }
+
+    /// A standing lamp, on the floor: a round foot, a thin pole and a
+    /// drum shade that glows while its room is lit.
+    private static func floorLamp() -> Entity {
+        let lamp = Entity()
+        lamp.name = "Floor lamp"
+        let metal = Buildings.material(steel, roughness: 0.3)
+        let foot = ModelEntity(mesh: .generateCylinder(height: 0.02, radius: 0.09), materials: [metal])
+        foot.position = [0, 0.01, 0]
+        lamp.addChild(foot)
+        let pole = ModelEntity(mesh: .generateCylinder(height: 1.0, radius: 0.01), materials: [metal])
+        pole.position = [0, 0.52, 0]
+        lamp.addChild(pole)
+        let shade = glowing(
+            ModelEntity(mesh: .generateCylinder(height: 0.16, radius: 0.12), materials: []),
+            off: PlatformColor(red: 0.62, green: 0.57, blue: 0.48, alpha: 1),
+            on: PlatformColor(red: 1, green: 0.88, blue: 0.6, alpha: 1)
+        )
+        shade.position = [0, 1.1, 0]
+        lamp.addChild(shade)
+        return lamp
+    }
+
+    /// The couch `plan` puts in a room, against the back wall facing the
+    /// window: a dark frame with cushions in the room's colour, and a
+    /// little round table at its end with a mug on it.
+    private static func makeCouch(_ plan: OfficePlan.Couch, tint: PlatformColor, floor: Float, on lot: LotComponent) -> Entity {
+        let couch = Entity()
+        couch.name = "Couch"
+        couch.position = lot.position(x: plan.spot.x, y: plan.spot.y) + [0, floor, 0]
+        let width = plan.width, depth = OfficePlan.Couch.depth
+        let frame = Buildings.material(PlatformColor(white: 0.22, alpha: 1), roughness: 0.9)
+        let cushion = Buildings.material(tint.mixed(with: .white, by: 0.35), roughness: 0.95)
+        let metal = Buildings.material(steel, roughness: 0.3)
+
+        for x in [-width / 2 + 0.05, width / 2 - 0.05] {
+            for z in [-depth / 2 + 0.05, depth / 2 - 0.05] {
+                let foot = ModelEntity(mesh: .generateBox(size: 0.04), materials: [metal])
+                foot.position = [x, 0.02, z]
+                couch.addChild(foot)
+            }
+        }
+        let base = ModelEntity(mesh: .generateBox(width: width, height: 0.16, depth: depth, cornerRadius: 0.02), materials: [frame])
+        base.position = [0, 0.12, 0]
+        couch.addChild(base)
+        let backrest = ModelEntity(mesh: .generateBox(width: width, height: 0.3, depth: 0.12, cornerRadius: 0.03), materials: [frame])
+        backrest.position = [0, 0.35, -depth / 2 + 0.06]
+        couch.addChild(backrest)
+        for side: Float in [-1, 1] {
+            let arm = ModelEntity(mesh: .generateBox(width: 0.1, height: 0.16, depth: depth, cornerRadius: 0.03), materials: [frame])
+            arm.position = [side * (width / 2 - 0.05), 0.28, 0]
+            couch.addChild(arm)
+            let seat = ModelEntity(mesh: .generateBox(width: (width - 0.2) / 2 - 0.01, height: 0.07, depth: depth - 0.14, cornerRadius: 0.025), materials: [cushion])
+            seat.position = [side * (width - 0.2) / 4, 0.235, 0.05]
+            couch.addChild(seat)
+            let pillow = ModelEntity(mesh: .generateBox(width: (width - 0.2) / 2 - 0.04, height: 0.2, depth: 0.07, cornerRadius: 0.03), materials: [cushion])
+            pillow.position = [side * (width - 0.2) / 4, 0.36, -depth / 2 + 0.15]
+            couch.addChild(pillow)
+        }
+
+        // Its table, in its own place on the plan.
+        let table = Entity()
+        table.position = lot.position(x: plan.table.x, y: plan.table.y) + [0, floor, 0] - couch.position
+        let white = Buildings.material(PlatformColor(white: 0.96, alpha: 1), roughness: 0.3)
+        let foot = ModelEntity(mesh: .generateCylinder(height: 0.02, radius: 0.1), materials: [metal])
+        foot.position = [0, 0.01, 0]
+        table.addChild(foot)
+        let stem = ModelEntity(mesh: .generateCylinder(height: 0.33, radius: 0.02), materials: [metal])
+        stem.position = [0, 0.185, 0]
+        table.addChild(stem)
+        let top = ModelEntity(mesh: .generateCylinder(height: 0.025, radius: OfficePlan.Couch.tableWidth / 2), materials: [white])
+        top.position = [0, 0.36, 0]
+        table.addChild(top)
+        let mug = ModelEntity(mesh: .generateCylinder(height: 0.06, radius: 0.03), materials: [Buildings.material(tint, roughness: 0.4)])
+        mug.position = [0.03, 0.4025, 0.02]
+        table.addChild(mug)
+        couch.addChild(table)
+        return couch
     }
 
     /// Dark steel columns at the corners, with neon running up the front
