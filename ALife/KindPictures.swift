@@ -153,6 +153,11 @@ private enum Draw {
         if style.hasChimney {
             s.rect(left + width * 0.68, top - 0.2, 0.08, 0.2, Color(red: 0.55, green: 0.3, blue: 0.25))
         }
+        if style.isGrandCafe {
+            // A dome of pale green glass on the roof, with a brass finial.
+            s.rect(0.49, top - 0.17, 0.02, 0.06, Color(red: 0.85, green: 0.66, blue: 0.32))
+            s.oval(0.5, top - 0.035, 0.12, 0.1, Color(red: 0.7, green: 0.86, blue: 0.74))
+        }
         s.rect(left, top, width, height, walls)
 
         if style.hasWindowBands {
@@ -174,6 +179,21 @@ private enum Draw {
                 s.rect(machine - 0.005, windowBottom - 0.07, 0.09, 0.012, Color(white: 0.85))
             }
             s.rect(left, top, width, 0.05, Color(platform: shopfront))
+        } else if style.isGrandCafe {
+            // Tall windows with round tops, glowing gold, between pale
+            // pilasters, with the door in the middle bay.
+            let bay = width / 5
+            for index in 0...5 {
+                s.rect(left + bay * CGFloat(index) - 0.01, top, 0.02, height, Color(red: 0.96, green: 0.93, blue: 0.85))
+            }
+            let gold = Color(red: 1, green: 0.85, blue: 0.55)
+            let radius = bay * 0.28
+            let springing = top + 0.06 + radius
+            for index in [0, 1, 3, 4] {
+                let x = left + bay * (CGFloat(index) + 0.5)
+                s.rect(x - radius, springing, radius * 2, ground - 0.04 - springing, gold)
+                s.oval(x, springing, radius, radius, gold)
+            }
         } else if !style.isBarn {
             for x in [left + width * 0.12, left + width * 0.88 - 0.1] {
                 s.rect(x, top + height * 0.3, 0.1, 0.09, glass)
@@ -204,14 +224,8 @@ private enum Draw {
             s.line([(x, ground), (x + doorWidth, doorTop)], .white, width: 0.025)
         } else {
             s.rect(0.44, ground - doorHeight, 0.12, doorHeight, Color(platform: style.door))
-        }
-
-        if let awning = style.awning {
-            let stripes = 7
-            let stripe = (width + 0.04) / CGFloat(stripes)
-            for index in 0..<stripes {
-                let color = index.isMultiple(of: 2) ? Color(platform: awning) : Color(white: 0.97)
-                s.rect(left - 0.02 + stripe * CGFloat(index), ground - doorHeight - 0.07, stripe, 0.06, color)
+            if style.isGrandCafe {
+                s.oval(0.5, ground - doorHeight, 0.06, 0.06, Color(platform: style.door)) // its round top
             }
         }
         if style.hasRedCross {
