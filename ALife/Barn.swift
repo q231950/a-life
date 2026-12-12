@@ -109,7 +109,7 @@ enum Barn {
         let roof = Buildings.material(PlatformColor(red: 0.3, green: 0.3, blue: 0.33, alpha: 1))
         let height: Float = 1.3
 
-        let walls = ModelEntity(mesh: .generateBox(width: width, height: height, depth: depth, cornerRadius: 0.02), materials: [red])
+        let walls = ModelEntity(mesh: .sharedBox(width: width, height: height, depth: depth, cornerRadius: 0.02), materials: [red])
         walls.position = centre + [0, height / 2, 0]
         building.addChild(walls)
 
@@ -118,7 +118,7 @@ enum Barn {
         let half = width / 2
         let rise = min(half * 0.9, 0.9)
         let side = width / Float(2).squareRoot()
-        let gable = ModelEntity(mesh: .generateBox(width: side, height: side, depth: depth), materials: [red])
+        let gable = ModelEntity(mesh: .sharedBox(width: side, height: side, depth: depth), materials: [red])
         gable.orientation = simd_quatf(angle: .pi / 4, axis: [0, 0, 1])
         let squashed = Entity()
         squashed.scale = [1, rise / half, 1]
@@ -130,7 +130,7 @@ enum Barn {
         let slope = (half * half + rise * rise).squareRoot()
         let pitch = atan2(rise, half)
         for side: Float in [-1, 1] {
-            let panel = ModelEntity(mesh: .generateBox(width: slope + 0.14, height: 0.06, depth: depth + 0.2), materials: [roof])
+            let panel = ModelEntity(mesh: .sharedBox(width: slope + 0.14, height: 0.06, depth: depth + 0.2), materials: [roof])
             panel.position = centre + [side * half / 2, height + rise / 2 + 0.03, 0]
             panel.orientation = simd_quatf(angle: -side * pitch, axis: [0, 0, 1])
             building.addChild(panel)
@@ -140,18 +140,18 @@ enum Barn {
         let face = centre.z + depth / 2
         let doorWidth = min(0.9, width * 0.55)
         let doorHeight = min(1.0, height * 0.78)
-        let frame = ModelEntity(mesh: .generateBox(width: doorWidth + 0.1, height: doorHeight + 0.05, depth: 0.02), materials: [white])
+        let frame = ModelEntity(mesh: .sharedBox(width: doorWidth + 0.1, height: doorHeight + 0.05, depth: 0.02), materials: [white])
         frame.position = [centre.x, (doorHeight + 0.05) / 2, face + 0.01]
         building.addChild(frame)
         let leafWidth = doorWidth / 2 - 0.03
         for side: Float in [-1, 1] {
             let leafCentre = SIMD3<Float>(centre.x + side * doorWidth / 4, doorHeight / 2, face + 0.025)
-            let leaf = ModelEntity(mesh: .generateBox(width: leafWidth, height: doorHeight - 0.04, depth: 0.02), materials: [darkRed])
+            let leaf = ModelEntity(mesh: .sharedBox(width: leafWidth, height: doorHeight - 0.04, depth: 0.02), materials: [darkRed])
             leaf.position = leafCentre
             building.addChild(leaf)
             let diagonal = (leafWidth * leafWidth + doorHeight * doorHeight).squareRoot() - 0.06
             for slant: Float in [-1, 1] {
-                let brace = ModelEntity(mesh: .generateBox(width: 0.035, height: diagonal, depth: 0.01), materials: [white])
+                let brace = ModelEntity(mesh: .sharedBox(width: 0.035, height: diagonal, depth: 0.01), materials: [white])
                 brace.position = leafCentre + [0, 0, 0.015]
                 brace.orientation = simd_quatf(angle: slant * atan2(leafWidth, doorHeight), axis: [0, 0, 1])
                 building.addChild(brace)
@@ -159,13 +159,13 @@ enum Barn {
         }
 
         // A hayloft door up in the gable.
-        let loft = ModelEntity(mesh: .generateBox(width: 0.3, height: 0.28, depth: 0.02), materials: [white])
+        let loft = ModelEntity(mesh: .sharedBox(width: 0.3, height: 0.28, depth: 0.02), materials: [white])
         loft.position = [centre.x, height + rise * 0.3, face + 0.01]
         building.addChild(loft)
 
         // White trim up the front corners.
         for side: Float in [-1, 1] {
-            let trim = ModelEntity(mesh: .generateBox(width: 0.06, height: height, depth: 0.02), materials: [white])
+            let trim = ModelEntity(mesh: .sharedBox(width: 0.06, height: height, depth: 0.02), materials: [white])
             trim.position = [centre.x + side * (half - 0.03), height / 2, face + 0.01]
             building.addChild(trim)
         }
@@ -176,10 +176,10 @@ enum Barn {
     private static func addTrough(to building: Entity, at position: SIMD3<Float>, length: Float) {
         let wood = Buildings.material(PlatformColor(red: 0.5, green: 0.34, blue: 0.2, alpha: 1))
         let hay = Buildings.material(PlatformColor(red: 0.9, green: 0.78, blue: 0.4, alpha: 1), roughness: 1)
-        let trough = ModelEntity(mesh: .generateBox(width: length, height: 0.22, depth: 0.28, cornerRadius: 0.03), materials: [wood])
+        let trough = ModelEntity(mesh: .sharedBox(width: length, height: 0.22, depth: 0.28, cornerRadius: 0.03), materials: [wood])
         trough.position = position + [0, 0.11, 0]
         building.addChild(trough)
-        let filling = ModelEntity(mesh: .generateBox(width: length - 0.08, height: 0.04, depth: 0.2, cornerRadius: 0.02), materials: [hay])
+        let filling = ModelEntity(mesh: .sharedBox(width: length - 0.08, height: 0.04, depth: 0.2, cornerRadius: 0.02), materials: [hay])
         filling.position = position + [0, 0.22, 0]
         building.addChild(filling)
     }
@@ -244,12 +244,12 @@ enum Barn {
         // Short legs at the corners, and the house on them.
         for x: Float in [-1, 1] {
             for z: Float in [-1, 1] {
-                let leg = ModelEntity(mesh: .generateBox(width: 0.05, height: legs, depth: 0.05), materials: [darkWood])
+                let leg = ModelEntity(mesh: .sharedBox(width: 0.05, height: legs, depth: 0.05), materials: [darkWood])
                 leg.position = centre + [x * (width / 2 - 0.04), legs / 2, z * (depth / 2 - 0.04)]
                 building.addChild(leg)
             }
         }
-        let house = ModelEntity(mesh: .generateBox(width: width, height: height, depth: depth, cornerRadius: 0.015), materials: [wood])
+        let house = ModelEntity(mesh: .sharedBox(width: width, height: height, depth: depth, cornerRadius: 0.015), materials: [wood])
         house.position = centre + [0, legs + height / 2, 0]
         building.addChild(house)
 
@@ -258,7 +258,7 @@ enum Barn {
         let half = width / 2
         let rise: Float = 0.17
         let side = width / Float(2).squareRoot()
-        let gable = ModelEntity(mesh: .generateBox(width: side, height: side, depth: depth), materials: [wood])
+        let gable = ModelEntity(mesh: .sharedBox(width: side, height: side, depth: depth), materials: [wood])
         gable.orientation = simd_quatf(angle: .pi / 4, axis: [0, 0, 1])
         let squashed = Entity()
         squashed.scale = [1, rise / half, 1]
@@ -268,7 +268,7 @@ enum Barn {
         let slope = (half * half + rise * rise).squareRoot()
         let pitch = atan2(rise, half)
         for side: Float in [-1, 1] {
-            let panel = ModelEntity(mesh: .generateBox(width: slope + 0.08, height: 0.035, depth: depth + 0.1), materials: [roof])
+            let panel = ModelEntity(mesh: .sharedBox(width: slope + 0.08, height: 0.035, depth: depth + 0.1), materials: [roof])
             panel.position = centre + [side * half / 2, legs + height + rise / 2 + 0.02, 0]
             panel.orientation = simd_quatf(angle: -side * pitch, axis: [0, 0, 1])
             building.addChild(panel)
@@ -277,23 +277,23 @@ enum Barn {
         // A dark little doorway in a wooden frame, a sill of straw, and a
         // ramp with rungs down to the dirt in front.
         let doorBottom = legs + 0.03
-        let frame = ModelEntity(mesh: .generateBox(width: 0.2, height: 0.24, depth: 0.015), materials: [darkWood])
+        let frame = ModelEntity(mesh: .sharedBox(width: 0.2, height: 0.24, depth: 0.015), materials: [darkWood])
         frame.position = [centre.x, doorBottom + 0.1, face + 0.008]
         building.addChild(frame)
-        let door = ModelEntity(mesh: .generateBox(width: 0.15, height: 0.2, depth: 0.015, cornerRadius: 0.005), materials: [doorway])
+        let door = ModelEntity(mesh: .sharedBox(width: 0.15, height: 0.2, depth: 0.015, cornerRadius: 0.005), materials: [doorway])
         door.position = [centre.x, doorBottom + 0.1, face + 0.012]
         building.addChild(door)
-        let sill = ModelEntity(mesh: .generateBox(width: 0.15, height: 0.015, depth: 0.03), materials: [straw])
+        let sill = ModelEntity(mesh: .sharedBox(width: 0.15, height: 0.015, depth: 0.03), materials: [straw])
         sill.position = [centre.x, doorBottom + 0.008, face + 0.02]
         building.addChild(sill)
 
         let run: Float = 0.3
         let length = (run * run + doorBottom * doorBottom).squareRoot()
-        let ramp = ModelEntity(mesh: .generateBox(width: 0.13, height: 0.02, depth: length), materials: [darkWood])
+        let ramp = ModelEntity(mesh: .sharedBox(width: 0.13, height: 0.02, depth: length), materials: [darkWood])
         ramp.position = [centre.x, doorBottom / 2, face + run / 2]
         ramp.orientation = simd_quatf(angle: atan2(doorBottom, run), axis: [1, 0, 0]) // its front end down on the dirt
         for step in stride(from: -length / 2 + 0.06, to: length / 2 - 0.03, by: 0.08) {
-            let rung = ModelEntity(mesh: .generateBox(width: 0.13, height: 0.015, depth: 0.015), materials: [wood])
+            let rung = ModelEntity(mesh: .sharedBox(width: 0.13, height: 0.015, depth: 0.015), materials: [wood])
             rung.position = [0, 0.017, step]
             ramp.addChild(rung)
         }
@@ -301,13 +301,13 @@ enum Barn {
 
         // A nesting box on the side away from the fence, under a sloping lid,
         // with straw peeping out.
-        let nest = ModelEntity(mesh: .generateBox(width: 0.16, height: 0.18, depth: 0.3, cornerRadius: 0.01), materials: [wood])
+        let nest = ModelEntity(mesh: .sharedBox(width: 0.16, height: 0.18, depth: 0.3, cornerRadius: 0.01), materials: [wood])
         nest.position = [centre.x - half - 0.08, legs + 0.05 + 0.09, centre.z]
         building.addChild(nest)
-        let nestStraw = ModelEntity(mesh: .generateBox(width: 0.14, height: 0.02, depth: 0.27), materials: [straw])
+        let nestStraw = ModelEntity(mesh: .sharedBox(width: 0.14, height: 0.02, depth: 0.27), materials: [straw])
         nestStraw.position = nest.position + [0, 0.09, 0]
         building.addChild(nestStraw)
-        let lid = ModelEntity(mesh: .generateBox(width: 0.2, height: 0.025, depth: 0.34), materials: [roof])
+        let lid = ModelEntity(mesh: .sharedBox(width: 0.2, height: 0.025, depth: 0.34), materials: [roof])
         lid.position = nest.position + [-0.01, 0.15, 0]
         lid.orientation = simd_quatf(angle: 0.35, axis: [0, 0, 1]) // sloping down away from the house
         building.addChild(lid)
@@ -319,7 +319,7 @@ enum Barn {
     /// front for a gate.
     private static func addRing(to building: Entity, at centre: SIMD3<Float>, radius: Float) {
         let sand = ModelEntity(
-            mesh: .generateCylinder(height: 0.02, radius: radius),
+            mesh: .sharedCylinder(height: 0.02, radius: radius),
             materials: [Buildings.material(PlatformColor(red: 0.89, green: 0.8, blue: 0.6, alpha: 1), roughness: 1)]
         )
         sand.position = centre + [0, 0.01, 0]
@@ -349,14 +349,14 @@ enum Barn {
         let gaps = max(1, Int((length / 0.5).rounded(.up)))
         for index in 0...gaps where index < gaps || endPost {
             let at = start + direction * (length * Float(index) / Float(gaps))
-            let post = ModelEntity(mesh: .generateBox(width: 0.05, height: 0.36, depth: 0.05), materials: [wood])
+            let post = ModelEntity(mesh: .sharedBox(width: 0.05, height: 0.36, depth: 0.05), materials: [wood])
             post.position = [at.x, 0.18, at.y]
             building.addChild(post)
         }
         let middle = (start + end) / 2
         let heading = simd_quatf(angle: atan2(direction.x, direction.y), axis: [0, 1, 0])
         for y: Float in [0.14, 0.3] {
-            let rail = ModelEntity(mesh: .generateBox(width: 0.025, height: 0.04, depth: length), materials: [wood])
+            let rail = ModelEntity(mesh: .sharedBox(width: 0.025, height: 0.04, depth: length), materials: [wood])
             rail.position = [middle.x, y, middle.y]
             rail.orientation = heading
             building.addChild(rail)
@@ -381,7 +381,7 @@ enum Barn {
         gait.name = "Gait"
         horse.addChild(gait)
 
-        let body = ModelEntity(mesh: .generateBox(width: 0.3, height: 0.3, depth: 0.8, cornerRadius: 0.11), materials: [coat])
+        let body = ModelEntity(mesh: .sharedBox(width: 0.3, height: 0.3, depth: 0.8, cornerRadius: 0.11), materials: [coat])
         body.position = [0, 0.68, 0]
         gait.addChild(body)
 
@@ -390,10 +390,10 @@ enum Barn {
                 let hip = Entity()
                 hip.name = z > 0 ? "FrontLeg" : "BackLeg"
                 hip.position = [x, 0.55, z]
-                let leg = ModelEntity(mesh: .generateBox(width: 0.075, height: 0.44, depth: 0.075, cornerRadius: 0.02), materials: [coat])
+                let leg = ModelEntity(mesh: .sharedBox(width: 0.075, height: 0.44, depth: 0.075, cornerRadius: 0.02), materials: [coat])
                 leg.position = [0, -0.25, 0]
                 hip.addChild(leg)
-                let hoof = ModelEntity(mesh: .generateBox(width: 0.085, height: 0.07, depth: 0.09, cornerRadius: 0.02), materials: [dark])
+                let hoof = ModelEntity(mesh: .sharedBox(width: 0.085, height: 0.07, depth: 0.09, cornerRadius: 0.02), materials: [dark])
                 hoof.position = [0, -0.5, 0.005]
                 hip.addChild(hoof)
                 gait.addChild(hip)
@@ -406,26 +406,26 @@ enum Barn {
         neck.position = [0, 0.72, 0.32]
         gait.addChild(neck)
         let lean: Float = 0.5
-        let neckPiece = ModelEntity(mesh: .generateBox(width: 0.15, height: 0.46, depth: 0.2, cornerRadius: 0.06), materials: [coat])
+        let neckPiece = ModelEntity(mesh: .sharedBox(width: 0.15, height: 0.46, depth: 0.2, cornerRadius: 0.06), materials: [coat])
         neckPiece.position = [0, 0.23 * cos(lean), 0.23 * sin(lean)]
         neckPiece.orientation = simd_quatf(angle: lean, axis: [1, 0, 0])
         neck.addChild(neckPiece)
-        let mane = ModelEntity(mesh: .generateBox(width: 0.05, height: 0.46, depth: 0.05, cornerRadius: 0.02), materials: [hair])
+        let mane = ModelEntity(mesh: .sharedBox(width: 0.05, height: 0.46, depth: 0.05, cornerRadius: 0.02), materials: [hair])
         mane.position = [0, 0.02, -0.11]
         neckPiece.addChild(mane)
 
-        let head = ModelEntity(mesh: .generateBox(width: 0.14, height: 0.15, depth: 0.34, cornerRadius: 0.05), materials: [coat])
+        let head = ModelEntity(mesh: .sharedBox(width: 0.14, height: 0.15, depth: 0.34, cornerRadius: 0.05), materials: [coat])
         head.name = "Head"
         head.position = [0, 0.42, 0.3]
         head.orientation = simd_quatf(angle: 0.35, axis: [1, 0, 0]) // nose down a little
         neck.addChild(head)
         for x: Float in [-0.045, 0.045] {
-            let ear = ModelEntity(mesh: .generateBox(width: 0.035, height: 0.08, depth: 0.03), materials: [coat])
+            let ear = ModelEntity(mesh: .sharedBox(width: 0.035, height: 0.08, depth: 0.03), materials: [coat])
             ear.position = [x, 0.51, 0.17]
             neck.addChild(ear)
         }
 
-        let tail = ModelEntity(mesh: .generateBox(width: 0.06, height: 0.36, depth: 0.06, cornerRadius: 0.02), materials: [hair])
+        let tail = ModelEntity(mesh: .sharedBox(width: 0.06, height: 0.36, depth: 0.06, cornerRadius: 0.02), materials: [hair])
         tail.position = [0, 0.62, -0.47]
         tail.orientation = simd_quatf(angle: -0.4, axis: [1, 0, 0]) // hanging out behind
         gait.addChild(tail)
@@ -448,22 +448,22 @@ enum Barn {
         // `BarnSystem`'s pecking still turns the head about its neck.
         chicken.scale = .init(repeating: 1.6)
         for x: Float in [-0.025, 0.025] {
-            let leg = ModelEntity(mesh: .generateBox(width: 0.015, height: 0.06, depth: 0.015), materials: [yellow])
+            let leg = ModelEntity(mesh: .sharedBox(width: 0.015, height: 0.06, depth: 0.015), materials: [yellow])
             leg.position = [x, 0.03, 0]
             chicken.addChild(leg)
         }
-        let body = ModelEntity(mesh: .generateSphere(radius: 0.065), materials: [feathers])
+        let body = ModelEntity(mesh: .sharedSphere(radius: 0.065), materials: [feathers])
         body.scale = [1, 0.95, 1.3]
         body.position = [0, 0.11, 0]
         chicken.addChild(body)
         // A folded wing on each side, in the tail's shade.
         for x: Float in [-0.058, 0.058] {
-            let wing = ModelEntity(mesh: .generateSphere(radius: 0.04), materials: [tailFeathers])
+            let wing = ModelEntity(mesh: .sharedSphere(radius: 0.04), materials: [tailFeathers])
             wing.scale = [0.3, 0.75, 1.3]
             wing.position = [x, 0.115, -0.01]
             chicken.addChild(wing)
         }
-        let tail = ModelEntity(mesh: .generateBox(width: 0.05, height: 0.07, depth: 0.03, cornerRadius: 0.01), materials: [tailFeathers])
+        let tail = ModelEntity(mesh: .sharedBox(width: 0.05, height: 0.07, depth: 0.03, cornerRadius: 0.01), materials: [tailFeathers])
         tail.position = [0, 0.16, -0.08]
         tail.orientation = simd_quatf(angle: -0.4, axis: [1, 0, 0])
         chicken.addChild(tail)
@@ -472,13 +472,13 @@ enum Barn {
         head.name = "Head"
         head.position = [0, 0.14, 0.06]
         chicken.addChild(head)
-        let skull = ModelEntity(mesh: .generateSphere(radius: 0.038), materials: [feathers])
+        let skull = ModelEntity(mesh: .sharedSphere(radius: 0.038), materials: [feathers])
         skull.position = [0, 0.04, 0.02]
         head.addChild(skull)
-        let beak = ModelEntity(mesh: .generateBox(width: 0.02, height: 0.018, depth: 0.035), materials: [yellow])
+        let beak = ModelEntity(mesh: .sharedBox(width: 0.02, height: 0.018, depth: 0.035), materials: [yellow])
         beak.position = [0, 0.035, 0.065]
         head.addChild(beak)
-        let comb = ModelEntity(mesh: .generateBox(width: 0.012, height: 0.03, depth: 0.04, cornerRadius: 0.006), materials: [red])
+        let comb = ModelEntity(mesh: .sharedBox(width: 0.012, height: 0.03, depth: 0.04, cornerRadius: 0.006), materials: [red])
         comb.position = [0, 0.085, 0.02]
         head.addChild(comb)
         return chicken
@@ -494,15 +494,15 @@ enum Barn {
         goat.name = "Goat"
         for z: Float in [-0.12, 0.12] {
             for x: Float in [-0.06, 0.06] {
-                let leg = ModelEntity(mesh: .generateBox(width: 0.045, height: 0.22, depth: 0.045, cornerRadius: 0.01), materials: [coat])
+                let leg = ModelEntity(mesh: .sharedBox(width: 0.045, height: 0.22, depth: 0.045, cornerRadius: 0.01), materials: [coat])
                 leg.position = [x, 0.11, z]
                 goat.addChild(leg)
             }
         }
-        let body = ModelEntity(mesh: .generateBox(width: 0.19, height: 0.18, depth: 0.38, cornerRadius: 0.07), materials: [coat])
+        let body = ModelEntity(mesh: .sharedBox(width: 0.19, height: 0.18, depth: 0.38, cornerRadius: 0.07), materials: [coat])
         body.position = [0, 0.3, 0]
         goat.addChild(body)
-        let tail = ModelEntity(mesh: .generateBox(width: 0.03, height: 0.07, depth: 0.03), materials: [coat])
+        let tail = ModelEntity(mesh: .sharedBox(width: 0.03, height: 0.07, depth: 0.03), materials: [coat])
         tail.position = [0, 0.4, -0.19]
         tail.orientation = simd_quatf(angle: -0.5, axis: [1, 0, 0])
         goat.addChild(tail)
@@ -511,16 +511,16 @@ enum Barn {
         head.name = "Head"
         head.position = [0, 0.36, 0.17]
         goat.addChild(head)
-        let skull = ModelEntity(mesh: .generateBox(width: 0.1, height: 0.11, depth: 0.17, cornerRadius: 0.04), materials: [coat])
+        let skull = ModelEntity(mesh: .sharedBox(width: 0.1, height: 0.11, depth: 0.17, cornerRadius: 0.04), materials: [coat])
         skull.position = [0, 0.05, 0.08]
         head.addChild(skull)
         for x: Float in [-0.03, 0.03] {
-            let horn = ModelEntity(mesh: .generateBox(width: 0.02, height: 0.09, depth: 0.02, cornerRadius: 0.008), materials: [dark])
+            let horn = ModelEntity(mesh: .sharedBox(width: 0.02, height: 0.09, depth: 0.02, cornerRadius: 0.008), materials: [dark])
             horn.position = [x, 0.13, 0.03]
             horn.orientation = simd_quatf(angle: -0.5, axis: [1, 0, 0]) // swept back
             head.addChild(horn)
         }
-        let beard = ModelEntity(mesh: .generateBox(width: 0.03, height: 0.06, depth: 0.025), materials: [coat])
+        let beard = ModelEntity(mesh: .sharedBox(width: 0.03, height: 0.06, depth: 0.025), materials: [coat])
         beard.position = [0, -0.03, 0.13]
         head.addChild(beard)
         return goat
