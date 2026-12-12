@@ -25,7 +25,7 @@ enum Animals {
         for (index, tile) in tiles.enumerated() {
             // A few tufts of long grass, the same each time it is drawn.
             for (dx, dz) in [(Float(-0.3), Float(-0.25)), (0.28, -0.1), (-0.12, 0.3), (0.2, 0.32)] {
-                let mesh = MeshResource.generateCone(height: 0.16, radius: 0.05)
+                let mesh = MeshResource.sharedCone(height: 0.16, radius: 0.05)
                 let tuft = ModelEntity(mesh: mesh, materials: [blades])
                 tuft.position = tile.position + [dx, -mesh.bounds.min.y, dz]
                 bed.addChild(tuft)
@@ -159,11 +159,11 @@ enum Animals {
         gait.name = "Gait"
         bear.addChild(gait)
 
-        let body = ModelEntity(mesh: .generateBox(width: 0.36, height: 0.32, depth: 0.62, cornerRadius: 0.14), materials: [coat])
+        let body = ModelEntity(mesh: .sharedBox(width: 0.36, height: 0.32, depth: 0.62, cornerRadius: 0.14), materials: [coat])
         body.position = [0, 0.42, 0]
         gait.addChild(body)
         if !polar {
-            let hump = ModelEntity(mesh: .generateSphere(radius: 0.13), materials: [coat])
+            let hump = ModelEntity(mesh: .sharedSphere(radius: 0.13), materials: [coat])
             hump.position = [0, 0.53, 0.15]
             gait.addChild(hump)
         }
@@ -173,10 +173,10 @@ enum Animals {
                 let hip = Entity()
                 hip.name = z > 0 ? "FrontLeg" : "BackLeg"
                 hip.position = [x, 0.32, z]
-                let leg = ModelEntity(mesh: .generateBox(width: 0.11, height: 0.3, depth: 0.12, cornerRadius: 0.04), materials: [coat])
+                let leg = ModelEntity(mesh: .sharedBox(width: 0.11, height: 0.3, depth: 0.12, cornerRadius: 0.04), materials: [coat])
                 leg.position = [0, -0.16, 0]
                 hip.addChild(leg)
-                let paw = ModelEntity(mesh: .generateBox(width: 0.12, height: 0.05, depth: 0.15, cornerRadius: 0.02), materials: [coat])
+                let paw = ModelEntity(mesh: .sharedBox(width: 0.12, height: 0.05, depth: 0.15, cornerRadius: 0.02), materials: [coat])
                 paw.position = [0, -0.3, 0.02]
                 hip.addChild(paw)
                 gait.addChild(hip)
@@ -189,29 +189,29 @@ enum Animals {
         neck.position = [0, 0.46, 0.28]
         gait.addChild(neck)
         let reach: Float = polar ? 0.1 : 0
-        let neckPiece = ModelEntity(mesh: .generateBox(width: 0.2, height: 0.19, depth: 0.16 + reach, cornerRadius: 0.07), materials: [coat])
+        let neckPiece = ModelEntity(mesh: .sharedBox(width: 0.2, height: 0.19, depth: 0.16 + reach, cornerRadius: 0.07), materials: [coat])
         neckPiece.position = [0, 0, 0.06 + reach / 2]
         neck.addChild(neckPiece)
-        let head = ModelEntity(mesh: .generateSphere(radius: 0.12), materials: [coat])
+        let head = ModelEntity(mesh: .sharedSphere(radius: 0.12), materials: [coat])
         head.scale = [1, 0.9, 1.05]
         head.position = [0, 0.03, 0.17 + reach]
         neck.addChild(head)
-        let snout = ModelEntity(mesh: .generateBox(width: 0.1, height: 0.08, depth: 0.12, cornerRadius: 0.035), materials: [muzzle])
+        let snout = ModelEntity(mesh: .sharedBox(width: 0.1, height: 0.08, depth: 0.12, cornerRadius: 0.035), materials: [muzzle])
         snout.position = [0, -0.01, 0.29 + reach]
         neck.addChild(snout)
-        let nose = ModelEntity(mesh: .generateBox(width: 0.05, height: 0.035, depth: 0.03, cornerRadius: 0.012), materials: [dark])
+        let nose = ModelEntity(mesh: .sharedBox(width: 0.05, height: 0.035, depth: 0.03, cornerRadius: 0.012), materials: [dark])
         nose.position = [0, 0.02, 0.35 + reach]
         neck.addChild(nose)
         for x: Float in [-0.08, 0.08] {
-            let ear = ModelEntity(mesh: .generateSphere(radius: 0.04), materials: [coat])
+            let ear = ModelEntity(mesh: .sharedSphere(radius: 0.04), materials: [coat])
             ear.position = [x, 0.13, 0.14 + reach]
             neck.addChild(ear)
-            let eye = ModelEntity(mesh: .generateSphere(radius: 0.014), materials: [dark])
+            let eye = ModelEntity(mesh: .sharedSphere(radius: 0.014), materials: [dark])
             eye.position = [x * 0.6, 0.07, 0.26 + reach]
             neck.addChild(eye)
         }
 
-        let tail = ModelEntity(mesh: .generateSphere(radius: 0.04), materials: [coat])
+        let tail = ModelEntity(mesh: .sharedSphere(radius: 0.04), materials: [coat])
         tail.position = [0, 0.5, -0.31]
         gait.addChild(tail)
 
@@ -240,18 +240,18 @@ enum Animals {
         bird.addChild(gait)
 
         for x: Float in [-0.016, 0.016] {
-            let leg = ModelEntity(mesh: .generateBox(width: 0.008, height: 0.05, depth: 0.008), materials: [beak])
+            let leg = ModelEntity(mesh: .sharedBox(width: 0.008, height: 0.05, depth: 0.008), materials: [beak])
             leg.position = [x, 0.025, 0]
             gait.addChild(leg)
         }
-        let body = ModelEntity(mesh: .generateSphere(radius: 0.055), materials: [feathers])
+        let body = ModelEntity(mesh: .sharedSphere(radius: 0.055), materials: [feathers])
         body.scale = [0.9, 0.85, 1.3]
         body.position = [0, 0.09, 0]
         gait.addChild(body)
-        let front = ModelEntity(mesh: .generateSphere(radius: 0.045), materials: [breast])
+        let front = ModelEntity(mesh: .sharedSphere(radius: 0.045), materials: [breast])
         front.position = [0, 0.08, 0.03]
         gait.addChild(front)
-        let tail = ModelEntity(mesh: .generateBox(width: 0.045, height: 0.008, depth: 0.07, cornerRadius: 0.003), materials: [wingColor])
+        let tail = ModelEntity(mesh: .sharedBox(width: 0.045, height: 0.008, depth: 0.07, cornerRadius: 0.003), materials: [wingColor])
         tail.position = [0, 0.11, -0.09]
         tail.orientation = simd_quatf(angle: -0.4, axis: [1, 0, 0]) // cocked up
         gait.addChild(tail)
@@ -260,15 +260,15 @@ enum Animals {
         neck.name = "Neck"
         neck.position = [0, 0.12, 0.05]
         gait.addChild(neck)
-        let head = ModelEntity(mesh: .generateSphere(radius: 0.035), materials: [feathers])
+        let head = ModelEntity(mesh: .sharedSphere(radius: 0.035), materials: [feathers])
         head.position = [0, 0.02, 0.02]
         neck.addChild(head)
-        let bill = ModelEntity(mesh: .generateCone(height: 0.035, radius: 0.011), materials: [beak])
+        let bill = ModelEntity(mesh: .sharedCone(height: 0.035, radius: 0.011), materials: [beak])
         bill.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0]) // pointing forwards
         bill.position = [0, 0.015, 0.065]
         neck.addChild(bill)
         for x: Float in [-0.025, 0.025] {
-            let eye = ModelEntity(mesh: .generateSphere(radius: 0.007), materials: [dark])
+            let eye = ModelEntity(mesh: .sharedSphere(radius: 0.007), materials: [dark])
             eye.position = [x, 0.03, 0.04]
             neck.addChild(eye)
         }
@@ -277,7 +277,7 @@ enum Animals {
             let wing = Entity()
             wing.name = "Wing"
             wing.position = [side * 0.04, 0.115, 0.01]
-            let feather = ModelEntity(mesh: .generateBox(width: 0.1, height: 0.008, depth: 0.065, cornerRadius: 0.003), materials: [wingColor])
+            let feather = ModelEntity(mesh: .sharedBox(width: 0.1, height: 0.008, depth: 0.065, cornerRadius: 0.003), materials: [wingColor])
             feather.position = [side * 0.05, 0, -0.005]
             wing.addChild(feather)
             gait.addChild(wing)
@@ -300,12 +300,12 @@ enum Animals {
             let root = Entity()
             root.position = [0, 0.07, 0.07]
             root.orientation = simd_quatf(angle: 0.55, axis: [1, 0, 0]) // forwards and up
-            let horn = ModelEntity(mesh: .generateCone(height: 0.24, radius: 0.026), materials: [gold])
+            let horn = ModelEntity(mesh: .sharedCone(height: 0.24, radius: 0.026), materials: [gold])
             horn.position = [0, 0.12, 0]
             root.addChild(horn)
             // A few twists round it.
             for step in 0..<3 {
-                let twist = ModelEntity(mesh: .generateCylinder(height: 0.012, radius: 0.026 * (1 - Float(step) * 0.28)), materials: [gold])
+                let twist = ModelEntity(mesh: .sharedCylinder(height: 0.012, radius: 0.026 * (1 - Float(step) * 0.28)), materials: [gold])
                 twist.position = [0, 0.035 + Float(step) * 0.055, 0]
                 twist.orientation = simd_quatf(angle: 0.25, axis: [0, 0, 1])
                 root.addChild(twist)
@@ -328,10 +328,10 @@ enum Animals {
             let wing = Entity()
             wing.name = "Wing"
             wing.position = [side * 0.13, 0.8, 0.14]
-            let inner = ModelEntity(mesh: .generateBox(width: 0.38, height: 0.03, depth: 0.28, cornerRadius: 0.012), materials: [feathers])
+            let inner = ModelEntity(mesh: .sharedBox(width: 0.38, height: 0.03, depth: 0.28, cornerRadius: 0.012), materials: [feathers])
             inner.position = [side * 0.19, 0, 0]
             wing.addChild(inner)
-            let outer = ModelEntity(mesh: .generateBox(width: 0.32, height: 0.022, depth: 0.2, cornerRadius: 0.01), materials: [tips])
+            let outer = ModelEntity(mesh: .sharedBox(width: 0.32, height: 0.022, depth: 0.2, cornerRadius: 0.01), materials: [tips])
             outer.position = [side * 0.52, 0, -0.04]
             wing.addChild(outer)
             gait.addChild(wing)
