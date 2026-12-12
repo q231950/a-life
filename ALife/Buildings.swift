@@ -5,7 +5,10 @@ import RealityKit
 /// The Builder's buildings, drawn by their kind: a house has a pitched red
 /// roof and a chimney, a restaurant is of glass with a terrace and a bar
 /// under lanterns upstairs, a cafe is a grand old hall of cream stone with
-/// tall round-topped windows and a glass dome, a shop sells barista
+/// tall round-topped windows and a glass dome, a hospital is modern, of
+/// glass and white concrete, with a glass-roofed courtyard, a round wing
+/// reaching into a park with a koi pond, and a drive for ambulances (see
+/// `Hospital`), a shop sells barista
 /// coffee machines that shine behind its big windows, an office bands of
 /// windows, a church a spire, a tower is a wind turbine, a barn comes with
 /// its farmyard and horses (see `Barn`), and so on. A kind it doesn't know is
@@ -36,6 +39,10 @@ enum Buildings {
         }
         if style.isGrandCafe {
             addCafe(to: building, item: item, style: style, width: width, depth: depth)
+            return building
+        }
+        if style.isModernHospital {
+            Hospital.add(to: building, item: item, width: width, depth: depth)
             return building
         }
 
@@ -151,6 +158,9 @@ enum Buildings {
         /// A grand old cafe of cream stone with tall round-topped windows
         /// and a glass dome, drawn by `addCafe`.
         var isGrandCafe = false
+        /// A modern hospital with a courtyard, a park and a drive for
+        /// ambulances, drawn by `Hospital`.
+        var isModernHospital = false
 
         init(walls: PlatformColor, roof: Roof, height: Float) {
             self.walls = walls
@@ -191,6 +201,7 @@ enum Buildings {
             case .hospital:
                 self.init(walls: rgb(0.97, 0.97, 0.97), roof: .flat(rgb(0.6, 0.62, 0.65)), height: 1.9)
                 hasRedCross = true
+                isModernHospital = true
             case .church:
                 self.init(walls: rgb(0.95, 0.94, 0.9), roof: .pitched(rgb(0.4, 0.42, 0.48)), height: 1.5)
                 hasSpire = true
@@ -471,7 +482,7 @@ enum Buildings {
     /// goes round it anticlockwise and bulges outwards all the way round.
     /// It is in the material at `materialIndex`: the second, which
     /// `NightLightsComponent` lights at night, unless it says otherwise.
-    private static func flatShape(_ outline: [SIMD2<Float>], materialIndex: UInt32 = 1) -> MeshResource {
+    static func flatShape(_ outline: [SIMD2<Float>], materialIndex: UInt32 = 1) -> MeshResource {
         var middle = SIMD2<Float>.zero
         for point in outline { middle += point }
         middle /= Float(max(outline.count, 1))
@@ -1018,7 +1029,7 @@ enum Buildings {
     }
 
     /// Glass you can see through, a little blue and shiny, as the office's.
-    private static let glassMaterial: PhysicallyBasedMaterial = {
+    static let glassMaterial: PhysicallyBasedMaterial = {
         var glass = PhysicallyBasedMaterial()
         glass.baseColor = .init(tint: PlatformColor(red: 0.6, green: 0.82, blue: 0.95, alpha: 1))
         glass.roughness = 0.05
@@ -1029,7 +1040,7 @@ enum Buildings {
 
     /// A straight bar from `start` to `end`, in any direction, `thickness`
     /// across.
-    private static func line(from start: SIMD3<Float>, to end: SIMD3<Float>, thickness: Float, _ material: some Material) -> ModelEntity {
+    static func line(from start: SIMD3<Float>, to end: SIMD3<Float>, thickness: Float, _ material: some Material) -> ModelEntity {
         let length = simd_distance(start, end)
         let bar = ModelEntity(mesh: .generateBox(width: thickness, height: thickness, depth: max(length, thickness)), materials: [material])
         bar.position = (start + end) / 2
