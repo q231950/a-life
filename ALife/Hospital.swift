@@ -38,6 +38,7 @@ enum Hospital {
         let stone = Buildings.material(rgb(0.84, 0.83, 0.8), roughness: 0.85)
         let kerb = Buildings.material(rgb(0.68, 0.68, 0.68), roughness: 0.9)
         let asphalt = Buildings.material(rgb(0.22, 0.23, 0.25), roughness: 0.95)
+        let sand = Buildings.material(rgb(0.87, 0.77, 0.53), roughness: 1)
         let lawn = Buildings.material(rgb(0.45, 0.72, 0.36), roughness: 0.95)
         let hedge = Buildings.material(rgb(0.24, 0.5, 0.26), roughness: 0.95)
         let wood = Buildings.material(rgb(0.6, 0.42, 0.28), roughness: 0.7)
@@ -91,11 +92,11 @@ enum Hospital {
         let canopyL: Float = -0.85, canopyR: Float = roadRight
         var dash = left + 0.1
         while dash < canopyL - 0.2 {
-            box([0.16, 0.002, 0.02], at: [dash + 0.08, 0.017, roadZ + roadDepth / 2], Buildings.material(PlatformColor(white: 0.95, alpha: 1)))
+            box([0.16, 0.004, 0.02], at: [dash + 0.08, 0.018, roadZ + roadDepth / 2], Buildings.material(PlatformColor(white: 0.95, alpha: 1)))
             dash += 0.32
         }
         for z in [roadZ + 0.03, roadZ + roadDepth - 0.03] {
-            box([canopyR - canopyL, 0.002, 0.02], at: [(canopyL + canopyR) / 2, 0.017, z], paint)
+            box([canopyR - canopyL, 0.004, 0.02], at: [(canopyL + canopyR) / 2, 0.018, z], paint)
         }
 
         // The canopy over the bay, on two slender columns, with a red edge
@@ -292,19 +293,21 @@ enum Hospital {
 
         // MARK: The park
 
-        // A lawn in a low kerb, with a paved path to the pond, hedges and
-        // trees, a bench and a lamp; the round wing stands in it.
-        box([parkW, 0.04, parkD], at: [(parkL + parkR) / 2, 0.02, (parkB + parkF) / 2], kerb)
-        box([parkW - 0.06, 0.032, parkD - 0.06], at: [(parkL + parkR) / 2, 0.016, (parkB + parkF) / 2], lawn)
+        // A soft lawn with a sandy path to the pond, hedges and trees, a
+        // bench and a lamp; the round wing stands in it. Every flat layer
+        // sits at a height of its own (the path 8 mm above the grass, the
+        // road markings 4 mm above the road) so none of them flickers.
+        box([parkW, 0.032, parkD], at: [(parkL + parkR) / 2, 0.016, (parkB + parkF) / 2], lawn)
         let lawnTop: Float = 0.032
 
         let pondRadius = max(0.2, min(0.6, min(parkW * 0.3, parkD * 0.17)))
         let pondX = parkL + parkW * 0.55
         let pondZ = parkB + parkD * 0.32
 
-        let pathFrom = pondZ + pondRadius + 0.06
-        if parkF - pathFrom > 0.1 {
-            box([0.2, 0.012, parkF - pathFrom], at: [pondX, lawnTop + 0.002, (pathFrom + parkF) / 2], stone)
+        let pathFrom = pondZ + pondRadius + 0.11 // clear of the ring of stones
+        let pathTo = parkF - 0.03
+        if pathTo - pathFrom > 0.1 {
+            box([0.2, 0.012, pathTo - pathFrom], at: [pondX, lawnTop + 0.002, (pathFrom + pathTo) / 2], sand)
         }
         box([0.1, 0.07, parkD - 0.3], at: [parkR - 0.07, lawnTop + 0.03, (parkB + parkF) / 2], hedge)
 
@@ -347,13 +350,13 @@ enum Hospital {
             rock.position = [ringRadius * sin(angle), 0.025, ringRadius * cos(angle)]
             pond.addChild(rock)
         }
-        let water = ModelEntity(mesh: .generateCylinder(height: 0.028, radius: pondRadius), materials: [pondWater])
-        water.position = [0, 0.024, 0]
+        let water = ModelEntity(mesh: .generateCylinder(height: 0.026, radius: pondRadius), materials: [pondWater])
+        water.position = [0, 0.025, 0] // from 12 mm, clear of the bed's top at 10 mm
         water.components.set(DynamicLightShadowComponent(castsShadow: false))
         pond.addChild(water)
         let padColor = Buildings.material(rgb(0.25, 0.55, 0.27), roughness: 0.8)
         for (x, z) in [(-0.4, 0.3), (0.45, -0.2), (0.15, 0.55)] {
-            cylinder(height: 0.004, radius: pondRadius * 0.12, at: [pondRadius * Float(x), 0.040, pondRadius * Float(z)], padColor, in: pond)
+            cylinder(height: 0.004, radius: pondRadius * 0.12, at: [pondRadius * Float(x), 0.042, pondRadius * Float(z)], padColor, in: pond)
         }
         ball(radius: pondRadius * 0.05, scale: [1, 0.7, 1], at: [pondRadius * 0.45, 0.046, -pondRadius * 0.2], Buildings.material(rgb(0.98, 0.7, 0.82), roughness: 0.6), in: pond)
 
