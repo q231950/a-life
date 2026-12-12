@@ -4,8 +4,14 @@ import Foundation
 /// Where the characters go once they're done with their work. If the lot has
 /// a restaurant or a cafe, each picks one of them at random and takes a seat
 /// inside: in a restaurant, on its ground floor or up on its terrace by the
-/// bar. With neither on the lot, they stay on the office's ground floor, in
-/// the lobby. Whoever doesn't fit waits in front of the office, on the lawn.
+/// bar, and in a cafe, at one of its tables either side of the aisle. With
+/// neither on the lot, they stay on the office's ground floor, in the lobby.
+/// Whoever doesn't fit waits in front of the office, on the lawn.
+///
+/// A cafe is laid out so you can walk in, too: an aisle runs from its door
+/// in the middle of its front to a round bar at the back, and the tables
+/// stand either side of it, as many as fit, with a chair either side of
+/// each.
 ///
 /// Spots are in tiles, as on a plan of the lot (see `OfficePlan`), and
 /// heights in metres.
@@ -16,7 +22,8 @@ public enum HangoutPlan {
             /// Two storeys: a dining room on the ground floor, and a terrace
             /// with a bar at the front of the floor above.
             case restaurant
-            /// A single storey.
+            /// A single storey, with tables either side of an aisle you can
+            /// walk down.
             case cafe
         }
 
@@ -33,11 +40,21 @@ public enum HangoutPlan {
         }
     }
 
-    /// Where a character sits in a place: a spot on the plan, and the height
-    /// of the floor under it.
+    /// Where a character sits in a place: a spot on the plan, the height of
+    /// the floor under it, and which way it faces.
     public struct Seat: Equatable, Sendable {
         public let spot: OfficePlan.Spot
         public let floor: Float
+        /// How far it is turned from facing the front (down the plan), in
+        /// radians, towards the right (across the plan): `.pi / 2` faces
+        /// right, and `-.pi / 2` left.
+        public let facing: Float
+
+        init(spot: OfficePlan.Spot, floor: Float, facing: Float = 0) {
+            self.spot = spot
+            self.floor = floor
+            self.facing = facing
+        }
     }
 
     /// Where one character spends its time off work.
@@ -75,18 +92,25 @@ public enum HangoutPlan {
         (area.y + area.depth / 2)..<area.ys.upperBound
     }
 
-    /// The seats in `place`: one in the middle of each of its tiles, and in a
-    /// restaurant one on each tile of its terrace too, on the floor above.
-    /// Characters sit facing the front.
+    /// The seats in `place`. In a restaurant, one in the middle of each of
+    /// its tiles, and one on each tile of its terrace too, on the floor
+    /// above, facing the front. In a cafe, the chairs either side of each
+    /// of its tables (`cafeTables(of:)`), facing each other across it: the
+    /// left one, then the right one.
     public static func seats(in place: Place) -> [Seat] {
         func seat(_ tile: (x: Int, y: Int), floor: Float) -> Seat {
             Seat(spot: OfficePlan.Spot(x: Float(tile.x), y: Float(tile.y)), floor: floor)
         }
-        let ground = place.area.tiles.map { seat($0, floor: 0) }
         switch place.kind {
         case .cafe:
-            return ground
+            return cafeTables(of: place.area).flatMap { table in
+                [
+                    Seat(spot: OfficePlan.Spot(x: table.x - cafeChairOffset, y: table.y), floor: 0, facing: .pi / 2),
+                    Seat(spot: OfficePlan.Spot(x: table.x + cafeChairOffset, y: table.y), floor: 0, facing: -.pi / 2),
+                ]
+            }
         case .restaurant:
+            let ground = place.area.tiles.map { seat($0, floor: 0) }
             let terraceRows = terraceRows(of: place.area)
             let terrace = place.area.tiles.filter { terraceRows.contains($0.y) }
             return ground + terrace.map { seat($0, floor: restaurantStoreyHeight) }
@@ -104,6 +128,82 @@ public enum HangoutPlan {
         let sides = area.ys.reversed().flatMap { y in [(x: area.x - 1, y: y), (x: area.xs.upperBound, y: y)] }
         let back = area.xs.sorted(by: byDoor).map { (x: $0, y: area.y - 1) }
         return (front + sides + back).filter { LotPlan.bounds.contains(x: $0.x, y: $0.y) }
+    }
+
+    // MARK: Inside a cafe
+
+    /// How far in from the edge of a cafe's tiles the inside of its walls
+    /// is, in tiles: a little room between neighbours, and the walls.
+    public static let cafeWallInset: Float = 0.18
+    /// How thick a cafe's walls are, in tiles.
+    public static let cafeWallThickness: Float = 0.08
+    /// How far each chair at a cafe's table is from the table's middle, in
+    /// tiles.
+    public static let cafeChairOffset: Float = 0.26
+    /// How much room a table with a chair either side takes across, in
+    /// tiles.
+    static let cafeTableRoom: Float = 0.95
+    /// How far the tables keep from the middle of the aisle, in tiles, so
+    /// there's room to walk by them.
+    static let cafeAisleClearance: Float = 0.18
+
+    /// The columns a cafe's aisle runs down, from its door to the back: the
+    /// middle one, or the middle two if it is an even number of tiles wide.
+    /// A cafe two tiles wide has its aisle down the left, leaving room for
+    /// tables on the right.
+    public static func cafeAisleColumns(of area: LotArea) -> [Int] {
+        if area.width == 2 {
+            return [area.x]
+        }
+        if area.width.isMultiple(of: 2) {
+            return [area.x + area.width / 2 - 1, area.x + area.width / 2]
+        }
+        return [area.x + area.width / 2]
+    }
+
+    /// The tiles a cafe's round bar stands on: at the back of its aisle, if
+    /// it is more than a tile deep.
+    public static func cafeBar(of area: LotArea) -> [(x: Int, y: Int)] {
+        guard area.depth > 1 else { return [] }
+        return cafeAisleColumns(of: area).map { (x: $0, y: area.y) }
+    }
+
+    /// The tiles you can walk on inside a cafe: its aisle, from the door at
+    /// the front up to the bar.
+    public static func cafeAisle(of area: LotArea) -> [(x: Int, y: Int)] {
+        let rows = (area.depth > 1 ? area.y + 1 : area.y)..<area.ys.upperBound
+        let columns = cafeAisleColumns(of: area)
+        return rows.flatMap { y in columns.map { (x: $0, y: y) } }
+    }
+
+    /// The middle of a cafe's door, on the plan: in the middle of its front,
+    /// halfway through the wall.
+    public static func cafeDoor(of area: LotArea) -> OfficePlan.Spot {
+        OfficePlan.Spot(
+            x: Float(area.x) + Float(area.width - 1) / 2,
+            y: Float(area.ys.upperBound) - 0.5 - cafeWallInset + cafeWallThickness / 2
+        )
+    }
+
+    /// The middle of each table in a cafe, on the plan: on every row of
+    /// tiles, as many as fit between the aisle and the wall on each side,
+    /// spread evenly; from the back to the front, and from left to right.
+    /// A cafe a tile wide is all aisle, and has none.
+    public static func cafeTables(of area: LotArea) -> [OfficePlan.Spot] {
+        let columns = cafeAisleColumns(of: area)
+        guard let first = columns.first, let last = columns.last else { return [] }
+        let sides: [(from: Float, to: Float)] = [
+            (Float(area.x) - 0.5 + cafeWallInset, Float(first) - cafeAisleClearance),
+            (Float(last) + cafeAisleClearance, Float(area.xs.upperBound) - 0.5 - cafeWallInset),
+        ]
+        var across: [Float] = []
+        for side in sides {
+            let room = side.to - side.from
+            let count = Int(room / cafeTableRoom)
+            guard count > 0 else { continue }
+            across += (0..<count).map { side.from + room * (Float($0) + 0.5) / Float(count) }
+        }
+        return area.ys.flatMap { y in across.map { OfficePlan.Spot(x: $0, y: Float(y)) } }
     }
 
     /// Where each of the `characters` off work goes, by their ids, in the

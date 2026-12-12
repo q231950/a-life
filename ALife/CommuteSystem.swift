@@ -15,8 +15,9 @@ struct CommuteComponent: Component {
         /// To stand on a tile: in the lobby, or in front of the office.
         case standing(Tile)
         /// Into a restaurant or a cafe: to the tile in front of its door,
-        /// and from there to its seat inside, in its parent's space.
-        case inside(door: Tile, seat: SIMD3<Float>)
+        /// and from there to its seat inside, in its parent's space,
+        /// turned `facing` radians from the front (see `HangoutPlan.Seat`).
+        case inside(door: Tile, seat: SIMD3<Float>, facing: Float)
     }
 
     /// Working, or waiting for you in the middle of its work. The world
@@ -73,7 +74,7 @@ struct CommuteSystem: System {
             state.retry -= deltaTime
             let isAtLift = state.commute.isHeadingIn && isStanding(agent, on: state.lift, on: lot)
             var isAtDoor = false
-            if state.commute.phase == .outside, case .inside(let door, _) = state.offWork {
+            if state.commute.phase == .outside, case .inside(let door, _, _) = state.offWork {
                 isAtDoor = isStanding(agent, on: door, on: lot)
             }
             let step = state.commute.advance(
@@ -98,18 +99,18 @@ struct CommuteSystem: System {
                 state.appeared = 0
                 state.retry = 0
             case .goInside?:
-                // Pops up in its seat, facing the front.
-                if case .inside(_, let seat) = state.offWork {
+                // Pops up in its seat, facing the front, or its table.
+                if case .inside(_, let seat, let facing) = state.offWork {
                     agent.components[WalkComponent.self]?.waypoints = []
                     agent.position = seat
-                    agent.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+                    agent.orientation = simd_quatf(angle: facing, axis: [0, 1, 0])
                     agent.scale = SIMD3(repeating: Self.hidden)
                     state.appeared = 0
                 }
                 state.visiting = state.offWork
             case .comeOut?:
                 // Pops out in front of the door it went in by.
-                if case .inside(let door, _)? = state.visiting {
+                if case .inside(let door, _, _)? = state.visiting {
                     agent.position = lot.position(of: door)
                     agent.orientation = simd_quatf(angle: 0, axis: [0, 1, 0]) // facing away from the door
                     agent.scale = SIMD3(repeating: Self.hidden)
@@ -126,7 +127,7 @@ struct CommuteSystem: System {
                 switch state.offWork {
                 case .standing(let tile):
                     head(agent, to: tile, &state, on: lot)
-                case .inside(let door, _):
+                case .inside(let door, _, _):
                     head(agent, to: door, &state, on: lot)
                 }
             case .goingIn:

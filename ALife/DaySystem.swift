@@ -9,12 +9,29 @@ struct NightLightsComponent: Component {
     /// The colour of a window by day, and of a lit one at night.
     var off: SIMD3<Float>
     var on: SIMD3<Float>
+    /// For glass you can see through, such as the cafe's, how much it hides
+    /// of what is behind it, from 0 (nothing) to 1 (all of it): by day, and
+    /// lit at night. `nil` for windows you can't see through.
+    var opacity: (off: Float, on: Float)?
     /// How lit the windows are, from 0 to 1, as last shown.
     var level: Float = -1
 
-    init(off: SIMD3<Float>, on: SIMD3<Float>) {
+    init(off: SIMD3<Float>, on: SIMD3<Float>, opacity: (off: Float, on: Float)? = nil) {
         self.off = off
         self.on = on
+        self.opacity = opacity
+    }
+
+    /// The materials of the windows `lit` this much, from 0 to 1: the dark
+    /// ones, then the lit ones.
+    func materials(lit: Float) -> [UnlitMaterial] {
+        var dark = UnlitMaterial(color: PlatformColor(off))
+        var shining = UnlitMaterial(color: PlatformColor(SkyBox.mix(off, on, lit)))
+        if let opacity {
+            dark.blending = .transparent(opacity: .init(floatLiteral: opacity.off))
+            shining.blending = .transparent(opacity: .init(floatLiteral: opacity.off + (opacity.on - opacity.off) * lit))
+        }
+        return [dark, shining]
     }
 }
 
@@ -232,8 +249,7 @@ struct DaySystem: System {
                   abs(lights.level - night) > 0.01,
                   let model = entity as? ModelEntity else { continue }
             lights.level = night
-            let lit = SkyBox.mix(lights.off, lights.on, SkyBox.smoothstep(0.2, 0.9, night))
-            model.model?.materials = [UnlitMaterial(color: PlatformColor(lights.off)), UnlitMaterial(color: PlatformColor(lit))]
+            model.model?.materials = lights.materials(lit: SkyBox.smoothstep(0.2, 0.9, night))
             entity.components.set(lights)
         }
 

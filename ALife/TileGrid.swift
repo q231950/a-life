@@ -9,9 +9,31 @@ struct Tile: Hashable, Sendable {
 /// Pure Swift on purpose: no RealityKit in here, so it can be unit tested
 /// and later swapped for RealityKit's navigation mesh without touching it.
 struct TileGrid: Sendable {
+    /// A wall between two tiles side by side, such as a cafe's, which
+    /// nobody walks through, though both tiles may be free.
+    struct Wall: Hashable, Sendable {
+        let one: Tile
+        let other: Tile
+
+        /// The wall between `a` and `b`, whichever way round they are.
+        init(_ a: Tile, _ b: Tile) {
+            if (a.x, a.z) < (b.x, b.z) {
+                one = a
+                other = b
+            } else {
+                one = b
+                other = a
+            }
+        }
+    }
+
     let width: Int
     let depth: Int
     private(set) var blocked: Set<Tile> = []
+    private(set) var walls: Set<Wall> = []
+    /// Free tiles under a roof, such as a cafe's aisle: you can walk on
+    /// them, but the animals keep out.
+    private(set) var indoors: Set<Tile> = []
 
     init(width: Int, depth: Int) {
         self.width = width
@@ -30,13 +52,35 @@ struct TileGrid: Sendable {
         contains(tile) && !blocked.contains(tile)
     }
 
+    /// Whether `tile` is free and out of doors, for the animals to go to.
+    func isOpenAir(_ tile: Tile) -> Bool {
+        isWalkable(tile) && !indoors.contains(tile)
+    }
+
     mutating func block(_ tile: Tile) {
         blocked.insert(tile)
     }
 
+    /// Walls `room` in: a wall between each of its tiles and each tile
+    /// beside it that isn't in it, but for the `doors`, and its tiles
+    /// indoors.
+    mutating func wallIn(_ room: Set<Tile>, doors: Set<Wall>) {
+        for tile in room {
+            indoors.insert(tile)
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let beside = Tile(x: tile.x + dx, z: tile.z + dz)
+                let wall = Wall(tile, beside)
+                if !room.contains(beside), !doors.contains(wall) {
+                    walls.insert(wall)
+                }
+            }
+        }
+    }
+
     /// Up to eight neighbours with their step cost. A diagonal step is only
-    /// allowed when both straight tiles next to it are free, so nobody cuts
-    /// a corner through a wall.
+    /// allowed when both straight tiles next to it are free, and no wall
+    /// stands between them and either end, so nobody cuts a corner through
+    /// a wall.
     func neighbours(of tile: Tile) -> [(tile: Tile, cost: Double)] {
         var result: [(tile: Tile, cost: Double)] = []
         for dz in -1...1 {
@@ -44,10 +88,14 @@ struct TileGrid: Sendable {
                 let next = Tile(x: tile.x + dx, z: tile.z + dz)
                 guard isWalkable(next) else { continue }
                 if dx != 0 && dz != 0 {
-                    guard isWalkable(Tile(x: tile.x + dx, z: tile.z)),
-                          isWalkable(Tile(x: tile.x, z: tile.z + dz)) else { continue }
+                    let across = Tile(x: tile.x + dx, z: tile.z)
+                    let along = Tile(x: tile.x, z: tile.z + dz)
+                    guard isWalkable(across), isWalkable(along),
+                          walls.isEmpty || ![Wall(tile, across), Wall(tile, along), Wall(across, next), Wall(along, next)].contains(where: { walls.contains($0) })
+                    else { continue }
                     result.append((tile: next, cost: 2.0.squareRoot()))
                 } else {
+                    guard !walls.contains(Wall(tile, next)) else { continue }
                     result.append((tile: next, cost: 1.0))
                 }
             }

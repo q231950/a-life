@@ -288,7 +288,7 @@ final class World {
                     break
                 }
                 let seat = HangoutPlan.seats(in: place)[index]
-                destination = .inside(door: door, seat: lot.position(of: seat.spot, height: seat.floor))
+                destination = .inside(door: door, seat: lot.position(of: seat.spot, height: seat.floor), facing: seat.facing)
             case .lobby(let index):
                 let tile = HangoutPlan.lobby[index]
                 destination = .standing(Tile(x: tile.x, z: tile.y))
@@ -631,14 +631,21 @@ final class World {
         }
 
         // Nobody walks through what is built or planted, except grass and
-        // the animals' patches, which the animals trot in and out of.
+        // the animals' patches, which the animals trot in and out of, and a
+        // cafe's aisle, which you walk into through its door.
         var grid = scenery
+        var doorways: [LotComponent.Doorway] = []
         for (item, _) in placed.values where !(item.category == .plant && (item.animal != nil || Plants.isWalkable(item.kind))) {
-            for tile in item.area.tiles {
+            let aisle = item.building == .cafe ? Set(HangoutPlan.cafeAisle(of: item.area).map { Tile(x: $0.x, z: $0.y) }) : []
+            for tile in item.area.tiles where !aisle.contains(Tile(x: tile.x, z: tile.y)) {
                 grid.block(Tile(x: tile.x, z: tile.y))
+            }
+            if !aisle.isEmpty {
+                doorways.append(wallIn(cafe: item.area, aisle: aisle, on: &grid))
             }
         }
         lot.grid = grid
+        lot.doorways = doorways
         root.components.set(lot)
         showHangouts() // a restaurant or a cafe may have come or gone
         showBlueprints(things.blueprints)
@@ -646,6 +653,17 @@ final class World {
         if let newest {
             camera.focus(on: newest.position)
         }
+    }
+
+    /// Walls in the cafe on `area` on `grid`, all but the front of its
+    /// `aisle`, where its door is, and returns its door.
+    private func wallIn(cafe area: LotArea, aisle: Set<Tile>, on grid: inout TileGrid) -> LotComponent.Doorway {
+        let front = area.ys.upperBound - 1
+        let doors = Set(aisle.filter { $0.z == front }.map { TileGrid.Wall($0, Tile(x: $0.x, z: front + 1)) })
+        let inside = Set(area.tiles.map { Tile(x: $0.x, z: $0.y) })
+        grid.wallIn(inside, doors: doors)
+        let door = HangoutPlan.cafeDoor(of: area)
+        return LotComponent.Doorway(inside: inside, position: lot.position(of: door, height: 0), outward: [0, 0, 1])
     }
 
     /// Whether `item` is `was` moved somewhere else, and nothing more.
