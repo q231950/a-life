@@ -24,7 +24,7 @@ enum Foals {
         foal.addChild(gait)
 
         // A short body high up on long legs.
-        let body = ModelEntity(mesh: .generateBox(width: 0.19, height: 0.19, depth: 0.44, cornerRadius: 0.08), materials: [coat])
+        let body = ModelEntity(mesh: .sharedBox(width: 0.19, height: 0.19, depth: 0.44, cornerRadius: 0.08), materials: [coat])
         body.position = [0, 0.52, 0]
         gait.addChild(body)
 
@@ -33,10 +33,10 @@ enum Foals {
                 let hip = Entity()
                 hip.name = z > 0 ? "FrontLeg" : "BackLeg"
                 hip.position = [x, 0.45, z]
-                let leg = ModelEntity(mesh: .generateBox(width: 0.045, height: 0.38, depth: 0.045, cornerRadius: 0.015), materials: [coat])
+                let leg = ModelEntity(mesh: .sharedBox(width: 0.045, height: 0.38, depth: 0.045, cornerRadius: 0.015), materials: [coat])
                 leg.position = [0, -0.2, 0]
                 hip.addChild(leg)
-                let hoof = ModelEntity(mesh: .generateBox(width: 0.055, height: 0.05, depth: 0.06, cornerRadius: 0.015), materials: [dark])
+                let hoof = ModelEntity(mesh: .sharedBox(width: 0.055, height: 0.05, depth: 0.06, cornerRadius: 0.015), materials: [dark])
                 hoof.position = [0, -0.42, 0.003]
                 hip.addChild(hoof)
                 gait.addChild(hip)
@@ -49,31 +49,31 @@ enum Foals {
         neck.position = [0, 0.56, 0.18]
         gait.addChild(neck)
         let lean: Float = 0.3
-        let neckPiece = ModelEntity(mesh: .generateBox(width: 0.1, height: 0.26, depth: 0.12, cornerRadius: 0.04), materials: [coat])
+        let neckPiece = ModelEntity(mesh: .sharedBox(width: 0.1, height: 0.26, depth: 0.12, cornerRadius: 0.04), materials: [coat])
         neckPiece.position = [0, 0.13 * cos(lean), 0.13 * sin(lean)]
         neckPiece.orientation = simd_quatf(angle: lean, axis: [1, 0, 0])
         neck.addChild(neckPiece)
         // A short, fluffy mane.
-        let mane = ModelEntity(mesh: .generateBox(width: 0.04, height: 0.2, depth: 0.04, cornerRadius: 0.015), materials: [dark])
+        let mane = ModelEntity(mesh: .sharedBox(width: 0.04, height: 0.2, depth: 0.04, cornerRadius: 0.015), materials: [dark])
         mane.position = [0, 0.02, -0.065]
         neckPiece.addChild(mane)
 
-        let head = ModelEntity(mesh: .generateBox(width: 0.11, height: 0.12, depth: 0.21, cornerRadius: 0.045), materials: [coat])
+        let head = ModelEntity(mesh: .sharedBox(width: 0.11, height: 0.12, depth: 0.21, cornerRadius: 0.045), materials: [coat])
         head.position = [0, 0.27, 0.13]
         head.orientation = simd_quatf(angle: 0.3, axis: [1, 0, 0]) // nose down a little
         neck.addChild(head)
         if blaze {
-            let stripe = ModelEntity(mesh: .generateBox(width: 0.03, height: 0.01, depth: 0.16, cornerRadius: 0.004), materials: [white])
+            let stripe = ModelEntity(mesh: .sharedBox(width: 0.03, height: 0.01, depth: 0.16, cornerRadius: 0.004), materials: [white])
             stripe.position = [0, 0.06, 0.01]
             head.addChild(stripe)
         }
         for x: Float in [-0.035, 0.035] {
-            let ear = ModelEntity(mesh: .generateBox(width: 0.03, height: 0.07, depth: 0.025), materials: [coat])
+            let ear = ModelEntity(mesh: .sharedBox(width: 0.03, height: 0.07, depth: 0.025), materials: [coat])
             ear.position = [x, 0.36, 0.07]
             neck.addChild(ear)
         }
 
-        let tail = ModelEntity(mesh: .generateBox(width: 0.05, height: 0.14, depth: 0.05, cornerRadius: 0.02), materials: [dark])
+        let tail = ModelEntity(mesh: .sharedBox(width: 0.05, height: 0.14, depth: 0.05, cornerRadius: 0.02), materials: [dark])
         tail.position = [0, 0.55, -0.25]
         tail.orientation = simd_quatf(angle: -0.6, axis: [1, 0, 0]) // sticking out behind
         gait.addChild(tail)

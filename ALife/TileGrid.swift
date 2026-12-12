@@ -91,7 +91,8 @@ struct TileGrid: Sendable {
                     let across = Tile(x: tile.x + dx, z: tile.z)
                     let along = Tile(x: tile.x, z: tile.z + dz)
                     guard isWalkable(across), isWalkable(along),
-                          walls.isEmpty || ![Wall(tile, across), Wall(tile, along), Wall(across, next), Wall(along, next)].contains(where: { walls.contains($0) })
+                          walls.isEmpty || !(walls.contains(Wall(tile, across)) || walls.contains(Wall(tile, along))
+                              || walls.contains(Wall(across, next)) || walls.contains(Wall(along, next)))
                     else { continue }
                     result.append((tile: next, cost: 2.0.squareRoot()))
                 } else {
@@ -112,24 +113,27 @@ struct TileGrid: Sendable {
         guard isWalkable(goal) else { return nil }
         if start == goal { return [] }
 
-        var open: Set<Tile> = [start]
+        var open = OpenTiles()
         var cameFrom: [Tile: Tile] = [:]
         var costSoFar: [Tile: Double] = [start: 0]
-        var estimate: [Tile: Double] = [start: heuristic(start, goal)]
+        open.push(start, cost: 0, remaining: heuristic(start, goal))
 
-        while let current = open.min(by: { estimate[$0, default: .infinity] < estimate[$1, default: .infinity] }) {
+        while let entry = open.pop() {
+            let current = entry.tile
             if current == goal {
                 return reconstruct(cameFrom, to: goal)
             }
-            open.remove(current)
+            // A tile reached again more cheaply since is in the queue twice:
+            // the dearer one is out of date.
+            let costHere = costSoFar[current, default: .infinity]
+            guard entry.cost <= costHere else { continue }
 
             for (next, stepCost) in neighbours(of: current) {
-                let cost = costSoFar[current, default: .infinity] + stepCost
+                let cost = costHere + stepCost
                 if cost < costSoFar[next, default: .infinity] {
                     cameFrom[next] = current
                     costSoFar[next] = cost
-                    estimate[next] = cost + heuristic(next, goal)
-                    open.insert(next)
+                    open.push(next, cost: cost, remaining: heuristic(next, goal))
                 }
             }
         }
@@ -151,5 +155,62 @@ struct TileGrid: Sendable {
             current = previous
         }
         return path.reversed()
+    }
+}
+
+/// The tiles A* has still to look at, the most promising first: a binary
+/// heap, so that finding the next one stays quick however far the search
+/// spreads, as it does across the whole lot for an animal off somewhere
+/// it can't reach.
+private struct OpenTiles {
+    struct Entry {
+        let tile: Tile
+        /// The cost of getting to it.
+        let cost: Double
+        /// The estimate of what is left from it to the goal.
+        let remaining: Double
+
+        var estimate: Double { cost + remaining }
+
+        /// Whether it is to be looked at before `other`: the lower estimate
+        /// first and, between two the same, the one nearer the goal, so that
+        /// on open grass the search heads straight for it.
+        func comesBefore(_ other: Entry) -> Bool {
+            let mine = estimate, theirs = other.estimate
+            return mine < theirs || (mine == theirs && remaining < other.remaining)
+        }
+    }
+
+    private var heap: [Entry] = []
+
+    mutating func push(_ tile: Tile, cost: Double, remaining: Double) {
+        heap.append(Entry(tile: tile, cost: cost, remaining: remaining))
+        var child = heap.count - 1
+        while child > 0 {
+            let parent = (child - 1) / 2
+            guard heap[child].comesBefore(heap[parent]) else { break }
+            heap.swapAt(child, parent)
+            child = parent
+        }
+    }
+
+    /// Takes the most promising tile out, or `nil` if there are none left.
+    mutating func pop() -> Entry? {
+        guard let first = heap.first else { return nil }
+        let last = heap.removeLast()
+        if !heap.isEmpty {
+            heap[0] = last
+            var parent = 0
+            while true {
+                let left = 2 * parent + 1, right = left + 1
+                var best = parent
+                if left < heap.count, heap[left].comesBefore(heap[best]) { best = left }
+                if right < heap.count, heap[right].comesBefore(heap[best]) { best = right }
+                guard best != parent else { break }
+                heap.swapAt(parent, best)
+                parent = best
+            }
+        }
+        return first
     }
 }
