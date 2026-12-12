@@ -54,6 +54,8 @@ enum Animals {
             creature.components.set(AnimalComponent(animal: animal, home: item.area))
             bed.addChild(creature)
         }
+        // The tufts into one mesh, and each animal's parts that move together.
+        MergedParts.merge(bed)
         return bed
     }
 

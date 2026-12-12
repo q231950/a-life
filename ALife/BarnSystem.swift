@@ -621,6 +621,10 @@ struct BarnSystem: System {
                 part.orientation = simd_quatf(angle: swing * (1 - fold) - 1.3 * fold, axis: [1, 0, 0])
             case "Neck":
                 part.orientation = simd_quatf(angle: stride.neck, axis: [1, 0, 0])
+                // A tyrannosaurus's jaw hangs from its neck, under its head.
+                for jawPart in part.children where jawPart.name == "Jaw" {
+                    jawPart.orientation = simd_quatf(angle: jaw * 0.6, axis: [1, 0, 0])
+                }
             case "Jaw":
                 part.orientation = simd_quatf(angle: jaw * 0.6, axis: [1, 0, 0])
             case "Tail":

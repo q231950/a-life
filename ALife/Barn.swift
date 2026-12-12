@@ -95,6 +95,9 @@ enum Barn {
             building.addChild(horse)
         }
 
+        // The barn, the fences and the hen house into a mesh, and each
+        // animal's parts that move together.
+        MergedParts.merge(building)
         Buildings.addLabel(item.name, to: building, at: top + 0.45)
     }
 
