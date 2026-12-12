@@ -411,6 +411,7 @@ final class World {
         let lift = OfficePlan.lift(forSlot: slot)
         entity.components.set(CommuteComponent(
             offWork: .standing(home), // until `showHangouts()` says where
+            slot: slot,
             lift: Tile(x: lift.x, z: lift.y),
             desk: lot.position(of: room.desk, height: room.floor)
         ))

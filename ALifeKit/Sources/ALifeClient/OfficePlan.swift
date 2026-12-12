@@ -87,6 +87,40 @@ public enum OfficePlan {
         }
     }
 
+    /// The couch in a character's room, where there is one: against the
+    /// back wall in the corner by the partition, facing the front window,
+    /// with a little round table at its end.
+    public struct Couch: Equatable, Sendable {
+        /// The middle of it on the plan.
+        public let spot: Spot
+        /// How wide it is, along the back wall, in tiles.
+        public let width: Float
+        /// Which way along the back wall its table stands from it: 1
+        /// towards larger x, and -1 towards smaller.
+        public let tableSide: Float
+
+        /// How deep it is, from the back wall forward, in tiles.
+        public static let depth: Float = 0.5
+        /// How wide its table is, and how far the table's middle is from
+        /// the couch's end, in tiles.
+        public static let tableWidth: Float = 0.3
+        static let tableGap: Float = 0.22
+
+        /// The middle of its table on the plan.
+        public var table: Spot {
+            Spot(x: spot.x + tableSide * (width / 2 + Couch.tableGap), y: spot.y - Couch.depth / 2 + Couch.tableWidth / 2 + 0.03)
+        }
+
+        /// Whether it, or its table, stands in the way of a sheep, or you,
+        /// at `spot`.
+        public func isInTheWay(of spot: Spot) -> Bool {
+            let offset = spot.x - self.spot.x
+            let reach = offset * tableSide > 0 ? width / 2 + Couch.tableGap + Couch.tableWidth / 2 : width / 2
+            return abs(offset) < reach + OfficePlan.sheepMargin
+                && spot.y < self.spot.y + Couch.depth / 2 + OfficePlan.sheepMargin
+        }
+    }
+
     /// The tiles the office stands on.
     public static let footprint = LotPlan.office
     /// How tall each storey is, from floor to floor: room for a character,
@@ -170,6 +204,22 @@ public enum OfficePlan {
         return Whiteboard(style: .onTheWall, spot: Spot(x: (room.minX + room.maxX) / 2, y: room.minY), width: 1.1, turn: 0)
     }
 
+    /// The couch in `room`, if it has one: in the rooms whose whiteboard is
+    /// on the wall, in the back corner by the partition that a standing
+    /// whiteboard takes in the others, with its table towards the middle
+    /// of the room. It keeps clear of where you step out of the lift.
+    public static func couch(in room: Room) -> Couch? {
+        guard whiteboard(in: room).style == .onTheWall else { return nil }
+        let intoRoom: Float = room.side == 0 ? -1 : 1 // from the partition
+        let partition = room.side == 0 ? room.maxX : room.minX
+        let width: Float = 0.95
+        return Couch(
+            spot: Spot(x: partition + intoRoom * (0.06 + width / 2), y: room.minY + 0.07 + Couch.depth / 2),
+            width: width,
+            tableSide: intoRoom
+        )
+    }
+
     /// What goes on a whiteboard of what its character last said: on one
     /// line, without Markdown's marks, and cut short with "…" past
     /// `letters`.
@@ -211,10 +261,13 @@ public enum OfficePlan {
             Spot(x: desk.x + Float(step.column) * sheepRoom, y: desk.y + Float(step.row) * sheepRoom)
         }
         // Beside the character and behind it, but not on it, nor at the
-        // desk between it and the window, nor by a standing whiteboard.
+        // desk between it and the window, nor by a standing whiteboard or
+        // on the couch.
         let board = whiteboard(in: room)
+        let sofa = couch(in: room)
         let steps = (-12...0).flatMap { row in (-8...8).map { (column: $0, row: row) } }.filter {
-            ($0.row < 0 || $0.column != 0) && room.contains(spot($0), margin: sheepMargin) && !board.isInTheWay(of: spot($0))
+            ($0.row < 0 || $0.column != 0) && room.contains(spot($0), margin: sheepMargin)
+                && !board.isInTheWay(of: spot($0)) && sofa?.isInTheWay(of: spot($0)) != true
         }
         // Nearest first; of two as near, the one further forward, then the left.
         return steps.sorted {
@@ -227,11 +280,12 @@ public enum OfficePlan {
 
     /// Whether a sheep, or you, can stand on `spot` in `room`: inside its
     /// walls, and not at the desk, nor on the character at it, nor by a
-    /// standing whiteboard.
+    /// standing whiteboard, nor on the couch or its table.
     public static func isFree(_ spot: Spot, in room: Room) -> Bool {
         let desk = room.desk
         let atDesk = abs(spot.x - desk.x) < deskReach && spot.y > desk.y - deskReach
         return room.contains(spot, margin: sheepMargin) && !atDesk && !whiteboard(in: room).isInTheWay(of: spot)
+            && couch(in: room)?.isInTheWay(of: spot) != true
     }
 
     /// Whether a sheep, or you, can walk straight from `start` to `end` in
