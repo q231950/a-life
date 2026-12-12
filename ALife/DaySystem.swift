@@ -33,6 +33,19 @@ struct NightLightsComponent: Component {
         }
         return [dark, shining]
     }
+
+    /// What tells these windows from others that light up differently, so
+    /// windows that look the same can share their materials.
+    struct Look: Hashable {
+        var off: SIMD3<Float>
+        var on: SIMD3<Float>
+        var opacity: SIMD2<Float>?
+    }
+
+    /// How these windows light up.
+    var look: Look {
+        Look(off: off, on: on, opacity: opacity.map { SIMD2($0.off, $0.on) })
+    }
 }
 
 /// The neon tube over your character's head, which lights the lot round
@@ -244,12 +257,18 @@ struct DaySystem: System {
         }
 
         let night = 1 - Float(current.daylight)
+        let lit = SkyBox.smoothstep(0.2, 0.9, night)
+        // Made once for each kind of window, and shared by all of that kind.
+        var materials: [NightLightsComponent.Look: [UnlitMaterial]] = [:]
         for entity in context.entities(matching: Self.nightLights, updatingSystemWhen: .rendering) {
             guard var lights = entity.components[NightLightsComponent.self],
                   abs(lights.level - night) > 0.01,
                   let model = entity as? ModelEntity else { continue }
             lights.level = night
-            model.model?.materials = lights.materials(lit: SkyBox.smoothstep(0.2, 0.9, night))
+            let look = lights.look
+            let shared = materials[look] ?? lights.materials(lit: lit)
+            materials[look] = shared
+            model.model?.materials = shared
             entity.components.set(lights)
         }
 
