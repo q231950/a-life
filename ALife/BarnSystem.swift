@@ -149,6 +149,25 @@ struct Stride {
     var wings: Float = 0
     /// Where its wings are in their beat, in radians.
     var flap: Float = .random(in: 0..<(2 * .pi))
+    /// The parts it moves them with, found the first time it moves.
+    fileprivate var rig: Rig?
+}
+
+/// The parts of a horse or another animal that `BarnSystem` moves, found
+/// by their names once, when it first moves, rather than every frame.
+struct Rig {
+    /// What a part does as the animal goes.
+    enum Role {
+        case frontLeg, backLeg, leg, neck, jaw, tail, wing
+    }
+
+    /// Its body ("Gait"), which bobs as it goes, or `nil` if it has none.
+    var gait: Entity?
+    /// Where its first hind leg ("BackLeg", or "Leg" on two legs) meets
+    /// its body, which stays put as the leg swings.
+    var backLeg: SIMD3<Float> = .zero
+    /// Its legs, neck, jaw, tail and wings, as they hang from its body.
+    var parts: [(entity: Entity, role: Role)] = []
 }
 
 /// A chicken or a goat in a barn's pen, which potters about inside it.
@@ -173,6 +192,8 @@ struct PenAnimalComponent: Component {
     fileprivate var clock: Float = .random(in: 0...10)
     /// How far its head is lowered, in radians.
     fileprivate var head: Float = 0
+    /// Its head ("Head"), found the first time it moves.
+    fileprivate var headPart: Entity?
 
     init(kind: Kind, low: SIMD2<Float>, high: SIMD2<Float>) {
         self.kind = kind
@@ -588,20 +609,22 @@ struct BarnSystem: System {
         stride.wings += (wings - stride.wings) * min(1, deltaTime * 5)
         stride.flap = (stride.flap + deltaTime * flapRate).truncatingRemainder(dividingBy: 2 * .pi)
 
-        guard let gait = animal.children.first(where: { $0.name == "Gait" }) else { return }
+        let rig = stride.rig ?? Self.rig(of: animal)
+        stride.rig = rig
+        guard let gait = rig.gait else { return }
         // Settles down smoothly as it comes to a stop, and doesn't bob in the air.
         let bob = stride.motion * (1 - tuck)
-        let backLeg = gait.children.first { $0.name == "BackLeg" || $0.name == "Leg" }?.position ?? .zero
+        let backLeg = rig.backLeg
         // Lying, its body comes down to just above the floor; rearing, its
         // hind feet stay on it.
         let rearAngle = rear * 0.9
         gait.position.y = abs(sin(stride.phase)) * bounce * bob + buck * bounce - lying * max(backLeg.y - 0.1, 0) + max(-backLeg.z, 0) * sin(rearAngle)
         // Nose down and heels up as it bucks, nose up as it rears.
         gait.orientation = simd_quatf(angle: sin(stride.phase) * 0.08 * bob + buck * 0.35 - rearAngle, axis: [1, 0, 0])
-        for part in gait.children {
-            switch part.name {
-            case "FrontLeg", "BackLeg":
-                let isBack = part.name == "BackLeg"
+        for (part, role) in rig.parts {
+            switch role {
+            case .frontLeg, .backLeg:
+                let isBack = role == .backLeg
                 // The hind legs push off half a stride after the front ones,
                 // and the right leg of each pair just after the left.
                 let lead: Float = (isBack ? .pi : 0) + (part.position.x > 0 ? 0.5 : 0)
@@ -613,30 +636,51 @@ struct BarnSystem: System {
                 let kick: Float = isBack ? 0.9 : -0.3
                 let paw: Float = isBack ? 0.9 : 0.6 + sin(stride.phase * 2) * 0.3
                 part.orientation = simd_quatf(angle: swing * (1 - fold) + folded * fold + kick * buck + paw * rear, axis: [1, 0, 0])
-            case "Leg":
+            case .leg:
                 // Two legs, half a stride apart, folded back under it lying down.
                 let lead: Float = part.position.x > 0 ? .pi : 0
                 let swing = sin(stride.phase + lead) * (0.15 + 0.45 * stride.motion) * bob
                 let fold = max(lying, tuck)
                 part.orientation = simd_quatf(angle: swing * (1 - fold) - 1.3 * fold, axis: [1, 0, 0])
-            case "Neck":
+            case .neck:
                 part.orientation = simd_quatf(angle: stride.neck, axis: [1, 0, 0])
-            case "Jaw":
+            case .jaw:
                 part.orientation = simd_quatf(angle: jaw * 0.6, axis: [1, 0, 0])
-            case "Tail":
+            case .tail:
                 // Swaying from side to side, more as it hurries, and lashing out as it bucks.
                 let sway = sin(stride.phase) * (0.06 + 0.14 * stride.motion) * (1 - lying) + buck * 0.7
                 part.orientation = simd_quatf(angle: sway, axis: [0, 1, 0])
-            case "Wing":
+            case .wing:
                 // Folded back along its sides, or spread and beating.
                 let side: Float = part.position.x > 0 ? 1 : -1
                 let sweep = 1.35 * (1 - stride.wings)
                 let lift = 0.25 * (1 - stride.wings) + sin(stride.flap) * 0.75 * stride.wings
                 part.orientation = simd_quatf(angle: side * sweep, axis: [0, 1, 0]) * simd_quatf(angle: side * lift, axis: [0, 0, 1])
-            default:
-                break
             }
         }
+    }
+
+    /// Finds the parts of `animal` that `animate` moves, by their names.
+    private static func rig(of animal: Entity) -> Rig {
+        var rig = Rig()
+        guard let gait = animal.children.first(where: { $0.name == "Gait" }) else { return rig }
+        rig.gait = gait
+        rig.backLeg = gait.children.first { $0.name == "BackLeg" || $0.name == "Leg" }?.position ?? .zero
+        for part in gait.children {
+            let role: Rig.Role
+            switch part.name {
+            case "FrontLeg": role = .frontLeg
+            case "BackLeg": role = .backLeg
+            case "Leg": role = .leg
+            case "Neck": role = .neck
+            case "Jaw": role = .jaw
+            case "Tail": role = .tail
+            case "Wing": role = .wing
+            default: continue
+            }
+            rig.parts.append((entity: part, role: role))
+        }
+        return rig
     }
 
     /// How fast it is walking, in metres per second, or 0 if it is standing.
@@ -700,7 +744,10 @@ struct BarnSystem: System {
         }
 
         state.head += (lowered - state.head) * min(1, deltaTime * (isChicken ? 18 : 3))
-        animal.children.first { $0.name == "Head" }?.orientation = simd_quatf(angle: state.head, axis: [1, 0, 0])
+        if state.headPart == nil {
+            state.headPart = animal.children.first { $0.name == "Head" }
+        }
+        state.headPart?.orientation = simd_quatf(angle: state.head, axis: [1, 0, 0])
     }
 }
 

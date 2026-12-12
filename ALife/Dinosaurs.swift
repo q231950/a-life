@@ -26,7 +26,7 @@ enum Dinosaurs {
         gait.name = "Gait"
         stegosaurus.addChild(gait)
 
-        let body = ModelEntity(mesh: .generateSphere(radius: 0.3), materials: [hide])
+        let body = ModelEntity(mesh: .sharedSphere(radius: 0.3), materials: [hide])
         body.scale = [0.85, 0.85, 1.65]
         body.position = [0, 0.75, -0.05]
         gait.addChild(body)
@@ -39,7 +39,7 @@ enum Dinosaurs {
         neck.position = [0, 0.66, 0.38]
         gait.addChild(neck)
         neck.addChild(segment(from: .zero, to: [0, -0.1, 0.24], width: 0.15, height: 0.15, material: hide))
-        let head = ModelEntity(mesh: .generateBox(width: 0.13, height: 0.12, depth: 0.22, cornerRadius: 0.05), materials: [hide])
+        let head = ModelEntity(mesh: .sharedBox(width: 0.13, height: 0.12, depth: 0.22, cornerRadius: 0.05), materials: [hide])
         head.position = [0, -0.12, 0.34]
         neck.addChild(head)
         addEyes(to: neck, at: [0, -0.08, 0.38], apart: 0.065, size: 0.014, material: dark)
@@ -51,7 +51,7 @@ enum Dinosaurs {
             let top = 0.75 + 0.255 * sqrt(max(0, 1 - along * along))
             let size = 0.13 + 0.11 * sin(Float(step + 1) / 7 * .pi)
             for side: Float in [-1, 1] {
-                let plate = ModelEntity(mesh: .generateBox(width: 0.025, height: size, depth: size, cornerRadius: 0.01), materials: [plates])
+                let plate = ModelEntity(mesh: .sharedBox(width: 0.025, height: size, depth: size, cornerRadius: 0.01), materials: [plates])
                 plate.orientation = simd_quatf(angle: .pi / 4, axis: [1, 0, 0]) // a diamond, seen from the side
                 plate.position = [side * 0.05, top + size * 0.35, z + side * 0.04]
                 gait.addChild(plate)
@@ -66,7 +66,7 @@ enum Dinosaurs {
         tail.addChild(segment(from: [0, -0.1, -0.35], to: [0, -0.16, -0.68], width: 0.11, height: 0.1, material: hide))
         for (index, z) in [Float(-0.12), -0.3].enumerated() {
             let size: Float = index == 0 ? 0.14 : 0.1
-            let plate = ModelEntity(mesh: .generateBox(width: 0.025, height: size, depth: size, cornerRadius: 0.01), materials: [plates])
+            let plate = ModelEntity(mesh: .sharedBox(width: 0.025, height: size, depth: size, cornerRadius: 0.01), materials: [plates])
             plate.orientation = simd_quatf(angle: .pi / 4, axis: [1, 0, 0])
             plate.position = [0, 0.06 + z * 0.3, z]
             tail.addChild(plate)
@@ -74,7 +74,7 @@ enum Dinosaurs {
         // The spikes, two to each side, pointing out and up.
         for side: Float in [-1, 1] {
             for z: Float in [-0.56, -0.66] {
-                let spike = ModelEntity(mesh: .generateCone(height: 0.2, radius: 0.025), materials: [bone])
+                let spike = ModelEntity(mesh: .sharedCone(height: 0.2, radius: 0.025), materials: [bone])
                 spike.orientation = simd_quatf(angle: -side * 1.05, axis: [0, 0, 1])
                 spike.position = [side * 0.1, -0.11, z]
                 tail.addChild(spike)
@@ -99,11 +99,11 @@ enum Dinosaurs {
         gait.name = "Gait"
         diplodocus.addChild(gait)
 
-        let body = ModelEntity(mesh: .generateSphere(radius: 0.35), materials: [hide])
+        let body = ModelEntity(mesh: .sharedSphere(radius: 0.35), materials: [hide])
         body.scale = [0.9, 0.85, 1.7]
         body.position = [0, 0.95, 0]
         gait.addChild(body)
-        let underside = ModelEntity(mesh: .generateSphere(radius: 0.3), materials: [belly])
+        let underside = ModelEntity(mesh: .sharedSphere(radius: 0.3), materials: [belly])
         underside.scale = [0.9, 0.6, 1.6]
         underside.position = [0, 0.85, 0]
         gait.addChild(underside)
@@ -120,7 +120,7 @@ enum Dinosaurs {
             let thickness = 0.24 - Float(index) * 0.05
             neck.addChild(segment(from: spine[index], to: spine[index + 1], width: thickness, height: thickness, material: hide))
         }
-        let head = ModelEntity(mesh: .generateBox(width: 0.11, height: 0.1, depth: 0.22, cornerRadius: 0.04), materials: [hide])
+        let head = ModelEntity(mesh: .sharedBox(width: 0.11, height: 0.1, depth: 0.22, cornerRadius: 0.04), materials: [hide])
         head.position = [0, 0.8, 1.06]
         head.orientation = simd_quatf(angle: 0.3, axis: [1, 0, 0]) // nose down a little
         neck.addChild(head)
@@ -161,7 +161,7 @@ enum Dinosaurs {
         gait.name = "Gait"
         pterosaur.addChild(gait)
 
-        let body = ModelEntity(mesh: .generateSphere(radius: 0.1), materials: [hide])
+        let body = ModelEntity(mesh: .sharedSphere(radius: 0.1), materials: [hide])
         body.scale = [0.9, 0.9, 1.5]
         body.position = [0, 0.36, 0]
         gait.addChild(body)
@@ -177,7 +177,7 @@ enum Dinosaurs {
             leg.name = "BackLeg"
             leg.position = [x * 0.6, 0.3, -0.07]
             leg.addChild(segment(from: .zero, to: [0, -0.28, 0.02], width: 0.03, height: 0.03, material: hide))
-            let foot = ModelEntity(mesh: .generateBox(width: 0.04, height: 0.015, depth: 0.06, cornerRadius: 0.006), materials: [hide])
+            let foot = ModelEntity(mesh: .sharedBox(width: 0.04, height: 0.015, depth: 0.06, cornerRadius: 0.006), materials: [hide])
             foot.position = [0, -0.29, 0.03]
             leg.addChild(foot)
             gait.addChild(leg)
@@ -188,15 +188,15 @@ enum Dinosaurs {
         neck.position = [0, 0.4, 0.12]
         gait.addChild(neck)
         neck.addChild(segment(from: .zero, to: [0, 0.14, 0.08], width: 0.05, height: 0.05, material: hide))
-        let skull = ModelEntity(mesh: .generateSphere(radius: 0.05), materials: [hide])
+        let skull = ModelEntity(mesh: .sharedSphere(radius: 0.05), materials: [hide])
         skull.scale = [0.8, 0.9, 1.2]
         skull.position = [0, 0.16, 0.1]
         neck.addChild(skull)
-        let bill = ModelEntity(mesh: .generateCone(height: 0.3, radius: 0.03), materials: [beak])
+        let bill = ModelEntity(mesh: .sharedCone(height: 0.3, radius: 0.03), materials: [beak])
         bill.orientation = simd_quatf(angle: .pi / 2 + 0.1, axis: [1, 0, 0]) // forwards, a little down
         bill.position = [0, 0.14, 0.27]
         neck.addChild(bill)
-        let comb = ModelEntity(mesh: .generateCone(height: 0.22, radius: 0.035), materials: [crest])
+        let comb = ModelEntity(mesh: .sharedCone(height: 0.22, radius: 0.035), materials: [crest])
         comb.orientation = simd_quatf(angle: -1.0, axis: [1, 0, 0]) // back and up
         comb.scale = [0.4, 1, 1]
         comb.position = [0, 0.24, 0.02]
@@ -207,14 +207,14 @@ enum Dinosaurs {
             let wing = Entity()
             wing.name = "Wing"
             wing.position = [side * 0.07, 0.41, 0.05]
-            let inner = ModelEntity(mesh: .generateBox(width: 0.42, height: 0.018, depth: 0.24, cornerRadius: 0.008), materials: [membrane])
+            let inner = ModelEntity(mesh: .sharedBox(width: 0.42, height: 0.018, depth: 0.24, cornerRadius: 0.008), materials: [membrane])
             inner.position = [side * 0.21, 0, -0.03]
             wing.addChild(inner)
-            let outer = ModelEntity(mesh: .generateBox(width: 0.36, height: 0.014, depth: 0.12, cornerRadius: 0.006), materials: [membrane])
+            let outer = ModelEntity(mesh: .sharedBox(width: 0.36, height: 0.014, depth: 0.12, cornerRadius: 0.006), materials: [membrane])
             outer.position = [side * 0.57, 0, 0.02]
             wing.addChild(outer)
             // The long finger along the wing's front edge.
-            let finger = ModelEntity(mesh: .generateBox(width: 0.78, height: 0.025, depth: 0.025, cornerRadius: 0.01), materials: [hide])
+            let finger = ModelEntity(mesh: .sharedBox(width: 0.78, height: 0.025, depth: 0.025, cornerRadius: 0.01), materials: [hide])
             finger.position = [side * 0.39, 0.005, 0.085]
             wing.addChild(finger)
             gait.addChild(wing)
@@ -242,7 +242,7 @@ enum Dinosaurs {
         gait.name = "Gait"
         triceratops.addChild(gait)
 
-        let body = ModelEntity(mesh: .generateSphere(radius: 0.3), materials: [hide])
+        let body = ModelEntity(mesh: .sharedSphere(radius: 0.3), materials: [hide])
         body.scale = [1, 0.85, 1.55]
         body.position = [0, 0.64, 0]
         gait.addChild(body)
@@ -253,24 +253,24 @@ enum Dinosaurs {
         neck.name = "Neck"
         neck.position = [0, 0.62, 0.42]
         gait.addChild(neck)
-        let skull = ModelEntity(mesh: .generateBox(width: 0.26, height: 0.24, depth: 0.34, cornerRadius: 0.08), materials: [hide])
+        let skull = ModelEntity(mesh: .sharedBox(width: 0.26, height: 0.24, depth: 0.34, cornerRadius: 0.08), materials: [hide])
         skull.position = [0, 0, 0.18]
         neck.addChild(skull)
-        let snout = ModelEntity(mesh: .generateBox(width: 0.16, height: 0.16, depth: 0.16, cornerRadius: 0.05), materials: [hide])
+        let snout = ModelEntity(mesh: .sharedBox(width: 0.16, height: 0.16, depth: 0.16, cornerRadius: 0.05), materials: [hide])
         snout.position = [0, -0.04, 0.38]
         neck.addChild(snout)
-        let beak = ModelEntity(mesh: .generateCone(height: 0.12, radius: 0.06), materials: [rimColor])
+        let beak = ModelEntity(mesh: .sharedCone(height: 0.12, radius: 0.06), materials: [rimColor])
         beak.orientation = simd_quatf(angle: .pi / 2 + 0.5, axis: [1, 0, 0]) // forwards and down
         beak.position = [0, -0.08, 0.49]
         neck.addChild(beak)
 
         // A short horn on the nose, and two long ones over the eyes.
-        let noseHorn = ModelEntity(mesh: .generateCone(height: 0.11, radius: 0.035), materials: [bone])
+        let noseHorn = ModelEntity(mesh: .sharedCone(height: 0.11, radius: 0.035), materials: [bone])
         noseHorn.orientation = simd_quatf(angle: 0.35, axis: [1, 0, 0])
         noseHorn.position = [0, 0.08, 0.41]
         neck.addChild(noseHorn)
         for side: Float in [-1, 1] {
-            let horn = ModelEntity(mesh: .generateCone(height: 0.3, radius: 0.04), materials: [bone])
+            let horn = ModelEntity(mesh: .sharedCone(height: 0.3, radius: 0.04), materials: [bone])
             horn.orientation = simd_quatf(angle: 1.05, axis: [1, 0, 0]) * simd_quatf(angle: -side * 0.15, axis: [0, 0, 1])
             horn.position = [side * 0.08, 0.17, 0.33]
             neck.addChild(horn)
@@ -279,11 +279,11 @@ enum Dinosaurs {
 
         // The frill, a wide disc behind the horns leaning back, with a dark rim.
         let lean = simd_quatf(angle: 1.15, axis: [1, 0, 0])
-        let frill = ModelEntity(mesh: .generateCylinder(height: 0.04, radius: 0.3), materials: [frillColor])
+        let frill = ModelEntity(mesh: .sharedCylinder(height: 0.04, radius: 0.3), materials: [frillColor])
         frill.orientation = lean
         frill.position = [0, 0.16, 0.04]
         neck.addChild(frill)
-        let rim = ModelEntity(mesh: .generateCylinder(height: 0.03, radius: 0.34), materials: [rimColor])
+        let rim = ModelEntity(mesh: .sharedCylinder(height: 0.03, radius: 0.34), materials: [rimColor])
         rim.orientation = lean
         rim.position = [0, 0.15, 0.02]
         neck.addChild(rim)
@@ -317,11 +317,11 @@ enum Dinosaurs {
         gait.name = "Gait"
         tyrannosaurus.addChild(gait)
 
-        let body = ModelEntity(mesh: .generateSphere(radius: 0.28), materials: [hide])
+        let body = ModelEntity(mesh: .sharedSphere(radius: 0.28), materials: [hide])
         body.scale = [0.9, 1, 1.5]
         body.position = [0, 0.9, 0.05]
         gait.addChild(body)
-        let chest = ModelEntity(mesh: .generateSphere(radius: 0.2), materials: [belly])
+        let chest = ModelEntity(mesh: .sharedSphere(radius: 0.2), materials: [belly])
         chest.scale = [0.9, 1, 1.1]
         chest.position = [0, 0.84, 0.26]
         gait.addChild(chest)
@@ -333,7 +333,7 @@ enum Dinosaurs {
             leg.position = [side * 0.15, 0.72, -0.05]
             leg.addChild(segment(from: .zero, to: [0, -0.36, 0.1], width: 0.15, height: 0.17, material: hide))
             leg.addChild(segment(from: [0, -0.36, 0.1], to: [0, -0.68, -0.04], width: 0.09, height: 0.1, material: hide))
-            let foot = ModelEntity(mesh: .generateBox(width: 0.13, height: 0.05, depth: 0.24, cornerRadius: 0.02), materials: [hide])
+            let foot = ModelEntity(mesh: .sharedBox(width: 0.13, height: 0.05, depth: 0.24, cornerRadius: 0.02), materials: [hide])
             foot.position = [0, -0.695, 0.05]
             leg.addChild(foot)
             gait.addChild(leg)
@@ -342,7 +342,7 @@ enum Dinosaurs {
             let arm = segment(from: [side * 0.15, 0.8, 0.38], to: [side * 0.16, 0.7, 0.48], width: 0.04, height: 0.04, material: hide)
             gait.addChild(arm)
             for dx: Float in [-0.012, 0.012] {
-                let claw = ModelEntity(mesh: .generateCone(height: 0.04, radius: 0.008), materials: [teeth])
+                let claw = ModelEntity(mesh: .sharedCone(height: 0.04, radius: 0.008), materials: [teeth])
                 claw.orientation = simd_quatf(angle: .pi * 0.85, axis: [1, 0, 0]) // pointing down and forwards
                 claw.position = [side * 0.16 + dx, 0.67, 0.5]
                 gait.addChild(claw)
@@ -355,28 +355,28 @@ enum Dinosaurs {
         neck.position = [0, 1.0, 0.4]
         gait.addChild(neck)
         neck.addChild(segment(from: [0, -0.06, -0.06], to: [0, 0.12, 0.12], width: 0.18, height: 0.2, material: hide))
-        let skull = ModelEntity(mesh: .generateBox(width: 0.24, height: 0.2, depth: 0.46, cornerRadius: 0.07), materials: [hide])
+        let skull = ModelEntity(mesh: .sharedBox(width: 0.24, height: 0.2, depth: 0.46, cornerRadius: 0.07), materials: [hide])
         skull.position = [0, 0.18, 0.34]
         neck.addChild(skull)
-        let palate = ModelEntity(mesh: .generateBox(width: 0.19, height: 0.02, depth: 0.36, cornerRadius: 0.008), materials: [mouth])
+        let palate = ModelEntity(mesh: .sharedBox(width: 0.19, height: 0.02, depth: 0.36, cornerRadius: 0.008), materials: [mouth])
         palate.position = [0, 0.075, 0.35]
         neck.addChild(palate)
         for step in 0..<6 {
             for side: Float in [-1, 1] {
-                let tooth = ModelEntity(mesh: .generateCone(height: 0.04, radius: 0.01), materials: [teeth])
+                let tooth = ModelEntity(mesh: .sharedCone(height: 0.04, radius: 0.01), materials: [teeth])
                 tooth.orientation = simd_quatf(angle: .pi, axis: [1, 0, 0]) // pointing down
                 tooth.position = [side * 0.095, 0.065, 0.2 + Float(step) * 0.055]
                 neck.addChild(tooth)
             }
         }
         for side: Float in [-1, 1] {
-            let eye = ModelEntity(mesh: .generateSphere(radius: 0.022), materials: [eyeColor])
+            let eye = ModelEntity(mesh: .sharedSphere(radius: 0.022), materials: [eyeColor])
             eye.position = [side * 0.115, 0.23, 0.24]
             neck.addChild(eye)
-            let pupil = ModelEntity(mesh: .generateSphere(radius: 0.011), materials: [dark])
+            let pupil = ModelEntity(mesh: .sharedSphere(radius: 0.011), materials: [dark])
             pupil.position = [side * 0.13, 0.23, 0.25]
             neck.addChild(pupil)
-            let brow = ModelEntity(mesh: .generateBox(width: 0.05, height: 0.03, depth: 0.08, cornerRadius: 0.01), materials: [hide])
+            let brow = ModelEntity(mesh: .sharedBox(width: 0.05, height: 0.03, depth: 0.08, cornerRadius: 0.01), materials: [hide])
             brow.position = [side * 0.1, 0.29, 0.25]
             neck.addChild(brow)
         }
@@ -385,15 +385,15 @@ enum Dinosaurs {
         jaw.name = "Jaw"
         jaw.position = [0, 0.08, 0.14]
         neck.addChild(jaw)
-        let lowerJaw = ModelEntity(mesh: .generateBox(width: 0.2, height: 0.07, depth: 0.42, cornerRadius: 0.025), materials: [belly])
+        let lowerJaw = ModelEntity(mesh: .sharedBox(width: 0.2, height: 0.07, depth: 0.42, cornerRadius: 0.025), materials: [belly])
         lowerJaw.position = [0, -0.04, 0.2]
         jaw.addChild(lowerJaw)
-        let tongue = ModelEntity(mesh: .generateBox(width: 0.14, height: 0.015, depth: 0.3, cornerRadius: 0.006), materials: [mouth])
+        let tongue = ModelEntity(mesh: .sharedBox(width: 0.14, height: 0.015, depth: 0.3, cornerRadius: 0.006), materials: [mouth])
         tongue.position = [0, 0, 0.18]
         jaw.addChild(tongue)
         for step in 0..<5 {
             for side: Float in [-1, 1] {
-                let tooth = ModelEntity(mesh: .generateCone(height: 0.03, radius: 0.009), materials: [teeth])
+                let tooth = ModelEntity(mesh: .sharedCone(height: 0.03, radius: 0.009), materials: [teeth])
                 tooth.position = [side * 0.085, 0.01, 0.1 + Float(step) * 0.06]
                 jaw.addChild(tooth)
             }
@@ -422,7 +422,7 @@ enum Dinosaurs {
         let along = end - start
         let length = simd_length(along)
         let piece = ModelEntity(
-            mesh: .generateBox(width: width, height: height, depth: length, cornerRadius: min(width, height, length) * 0.4),
+            mesh: .sharedBox(width: width, height: height, depth: length, cornerRadius: min(width, height, length) * 0.4),
             materials: [material]
         )
         piece.position = (start + end) / 2
@@ -442,12 +442,12 @@ enum Dinosaurs {
                 leg.name = name
                 leg.position = [x, hip.y, hip.z]
                 let pillar = ModelEntity(
-                    mesh: .generateBox(width: thickness, height: hip.y, depth: thickness * 1.1, cornerRadius: thickness * 0.35),
+                    mesh: .sharedBox(width: thickness, height: hip.y, depth: thickness * 1.1, cornerRadius: thickness * 0.35),
                     materials: [material]
                 )
                 pillar.position = [0, -hip.y / 2, 0]
                 leg.addChild(pillar)
-                let foot = ModelEntity(mesh: .generateCylinder(height: 0.04, radius: thickness * 0.7), materials: [material])
+                let foot = ModelEntity(mesh: .sharedCylinder(height: 0.04, radius: thickness * 0.7), materials: [material])
                 foot.position = [0, -hip.y + 0.02, 0.01]
                 leg.addChild(foot)
                 gait.addChild(leg)
@@ -458,7 +458,7 @@ enum Dinosaurs {
     /// Two eyes, either side of `centre`, `apart` from each other.
     private static func addEyes(to parent: Entity, at centre: SIMD3<Float>, apart: Float, size: Float, material: SimpleMaterial) {
         for side: Float in [-1, 1] {
-            let eye = ModelEntity(mesh: .generateSphere(radius: size), materials: [material])
+            let eye = ModelEntity(mesh: .sharedSphere(radius: size), materials: [material])
             eye.position = centre + [side * apart / 2, 0, 0]
             parent.addChild(eye)
         }
