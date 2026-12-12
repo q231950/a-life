@@ -50,7 +50,7 @@ The app doesn't run agents itself. A small server, [`a-life-server`](a-life-serv
 
 | | iOS / iPadOS | macOS |
 |---|---|---|
-| Walk | Tap a tile, or the floor of a room in the office | Click a tile, or the floor of a room in the office |
+| Walk | Tap a tile, the floor of a room in the office, or the aisle of a cafe | Click a tile, the floor of a room in the office, or the aisle of a cafe |
 | Orbit camera | Drag | Drag |
 | Zoom | Pinch | Scroll wheel or trackpad pinch |
 | Text size | As the system's | ⌘+ (or ⌘=) bigger, ⌘− smaller, ⌘0 back to normal, also in the View menu |

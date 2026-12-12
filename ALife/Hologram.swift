@@ -87,7 +87,7 @@ enum Hologram {
             // Still, and lighting nothing.
             for type: Component.Type in [
                 PointLightComponent.self, SpotLightComponent.self, SpinComponent.self, BlinkComponent.self,
-                HorseComponent.self, PenAnimalComponent.self, AnimalComponent.self, WalkComponent.self,
+                HorseComponent.self, PenAnimalComponent.self, AnimalComponent.self, WalkComponent.self, NightLightsComponent.self,
             ] {
                 part.components.remove(type)
             }

@@ -40,10 +40,81 @@ final class HangoutPlanTests: XCTestCase {
         XCTAssertEqual(HangoutPlan.terraceRows(of: LotArea(x: 0, y: 5, width: 2, depth: 1)), 5..<6)
     }
 
-    func testACafeHasASeatOnEachTile() {
+    func testASmallCafeHasATableBesideItsAisleWithAChairEitherSide() {
         let seats = HangoutPlan.seats(in: cafe)
         XCTAssertEqual(seats.count, 2)
         XCTAssertTrue(seats.allSatisfy { $0.floor == 0 })
+        // Two wide: the aisle down the left, the table on the right.
+        XCTAssertEqual(HangoutPlan.cafeAisleColumns(of: cafe.area), [40])
+        XCTAssertTrue(seats.allSatisfy { $0.spot.x > 40.4 && $0.spot.x < 41.5 })
+        XCTAssertTrue(HangoutPlan.cafeBar(of: cafe.area).isEmpty) // a tile deep
+        XCTAssertEqual(HangoutPlan.cafeAisle(of: cafe.area).map { "\($0.x),\($0.y)" }, ["40,10"])
+    }
+
+    func testACafeHasAnAisleFromItsDoorToItsBarAndTablesEitherSide() {
+        let area = LotArea(x: 20, y: 20, width: 4, depth: 4)
+        XCTAssertEqual(HangoutPlan.cafeAisleColumns(of: area), [21, 22])
+        XCTAssertEqual(HangoutPlan.cafeBar(of: area).map { "\($0.x),\($0.y)" }, ["21,20", "22,20"])
+        XCTAssertEqual(
+            HangoutPlan.cafeAisle(of: area).map { "\($0.x),\($0.y)" },
+            ["21,21", "22,21", "21,22", "22,22", "21,23", "22,23"]
+        )
+        // The door is in the middle of the front, in the wall, and the way
+        // in from outside comes to it.
+        let door = HangoutPlan.cafeDoor(of: area)
+        XCTAssertEqual(door.x, 21.5, accuracy: 0.001)
+        XCTAssertEqual(door.y, 23.5 - HangoutPlan.cafeWallInset + HangoutPlan.cafeWallThickness / 2, accuracy: 0.001)
+        let entrance = HangoutPlan.entrances(of: area).first
+        XCTAssertEqual(entrance?.y, 24)
+        XCTAssertTrue(HangoutPlan.cafeAisleColumns(of: area).contains(entrance?.x ?? -1))
+
+        // A table either side of the aisle on every row.
+        let tables = HangoutPlan.cafeTables(of: area)
+        XCTAssertEqual(tables.count, 8)
+        XCTAssertEqual(Set(tables.map(\.y)), [20, 21, 22, 23])
+        XCTAssertEqual(tables.filter { $0.x < 21 }.count, 4)
+        XCTAssertEqual(tables.filter { $0.x > 22 }.count, 4)
+    }
+
+    func testTheCafesChairsFaceEachOtherAcrossTheirTablesClearOfTheAisleAndTheWalls() {
+        let area = LotArea(x: 20, y: 20, width: 4, depth: 4)
+        let seats = HangoutPlan.seats(in: HangoutPlan.Place(id: "buildings/palm.md", kind: .cafe, area: area))
+        let tables = HangoutPlan.cafeTables(of: area)
+        XCTAssertEqual(seats.count, 2 * tables.count)
+        for (index, table) in tables.enumerated() {
+            let left = seats[2 * index], right = seats[2 * index + 1]
+            XCTAssertEqual(left.spot.y, table.y)
+            XCTAssertEqual(right.spot.y, table.y)
+            XCTAssertEqual(left.spot.x, table.x - HangoutPlan.cafeChairOffset, accuracy: 0.001)
+            XCTAssertEqual(right.spot.x, table.x + HangoutPlan.cafeChairOffset, accuracy: 0.001)
+            XCTAssertEqual(left.facing, .pi / 2, accuracy: 0.001) // facing right, at the table
+            XCTAssertEqual(right.facing, -.pi / 2, accuracy: 0.001)
+        }
+        let inside = (Float(area.x) - 0.5 + HangoutPlan.cafeWallInset)...(Float(area.xs.upperBound) - 0.5 - HangoutPlan.cafeWallInset)
+        for seat in seats {
+            XCTAssertEqual(seat.floor, 0)
+            // A chair is a little under half a tile deep, back and all.
+            XCTAssertTrue(inside.contains(seat.spot.x - 0.2) && inside.contains(seat.spot.x + 0.2), "\(seat.spot) is in the wall")
+            for column in HangoutPlan.cafeAisleColumns(of: area) {
+                XCTAssertGreaterThan(abs(seat.spot.x - Float(column)), 0.45, "\(seat.spot) is in the aisle")
+            }
+        }
+    }
+
+    func testCafesOfOtherSizesAreLaidOutTheSameWay() {
+        // Odd: the aisle down the middle column, a table either side.
+        let three = LotArea(x: 0, y: 0, width: 3, depth: 3)
+        XCTAssertEqual(HangoutPlan.cafeAisleColumns(of: three), [1])
+        XCTAssertEqual(HangoutPlan.cafeTables(of: three).count, 6)
+        // Wider: two tables either side, on every row.
+        let six = LotArea(x: 0, y: 0, width: 6, depth: 2)
+        XCTAssertEqual(HangoutPlan.cafeAisleColumns(of: six), [2, 3])
+        XCTAssertEqual(HangoutPlan.cafeTables(of: six).count, 8)
+        XCTAssertEqual(HangoutPlan.cafeAisle(of: six).count, 2) // in front of the bar
+        // A tile wide: all aisle and bar, with no room for a table.
+        let narrow = LotArea(x: 0, y: 0, width: 1, depth: 3)
+        XCTAssertTrue(HangoutPlan.cafeTables(of: narrow).isEmpty)
+        XCTAssertEqual(HangoutPlan.cafeAisle(of: narrow).count + HangoutPlan.cafeBar(of: narrow).count, 3)
     }
 
     func testThePlacesAreEnteredFromInFrontOfTheirDoor() {

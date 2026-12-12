@@ -310,7 +310,7 @@ struct BarnSystem: System {
             let reach = Self.gallopReach
             let place = Tile(x: here.x + .random(in: -reach.upperBound...reach.upperBound), z: here.z + .random(in: -reach.upperBound...reach.upperBound))
             guard max(abs(place.x - here.x), abs(place.z - here.z)) >= reach.lowerBound,
-                  yard.lot.grid.isWalkable(place),
+                  yard.lot.grid.isOpenAir(place),
                   let route = yard.route(from: horse.position, to: place) else { continue }
             setWalk(horse, route, speed: Self.gallopSpeed)
             state.gallopsLeft -= 1
@@ -523,14 +523,14 @@ struct BarnSystem: System {
         }
     }
 
-    /// A way to a free tile anywhere on the lot, round whatever stands in the
-    /// way, ending a little off the tile's middle so that animals don't
+    /// A way to a free tile anywhere on the lot out of doors, round whatever
+    /// stands in the way, ending a little off the tile's middle so that animals don't
     /// stand in one another.
     private func route(for animal: Entity, in yard: Yard) -> [SIMD3<Float>]? {
         let here = yard.tile(at: animal.position)
         for _ in 0..<8 {
             let place = Self.randomTile(on: yard.lot)
-            guard place != here, yard.lot.grid.isWalkable(place),
+            guard place != here, yard.lot.grid.isOpenAir(place),
                   var route = yard.route(from: animal.position, to: place),
                   let last = route.popLast() else { continue }
             let nudge = yard.lot.tileSize * 0.25
@@ -545,14 +545,15 @@ struct BarnSystem: System {
     }
 
     /// A flight straight across the lot, over whatever is in the way, to
-    /// hover above a free tile anywhere on it, where the animal then lands.
+    /// hover above a free tile anywhere on it out of doors, where the animal
+    /// then lands.
     private func flight(
         for animal: Entity, in yard: Yard, height: ClosedRange<Float>
     ) -> (path: [SIMD3<Float>], landing: SIMD3<Float>, height: Float)? {
         let here = yard.tile(at: animal.position)
         for _ in 0..<8 {
             let place = Self.randomTile(on: yard.lot)
-            guard place != here, yard.lot.grid.isWalkable(place) else { continue }
+            guard place != here, yard.lot.grid.isOpenAir(place) else { continue }
             let nudge = yard.lot.tileSize * 0.25
             let landing = yard.position(of: place) + [.random(in: -nudge...nudge), 0, .random(in: -nudge...nudge)]
             let altitude = Float.random(in: height)
