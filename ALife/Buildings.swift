@@ -390,11 +390,11 @@ enum Buildings {
 
         // Each side in turn, its front facing out: the front, the right, the
         // back and the left.
-        let sides: [(angle: Float, at: SIMD3<Float>, span: Float, isFront: Bool, hasSconces: Bool)] = [
-            (0, [0, 0, d / 2], w, true, false),
-            (.pi / 2, [w / 2, 0, 0], d, false, true),
-            (.pi, [0, 0, -d / 2], w, false, false),
-            (-.pi / 2, [-w / 2, 0, 0], d, false, true),
+        let sides: [(name: String, angle: Float, at: SIMD3<Float>, span: Float, isFront: Bool, hasSconces: Bool)] = [
+            ("Front", 0, [0, 0, d / 2], w, true, false),
+            ("Right", .pi / 2, [w / 2, 0, 0], d, false, true),
+            ("Back", .pi, [0, 0, -d / 2], w, false, false),
+            ("Left", -.pi / 2, [-w / 2, 0, 0], d, false, true),
         ]
         let sill: Float = 0.34
         let archTop = architrave - 0.12
@@ -402,6 +402,9 @@ enum Buildings {
         let sconce = MeshResource.generateSphere(radius: 0.04)
         for side in sides {
             let face = Entity()
+            // Named, so its glass is merged with the rest of this side's
+            // and not with the far side's (see the end).
+            face.name = side.name
             face.orientation = simd_quatf(angle: side.angle, axis: [0, 1, 0])
             face.position = side.at
             building.addChild(face)
@@ -642,6 +645,10 @@ enum Buildings {
         finial.position = [0, crown + 0.12, 0]
         building.addChild(finial)
 
+        // The stonework, the brass and the furniture into a mesh, and the
+        // glass on each side into one of its own, so that the panes on the
+        // near side still show over those on the far side.
+        MergedParts.merge(building)
         addLabel(item.name, to: building, at: crown + 0.17 + 0.45)
     }
 

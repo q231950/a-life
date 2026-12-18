@@ -679,6 +679,12 @@ struct BarnSystem: System {
             default: continue
             }
             rig.parts.append((entity: part, role: role))
+            // A tyrannosaurus's jaw hangs from its neck, under its head.
+            if role == .neck {
+                for jawPart in part.children where jawPart.name == "Jaw" {
+                    rig.parts.append((entity: jawPart, role: .jaw))
+                }
+            }
         }
         return rig
     }
