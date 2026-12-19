@@ -51,7 +51,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates tzdata git openssh-client curl unzip \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata git openssh-client curl unzip python3 \
     && install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
         -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
