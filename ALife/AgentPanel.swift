@@ -690,6 +690,8 @@ private struct ConversationView: View {
     @State private var attachments: [PendingAttachment] = []
     /// Whether the files are on their way, which takes a moment.
     @State private var isSending = false
+    /// Whether the character's configuration is showing.
+    @State private var showsConfiguration = false
     @FocusState private var draftIsFocused: Bool
     /// Choosing where the Builder builds, if the lot offers it.
     @Environment(Placing.self) private var placing: Placing?
@@ -710,6 +712,9 @@ private struct ConversationView: View {
                     if !server.models.isEmpty {
                         ModelMenu(session: session, options: server.models)
                         Divider()
+                    }
+                    Button("Configuration", systemImage: "doc.text") {
+                        showsConfiguration = true
                     }
                     Button("Start over", systemImage: "arrow.counterclockwise", role: .destructive) {
                         Task { await session.startOver() }
@@ -798,6 +803,9 @@ private struct ConversationView: View {
                 }
             }
             .disabled(!isConnected)
+        }
+        .sheet(isPresented: $showsConfiguration) {
+            ConfigurationView(session: session)
         }
     }
 

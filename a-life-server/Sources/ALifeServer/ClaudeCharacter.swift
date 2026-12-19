@@ -138,6 +138,8 @@ actor ClaudeCharacter: SessionBackend {
     private var asksAboutContextAgain = false
     /// Whether this CLI refused to say, so it isn't asked again.
     private var contextRefused = false
+    /// The tools Claude Code said the session has, once it has started.
+    private var sessionTools: [String]?
 
     /// Where the files handed over in the character's conversations are
     /// kept, if anywhere.
@@ -214,6 +216,12 @@ actor ClaudeCharacter: SessionBackend {
             arguments += ["--resume", claudeSessionID]
         }
         return arguments
+    }
+
+    /// How the character is set up, as its CLI is started, with the tools
+    /// its session has once it has said.
+    func configuration(origin: Cast.Origin) -> AgentConfiguration {
+        AgentConfiguration(character, origin: origin, arguments: arguments, tools: sessionTools)
     }
 
     /// What the character is told about handing files over, with its
@@ -351,6 +359,7 @@ actor ClaudeCharacter: SessionBackend {
         connection?.close()
         connection = nil
         claudeSessionID = nil
+        sessionTools = nil
         turnActive = false
         swallowNextResult = false
         lastReply = nil
@@ -571,6 +580,7 @@ actor ClaudeCharacter: SessionBackend {
     private func handleSystem(_ message: JSONValue) async {
         switch message["subtype"]?.string {
         case "init":
+            sessionTools = message["tools"]?.array?.compactMap(\.string)
             if let model = message["model"]?.string, !model.isEmpty {
                 context.model = model
                 await sayContext()

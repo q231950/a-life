@@ -63,6 +63,14 @@ actor Team {
         sessions.first { $0.id == id }
     }
 
+    /// Where an agent on the lot comes from: built into the server, in the
+    /// agents file, or else added by the Team Lead.
+    func origin(of id: String) -> Cast.Origin {
+        if builtIn.contains(where: { $0.id == id }) { return .builtIn }
+        if own.contains(where: { $0.id == id }) { return .agentsFile }
+        return .added
+    }
+
     // MARK: Following the added agents
 
     /// Looks at the added agents file every `interval` until `stop()`.

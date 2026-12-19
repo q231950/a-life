@@ -176,6 +176,13 @@ public final class AgentSession {
         return try await client.uploadedFile(upload.id, in: id)
     }
 
+    /// How the character is set up, as the server runs it, fetched when
+    /// asked. Throws with no server, or from one that doesn't offer it.
+    public func configuration() async throws -> AgentConfiguration {
+        guard let client else { throw ALifeClientError.server(status: 0, reason: "Not connected to a server.") }
+        return try await client.configuration(of: id)
+    }
+
     /// Stops whatever the character is doing.
     public func interrupt() async {
         await perform { try await $0.interrupt(self.id) }

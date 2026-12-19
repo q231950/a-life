@@ -10,6 +10,7 @@ extension InitialState: @retroactive Content {}
 extension Upload: @retroactive Content {}
 extension SentMessage: @retroactive Content {}
 extension AgentSummary: @retroactive Content {}
+extension AgentConfiguration: @retroactive Content {}
 extension Blueprint: @retroactive Content {}
 
 /// What `GET /health` says: that the server is up, and whether its routes need
@@ -78,6 +79,13 @@ func routes(
             summaries.append(AgentSummary(await session.hub.state))
         }
         return summaries
+    }
+
+    // How one character is set up, as it is run: what it is told, its
+    // helper, where it works, and its tools once its session has started.
+    api.get("v1", "agents", ":session", "configuration") { request -> AgentConfiguration in
+        let hosted = try await session(request)
+        return await hosted.backend.configuration(origin: await team.origin(of: hosted.id))
     }
 
     let all = api.grouped("v1", "sessions")

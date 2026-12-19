@@ -127,6 +127,17 @@ actor DummyCharacter: SessionBackend {
         await hub.setModel(model ?? profile.model)
     }
 
+    func configuration(origin: Cast.Origin) async -> AgentConfiguration {
+        let agents: JSONValue = [profile.helper.name: profile.helper.definition]
+        var arguments = [
+            "--permission-mode", profile.permissionMode,
+            "--append-system-prompt", profile.role,
+            "--agents", String(decoding: (try? agents.encoded()) ?? Data("{}".utf8), as: UTF8.self),
+        ]
+        if let model = await hub.state.model { arguments += ["--model", model.rawValue] }
+        return AgentConfiguration(profile, origin: origin, arguments: arguments)
+    }
+
     func reset() async {
         await stopWorking()
         usedTokens = nil
