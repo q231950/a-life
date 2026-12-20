@@ -53,7 +53,10 @@ This plan was written against `7fd2ca7` on `main`.
   Messages you speak go with the existing `MessageOrigin.siri`, so the
   server already tells the character a word may have been misheard. Its
   note says "through Siri", which is near enough; a `.voice` origin of its
-  own would be a wire format change, for later if it matters.
+  own would be a wire format change, for later if it matters. Hearing how
+  a helper is getting on while it works would need one too; that is
+  described in [Helpers](#helpers) as a later step, outside this plan's
+  phases.
 - No buildings, beds, animals, office, rooms, whiteboards, screens, sheep,
   sky, day and night, walking, camera, holograms or blueprints in the
   minimal interface, and no plain stand-ins for them: no list, summary or
@@ -98,10 +101,14 @@ Each row is a plain `Label`:
   character doesn't;
 - on the trailing side, a count of helpers out (`subagents.count`) as a
   plain `person.2` symbol with a number, where there are any, in place of
-  the sheep;
+  the sheep. It is a button of its own (borderless, so it doesn't select
+  the row) that opens the [Helpers](#helpers) sheet for that character. The
+  helpers are never listed in the sidebar itself, so the list doesn't grow,
+  shrink or shift as they go out and come back;
 - swipe actions (iOS) and a context menu (both): Stop, while it works,
   waits or is paused (stopping a paused character calls off its carrying
-  on, as the server's `interrupt()` does now); Auto approve on or off.
+  on, as the server's `interrupt()` does now); Auto approve on or off; and
+  in the context menu, Helpers, while it has any in this conversation.
 
 An empty list is a `ContentUnavailableView`: "Set a server to meet the
 characters", "This server needs its access token", "Connecting…" or
@@ -303,6 +310,197 @@ button and what it opens.
 - **Accessibility**: the button's label says the count ("Waiting for you:
   2"), and the sheet's rows read as "the Builder, Run Bash: swift test…".
 
+### Helpers
+
+The person asked for it: "Please bring up a sheet to select a helper which
+then brings up the list of tasks of the helper and possibly its updates if
+we have that info. If there's only 1 helper, open the task sheet directly."
+So the row keeps its count, and the count opens a **Helpers** sheet.
+
+#### What the app hears about a helper today
+
+Checked against the code at `84bb034`:
+
+| What | Sent? | Where |
+|---|---|---|
+| Who it is | Yes: an `id`, Claude Code's id for the `Agent` (or older `Task`) call that sent it off; a made-up one from the dummy backend. | `Subagent.id` in `ALifeAPI/Models.swift` |
+| What it was sent to do | Yes, in a few words: the `Agent` call's `description` ("Measure the north corner"), else the kind of subagent (`construction-worker`), else "Helping out". | `Subagent.task`, set in `ClaudeCharacter.sendOff` |
+| Whether it is out | Yes: `subagent.started` and `subagent.finished`, and `subagents` in each session of `/v1/init` and `/v1/sessions`: the helpers out *right now*, in the order they were sent off. | `SessionEvent`, `SessionState.subagents`, `AgentSession.subagents` |
+| When it went and came back | Only while the app is following the stream: each event's envelope carries the server's `time`. `/v1/init` has no times, so after a reconnect the helpers out are known but not since when. | `EventEnvelope.time`; the log already uses it for "Sent a helper off" and "A helper reported back" |
+| Helpers that are back | Not as helpers: one that has reported back leaves `subagents`. But the call that sent it stays in the character's conversation as a `tool.used` entry with the **same id**, `tool_name` `Agent` (or `Task`) and the description as its `input`, until the conversation starts over. Helpers sent off by a helper, and the dummy backend's, have no such entry. | `ConversationEntry.toolUse`, emitted in `ClaudeCharacter.handleAssistant` |
+| How it ended | No: `subagent.finished` is the same whether it reported back, failed or was called back when you stopped the character. | `callEveryoneBack()` emits it too |
+| Its full instructions | No: the `Agent` call's `prompt` isn't sent. Nor is the kind of subagent, or whether it runs in the background; the server keeps those to itself (`HelperOut`). | `ClaudeCharacter` |
+| Its updates: what it says, its tool calls, its to-do list | No: "Its helpers' tools aren't sent". Messages with a `parent_tool_use_id` are only used to count tokens. | `handleAssistant`'s `fromHelper`; the server's README, `tool.used` |
+| What it found | No: the `Agent` call's `tool_result` only ends the errand. The character usually says what came of it in its next reply, which is in the conversation. | `handleToolResults` |
+
+So, today, each helper is **one errand**: a few words of what it was sent to
+do, whether it is out or back, and, if the app was watching, when. There
+are **no updates** while it works. The sheet is designed around that, and
+makes room for updates once the server sends them (below).
+
+#### How it opens
+
+- **From the row**: the `person.2` count (helpers out), as a button. It
+  opens the sheet for that character without selecting it, so on an iPhone
+  it opens over the list and doesn't push the conversation.
+- **From the conversation**: a **Helpers** toolbar item (`person.2`, with
+  the count out as a badge) on a Mac and an iPad. It is always there, so the
+  toolbar doesn't shift, and disabled while the conversation has had no
+  helpers. On an iPhone the navigation bar only has room for Talk, Stop and
+  More, so it is an item in the More menu instead, "Helpers (2)".
+- **From the row's context menu**: Helpers, while the character has any in
+  this conversation, so helpers that are all back can be looked at from the
+  list too.
+- **On a Mac**, **⌘⇧H** (*Helpers* in the View menu, next to *Waiting for
+  You*) opens it for the character whose conversation is open.
+
+#### What it shows
+
+The sheet is a `NavigationStack`. Its root is the **picker**: a `List` of
+the character's helpers in this conversation, out and back alike, each row a
+`Label` with the task, and under it in `.secondary` "Out for 4 min" with a
+small `ProgressView`, or "Back" with `arrow.down.left.circle` (the log's
+symbol for a helper reporting back). "Back" rather than "Done" and no
+checkmark, since the app can't tell a helper that finished from one called
+back. The title is "The Builder's Helpers".
+
+**Order: the order they were sent off**, and nothing ever moves a row: a
+new helper is added at the bottom, and one coming back changes its mark in
+place rather than going to a section of its own, as [Rows stay
+put](#rows-stay-put) asks of the list of characters.
+
+Picking a helper **pushes** its page onto the stack:
+
+- the task, in full, as its title and first line;
+- "Sent by the Builder", with the character's dot;
+- whether it is out or back, and when it was sent off and came back
+  ("Sent off at 14:02 · back at 14:09"), each left out when the app didn't
+  see it happen;
+- **Show in the conversation**, for a helper whose call is in the
+  conversation: it closes the sheet, selects the character and scrolls to
+  the `Agent` call, where what the character said next usually tells what
+  came of it;
+- **Updates**: a section that, today, holds one plain line in `.secondary`:
+  "Helpers don't send updates while they work. The Builder tells you what
+  they found." Once the server sends updates, this is where they go (see
+  [Updates, later](#updates-later)).
+
+There is nothing to do to a helper on its own page: Claude Code can stop a
+helper by itself, but a*life only ever stops the whole character, with Stop.
+
+**Push, not one sheet replacing another.** Dismissing the picker to present
+a helper's sheet would animate two sheets one after the other, lose your
+place in the list, and be awkward to undo; on a Mac, popovers can't be
+chained like that at all. A push keeps one sheet with a back button, works
+the same in a sheet and in a popover, and lets the one-helper shortcut
+(below) still have a way back to the others.
+
+#### With one helper, straight to it
+
+What opens is decided by a small, tested `HelperRoster.start` in
+`ALifeClient` (below), and follows the count you tapped:
+
+- **exactly one helper out**: straight to its page. If others in this
+  conversation are back, it is pushed over the picker, so the back button
+  ("Helpers") leads to them; if it is the only one, it is the root, with no
+  back button;
+- **none out and exactly one back**: straight to that one, as the root;
+- **two or more out, or none out and two or more back**: the picker;
+- **none at all**: nothing opens; the row has no count and the button is
+  disabled.
+
+#### While it is open
+
+- **A helper starts**: it is added at the bottom of the picker, and
+  nothing else moves. If you are on a helper's page, you stay there; if
+  that page was the root (the only helper), a back button to the picker
+  appears, and a short "2 helpers" line under the title says another went
+  out. The page never swaps itself for another.
+- **A helper comes back**: its row and its page change from "Out" to "Back"
+  in place. The sheet never closes by itself, unlike Waiting for you, since
+  there is still something to read.
+- **The character is stopped**: its helpers are called back, so they all
+  turn "Back".
+- **It starts over, or its session ends**: the conversation is new and its
+  helpers gone, so the sheet shows a `ContentUnavailableView`, "No helpers
+  in this conversation", until you close it.
+- **The app reconnects**: the roster is built again from `/v1/init` (see
+  below), so the times seen before are kept for helpers still known, and
+  missing for those that went and came back while it was away.
+
+#### Mac, iPad and iPhone
+
+As for Waiting for you: a **popover** on a Mac and an iPad, from the
+button or the row's count, with a fixed size and the `NavigationStack`
+inside; the arrow keys move between rows, Return opens one, ⌘[ goes back
+and Escape closes it. On an iPhone it adapts to a **sheet**
+(`presentationCompactAdaptation(.sheet)`) with the `.medium` and `.large`
+detents, a drag indicator and Done.
+
+#### By voice
+
+"What are your helpers doing?", "how are your helpers?" or "what's the
+helper doing?", said to the character you're talking to, is answered from
+the roster without bothering the character, as "what are you doing?" is:
+"Two helpers out: Search the flower beds, for 4 minutes, and Check the
+hedges. One is back: Measure the north corner." With none: "No helpers out."
+As with the other commands, it is only a command when it's all you said.
+"What are you doing?" already adds "with 2 helpers out" (`ErrandWords`).
+
+#### Accessibility
+
+- The row's count reads "2 helpers out", with the hint "Shows what they
+  were sent to do"; the toolbar button reads "Helpers, 2 out".
+- Each helper's row reads its task, with the value "Out for 4 minutes" or
+  "Back"; out and back are said in words, never only by the spinner or the
+  symbol.
+- With VoiceOver on and a helper's page open, its coming back is announced
+  once ("Measure the north corner is back").
+- Everything is in standard rows, so Dynamic Type and Voice Control work as
+  in the rest of the interface.
+
+#### Where it goes
+
+| Where | What |
+|---|---|
+| `ALifeClient/HelperRoster.swift` | The helpers of a session in this conversation, in the order first seen: every `Agent` or `Task` call in the conversation (also one that became a request, by its `toolUseID`), and every helper in `subagents` or seen in a `subagent.started`, each once, by id. Each is out or back, with when it was sent off and came back if seen. Ids are only ever added, at the end, so the order can't change while the app follows the stream; it is rebuilt from the conversation and then `subagents` when a snapshot comes in, and emptied by `conversation.started`. `start` is the one-helper rule above. Owned by `AgentSession`, which feeds it each envelope with its `time`. |
+| `ALife/HelpersSheet.swift` | The picker, the helper's page, the popover and sheet, the button and the row's count. |
+| `ALifeClient/VoiceCommand.swift` | "What are your helpers doing?" and its words. |
+
+#### Updates, later
+
+Updates need the server to send them, which is a wire format change and so
+outside this plan's phases: a step of its own afterwards, if the sheet
+turns out too thin without them. The least that would give the helper's
+page something to show, all of it additive (new, optional fields and a new
+event type that older front ends ignore):
+
+- **In `ALifeAPI`**: `Subagent` gains `kind` (`construction-worker`) and
+  `instructions` (the `Agent` call's `prompt`, trimmed to a few thousand
+  characters), both optional. A new event, `subagent.tool_used`, with
+  `subagent_id` and a `ToolUse`, for each tool a helper uses; a `TodoWrite`
+  call is passed on with its to-do list, which is the helper's "list of
+  tasks". `subagent.finished` gains an optional `outcome` (`reported_back`,
+  `failed`, `called_back`) and `report`, the first few lines of the `Agent`
+  call's result. `SessionState` keeps a short `helpers` history (the last
+  20, with their last 30 tool calls each), so `/v1/init` carries finished
+  helpers and their updates too.
+- **In the server**: `ClaudeCharacter.handleAssistant` emits a helper's
+  tool calls instead of skipping them (`fromHelper`), `handleToolResults`
+  passes on the report, `callEveryoneBack()` says `called_back`, and
+  `DummyCharacter` sends a few made-up steps per helper so it can be tried
+  for free.
+- **In `ALifeClient`**: `HelperRoster` reads them; nothing else changes.
+- Tests on both sides, and the API section of the server's README
+  (`subagent.started`, the new event, `subagent.finished`, `/v1/sessions`).
+
+The helper's page then shows its kind and instructions under the task, its
+to-do list with ticks, its tool calls newest first in the Updates section,
+how it ended, and its report; the picker's rows add the latest update as a
+second line; and "what are your helpers doing?" reads each one's latest
+step. Until then, the page says plainly that there are no updates, and
+points to the conversation.
+
 ### A character's conversation
 
 The detail column is the conversation with the character picked in the
@@ -315,8 +513,9 @@ allows:
 - the message field at the bottom with the paperclip, attachment chips and
   Send, in a `safeAreaInset(edge: .bottom)`;
 - a toolbar with Stop (while it works, waits or is paused by the usage
-  limit), and a More menu with the
-  model choice (`ModelMenu`), Auto approve as a toggle, and Start over;
+  limit), Helpers on a Mac and an iPad (see [Helpers](#helpers)), and a
+  More menu with the model choice (`ModelMenu`), Auto approve as a toggle,
+  Start over, and on an iPhone, Helpers;
 - the navigation title is the character's name, and the subtitle (macOS
   `navigationSubtitle`, and a second line in the principal toolbar item on
   iOS) its status and how full its session is: "Working: Bash · 84k of 167k
@@ -398,7 +597,8 @@ working on it:
 | Choose where to build, holograms, blueprints (`Placement.swift`, `Hologram.swift`) | Dropped. You can still ask the Builder in words; it picks a spot itself. |
 | Voices, calls and missed calls (`Narrator`, `Voices`, `IncomingCallBar` and the call bars in `AgentPanel.swift`) | Kept, and grown into a voice conversation you can hold hands-free: see [Talking to the characters](#talking-to-the-characters). Earshot comes from who you're talking to rather than where you stand. |
 | The ringing handset over a head (`Phone.swift`, `RingSystem`) | Replaced by a `phone.fill` badge on the row, and by the character asking for you out loud while you're in a voice conversation. |
-| The lot and everything on it: `World`, `Office`, `RoomLights`, `Television`, `Whiteboard`, `Buildings`, `Barn`, `Hospital`, `Plants`, `Animals`, `Foals`, `Dinosaurs`, `BarnSystem`, `TurbineSystem`, `SheepSystem`, `Burst`, `CommuteSystem`, `VisitSystem`, `WalkSystem`, `TileGrid`, `CameraRig`, `SkyBox`, `Horizon`, `Skyline`, `BoxEdges`, `DaySystem`, `MergedParts`, `SharedMeshes` | Dropped, with no list, summary or count in its place. None of it is built while the minimal interface shows. |
+| The helpers' sheep (`SheepSystem`) | Replaced by the count on the row and the [Helpers](#helpers) sheet: what each was sent to do, out or back. |
+| The lot and everything on it: `World`, `Office`, `RoomLights`, `Television`, `Whiteboard`, `Buildings`, `Barn`, `Hospital`, `Plants`, `Animals`, `Foals`, `Dinosaurs`, `BarnSystem`, `TurbineSystem`, `Burst`, `CommuteSystem`, `VisitSystem`, `WalkSystem`, `TileGrid`, `CameraRig`, `SkyBox`, `Horizon`, `Skyline`, `BoxEdges`, `DaySystem`, `MergedParts`, `SharedMeshes` | Dropped, with no list, summary or count in its place. None of it is built while the minimal interface shows. |
 
 ## Talking to the characters
 
@@ -499,7 +699,8 @@ Builder" (interrupt it, after "Stop the Builder? It will drop whatever it is
 doing." and a yes, as `StopAgentIntent` asks), "say that again", "read it
 all" (a request's whole input), "talk to the Engineer", "who's working?"
 (the Working section, read out), "who's waiting?" (the same list as
-[Waiting for you](#waiting-for-you), read out), "what did I miss?" (the
+[Waiting for you](#waiting-for-you), read out), "what are your helpers
+doing?" (the [Helpers](#helpers) sheet, read out), "what did I miss?" (the
 calls, below) and "goodbye".
 
 ### Hearing you: speech recognition
@@ -719,7 +920,7 @@ much as on the lot, just without the ringing handset:
 | Where | What |
 |---|---|
 | `ALifeClient/VoiceConversation.swift` | The loop above as a `@MainActor @Observable` type: its state (off, choosing, listening, sending, waiting for the reply, speaking, asking yes or no), who you're talking to, the words heard, and what to do next. It drives a `SpeechListening`, a `SpeechEngine` and the `Narrator`, and calls `AgentSession` to send, respond and interrupt. Takes a clock, so the pauses can be tested. |
-| `ALifeClient/VoiceCommand.swift` | What a settled utterance means: a message, or one of the commands, or a yes or no to a request, or a name. Pure functions over text. |
+| `ALifeClient/VoiceCommand.swift` | What a settled utterance means: a message, or one of the commands (among them "what are your helpers doing?"), or a yes or no to a request, or a name. Pure functions over text. |
 | `ALifeClient/EndOfUtterance.swift` | When what you said is over: given the times of the heard words, whether they're settled, and the pause setting. |
 | `ALifeClient/Narrator.swift` | `cutOff(_:)` for barge-in, and `SpokenText.request(_:)` for a request said out loud. |
 | `ALifeClient/AgentMatcher.swift` | An overload for ids and names, and "agent", "talk to" and "switch to" dropped. |
@@ -825,7 +1026,9 @@ from `session.color` and the slot, so a character's dot is the same colour
 in both.
 
 Nothing needs to move into `ALifeAPI`, and nothing in `ALifeClient` needs
-to change its behaviour. The world-only planning types in `ALifeClient`
+to change its behaviour. `AgentSession` gains a `HelperRoster` beside what
+it keeps now (see [Helpers](#helpers)), which adds to it without changing
+anything it already does. The world-only planning types in `ALifeClient`
 (`OfficePlan`, `HangoutPlan`, `Commute`, `Visit`, `DayClock`, `HorizonPlan`,
 `Clouds`, `ShootingStars`) simply aren't used by the minimal interface.
 
@@ -833,14 +1036,14 @@ to change its behaviour. The world-only planning types in `ALifeClient`
 
 - **iPhone**: the split view collapses into a stack: the list, then the
   conversation pushed over it. Swipe actions on rows. The message field
-  sits over the keyboard through the safe area inset. Waiting for you opens
-  as a sheet with medium and large detents.
+  sits over the keyboard through the safe area inset. Waiting for you and
+  Helpers open as sheets with medium and large detents.
 - **iPad**: sidebar and detail side by side; in slide over and narrow split
   screen, collapsed as on an iPhone.
 - **Mac**: sidebar and detail, with `navigationSubtitle`, a context menu on
   each row, ⌘. to stop the character you're talking to, Return to send,
   the View menu's interface item, Waiting for you as a popover (⌘⇧A),
-  and Settings in its own window (⌘,) in
+  Helpers as a popover (⌘⇧H), and Settings in its own window (⌘,) in
   the minimal interface. The window keeps its `defaultSize`; the minimal
   interface is happy much smaller.
 - **Notifications** are iPhone and iPad only, as now; nothing changes in
@@ -864,8 +1067,9 @@ tests in CI, and on the person trying it on a device.
    `session(selectedBy:)` and `sessionsByName` into `ALifeClient`, and add
    `isPausedByUsageLimit` and `Cast` with its Working, Idle and waiting,
    `hasJobUnderWay` (paused by the usage limit included) and the stable
-   alphabetical order, with tests. `WorldView` reads all of it from
-   the environment. No visible change.
+   alphabetical order, with tests. Add `HelperRoster`, fed by
+   `AgentSession`, with its order and its `start`, with tests. `WorldView`
+   reads all of it from the environment. No visible change.
 2. **Pull the conversation out of `AgentPanel.swift`** into
    `Conversation.swift`, with the height limit and the world's extras as
    parameters or optional environment values. No visible change.
@@ -886,7 +1090,11 @@ tests in CI, and on the person trying it on a device.
    button with its badge, the popover on a Mac and an iPad with ⌘⇧A and the
    View menu item, the sheet with detents on an iPhone, a tap selecting the
    character and scrolling to its request, and the empty state that closes
-   itself.
+   itself. **Helpers**: the row's count as a button, the toolbar item (in
+   More on an iPhone), the row's context menu item, ⌘⇧H and its View menu
+   item, the picker and the helper's page in a `NavigationStack`, straight
+   to the one helper by `HelperRoster.start`, Show in the conversation, and
+   the popover and sheet.
 6. **Replies spoken, and calls, in the minimal interface.** `Voices.load`
    moves to `RootView`; `AppModel` feeds the `Narrator` its earshot in the
    minimal interface; Read the open conversation aloud in Settings; the call
@@ -895,8 +1103,9 @@ tests in CI, and on the person trying it on a device.
    enough to try on a device before the listening.
 7. **Talking to the characters.** In two pull requests:
    - **7a, in `ALifeClient`, with tests**: `VoiceCommand` (with "who's
-     waiting?" reading `Cast.waiting`, and "who's working?" reading
-     `Cast.working`, paused characters as "paused until 15:01"),
+     waiting?" reading `Cast.waiting`, "who's working?" reading
+     `Cast.working`, paused characters as "paused until 15:01", and "what
+     are your helpers doing?" reading the `HelperRoster`),
      `EndOfUtterance`, `SpeechListening`, `VoiceConversation`,
      `Narrator.cutOff(_:)`, `SpokenText.request(_:)` and the `AgentMatcher`
      overload. Nothing in the app uses them yet.
@@ -907,10 +1116,12 @@ tests in CI, and on the person trying it on a device.
      and `TalkToAgentIntent` with its phrases.
 8. **Documentation**: the app's files table in `docs/architecture.md`, a
    section in `docs/using-the-app.md` on the two interfaces, how to switch,
-   Waiting for you and how to talk to a character, `TalkToAgentIntent` in `docs/siri.md`,
+   Waiting for you, Helpers and how to talk to a character, `TalkToAgentIntent` in `docs/siri.md`,
    and a line in the README.
 
-A lighter target, if wanted, comes after, as its own step.
+A lighter target, if wanted, comes after, as its own step. So do helpers'
+updates ([Updates, later](#updates-later)), which change the wire format,
+the server and `ALifeClient` together, with tests on both sides.
 
 ## Testing
 
@@ -942,6 +1153,24 @@ A lighter target, if wanted, comes after, as its own step.
   `ALifeKit/Tests/ALifeKitTests` as `CastTests` and alongside
   `ServerConnectionTests`, and run on macOS and Linux in CI, so they can't
   use SwiftUI.
+- **ALifeKit, for helpers** (phase 1), as `HelperRosterTests`, feeding
+  `AgentSession` envelopes as `SessionStateTests` and
+  `ServerConnectionTests` do: helpers listed in the order sent off; a new
+  one added at the end; **one coming back keeps its place** and turns back,
+  and nothing else in the order changes; an `Agent` and an older `Task`
+  call both count, and so does one whose entry became a request (by
+  `toolUseID`); a `subagent.started` with no call in the conversation (a
+  helper's helper, the dummy backend) is listed once, in the order seen,
+  and kept after it is back; `tool.used` and `subagent.started` for the same
+  id give one helper; times taken from the envelopes, and none after a
+  snapshot; a snapshot giving the conversation's order then `subagents`'s;
+  `conversation.started` emptying it; and the count out always equal to
+  `subagents.count`. `start`: nothing for none; the helper for exactly one
+  out, pushed over the picker when others are back and the root when it is
+  the only one; the helper for none out and one back; the picker for two or
+  more out, and for none out and two or more back. Also "what are your
+  helpers doing?" in `VoiceCommandTests` (phase 7a), with none, one and
+  several, out and back.
 - **ALifeKit, for voice** (phase 7a), none of which needs a microphone or
   Apple's frameworks, so all of it runs on Linux too:
   - `VoiceCommandTests`: each command only when it is all that was said
@@ -994,7 +1223,16 @@ A lighter target, if wanted, comes after, as its own step.
   Waiting for you: the badge's count, the button disabled
   with nobody waiting, a tap opening the request, the popover and ⌘⇧A on a
   Mac, the sheet's detents on an iPhone, and answering from another device
-  while it's open until it empties and closes.
+  while it's open until it empties and closes. For Helpers, on the dummy
+  backend: a character with `changes_things` in the agents file sends one
+  helper ("Measure the north corner"), so its count opens straight to it;
+  one without sends two ("Search the flower beds", "Check the hedges"), so
+  it opens the picker; watch rows stay
+  put as they come back, a second helper starting with the first's page
+  open, Stop turning them all back, Start over emptying the sheet, ⌘⇧H and
+  the popover on a Mac, and the detents on an iPhone. The dummy's helpers
+  have no `Agent` call in the conversation, so Show in the conversation is
+  tried against a real character.
 - **Previews**: `MinimalView` gets a `#Preview` with a
   `ServerConnection(serverURLStore: InMemoryServerURLStore())`, as
   `WorldView`'s has.
@@ -1036,6 +1274,22 @@ A lighter target, if wanted, comes after, as its own step.
 - **The sheet closing under you.** Closing itself once empty could
   surprise someone about to tap a row that has just gone; it closes only
   after showing "Nobody's waiting for you", never while anyone is listed.
+- **A thin Helpers sheet.** Without updates, a helper's page is a few words
+  of its task, out or back, and maybe when: less than the person hoped for
+  ("possibly its updates"). It says so plainly and points to the
+  conversation, and [Updates, later](#updates-later) is ready if it isn't
+  enough. "Back" can't say whether a helper finished, failed or was called
+  back until then either.
+- **Helpers moving after all.** The order is the order first seen, which
+  holds while the app follows the stream. A reconnect builds it again from
+  the conversation, then `subagents`, so a helper's helper (or a dummy
+  helper) seen earlier can change place then, and one that went and came
+  back while the app was away isn't listed. Rare, and only on a reconnect;
+  `HelperRosterTests` pin the order in between.
+- **The count opening a popover on a Mac** from inside a selectable sidebar
+  row: the borderless button must not select the row, and the popover needs
+  an anchor that stays put while the row's content changes. Tried in phase
+  5; the toolbar item and ⌘⇧H work either way.
 - **Missed calls** ringing for replies already read in the minimal
   interface, if the `Narrator` isn't shared. Covered by phase 1.
 - **The world's state is lost on switching**: the camera, where your
@@ -1124,17 +1378,30 @@ A lighter target, if wanted, comes after, as its own step.
    on the lot when you ask them in words, typed or spoken, and what they
    did is only in their conversations; the world shows the lot as before.
    See [The lot, out of sight](#the-lot-out-of-sight).
+5. **Helpers: a count on the row, and a sheet to pick one.** Asked whether
+   a count of helpers is enough or they should be listed under their
+   character, the person said: "Please bring up a sheet to select a helper
+   which then brings up the list of tasks of the helper and possibly its
+   updates if we have that info. If there's only 1 helper, open the task
+   sheet directly." So the row keeps its count and never lists helpers, so
+   it doesn't grow or shift; the count, a Helpers toolbar item (in More on
+   an iPhone) and ⌘⇧H open a Helpers sheet (a popover on a Mac and an
+   iPad) listing the character's helpers in this conversation, out and back,
+   in the order sent off; picking one pushes its page; with exactly one out,
+   or none out and one back, it opens straight to that helper. Today a
+   helper is one errand, a few words of what it was sent to do, out or back,
+   and when if the app saw it; the server sends no updates, so the page
+   says so and points to the conversation, and sending them is a later wire
+   format change. See [Helpers](#helpers); built in phases 1 and 5, and
+   "what are your helpers doing?" in 7a.
 
 ## Open questions
 
-1. **Helpers**: is a count of helpers on the row enough, or would you like
-   them listed under their character, as disclosure rows, with what each
-   was sent to do?
-2. **The default**: should a new install start in the world (as planned) or
+1. **The default**: should a new install start in the world (as planned) or
    in the list? And should the iPhone and the Mac remember their choice
    separately (they do, being separate defaults) or not?
-3. **Naming**: "Simple list", "Minimal", "Focus"? The plan says "minimal
+2. **Naming**: "Simple list", "Minimal", "Focus"? The plan says "minimal
    interface" for now.
-4. **A lighter target later**: is a separate build without RealityKit and
+3. **A lighter target later**: is a separate build without RealityKit and
    Phonon worth having, such as for an older device, once the shared parts
    are pulled out?
