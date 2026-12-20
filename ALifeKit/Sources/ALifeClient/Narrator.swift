@@ -125,6 +125,14 @@ public final class Narrator {
         var isCall = false
         /// Part of a call you hung up on, still stopping.
         var isHungUp = false
+        /// Set for words of the voice conversation's own (`announce(_:voice:)`)
+        /// rather than a character's line, to tell whoever is waiting for
+        /// them once they're said. Nobody's, so earshot doesn't touch them.
+        var announcementID: Int?
+
+        /// A character's own line, as opposed to a call it makes or words
+        /// of the voice conversation's.
+        var isPlainLine: Bool { !isCall && announcementID == nil }
     }
 
     @ObservationIgnored private let engine: any SpeechEngine
@@ -145,6 +153,10 @@ public final class Narrator {
     @ObservationIgnored private var offered: Set<String> = []
     /// Each character's call, for `callState(for:)`, made when first asked for.
     @ObservationIgnored private var callStates: [String: CallState] = [:]
+    /// Whoever is waiting for each of the announcements not said yet, by id.
+    @ObservationIgnored private var announcements: [Int: CheckedContinuation<Void, Never>] = [:]
+    /// The id the next announcement gets.
+    @ObservationIgnored private var nextAnnouncement = 0
     /// The lines you missed from characters still on the job, by speaker.
     private(set) var missed: [String: [Line]] = [:]
     /// The characters calling you, in the order they rang, one call each.
@@ -201,11 +213,11 @@ public final class Narrator {
     /// there, so it is let go rather than kept for a call, and so is what
     /// they were saying when they went out of earshot.
     public func listenerMoved(inEarshot: Set<String>, inSight: Set<String> = []) {
-        let outOfEarshot = waiting.filter { !$0.isCall && !inEarshot.contains($0.speakerID) }
-        let cutsOff = speaking.map { !$0.isCall && !inEarshot.contains($0.speakerID) } == true
+        let outOfEarshot = waiting.filter { $0.isPlainLine && !inEarshot.contains($0.speakerID) }
+        let cutsOff = speaking.map { $0.isPlainLine && !inEarshot.contains($0.speakerID) } == true
         let isRead = inSight.contains { missed[$0]?.isEmpty == false }
         guard !outOfEarshot.isEmpty || cutsOff || isRead else { return }
-        waiting.removeAll { !$0.isCall && !inEarshot.contains($0.speakerID) }
+        waiting.removeAll { $0.isPlainLine && !inEarshot.contains($0.speakerID) }
         var kept = outOfEarshot
         if cutsOff, let speaking {
             kept.insert(speaking, at: 0)
@@ -369,8 +381,65 @@ public final class Narrator {
 
     /// Stops talking and forgets what was waiting to be said.
     public func hush() {
+        let dropped = waiting
         waiting = []
+        for line in dropped { finishAnnouncement(line) }
         if speaking != nil { engine.stop() }
+    }
+
+    /// You started to speak over `speakerID`, or told it to be quiet: the
+    /// line it is saying stops, and the rest of what it was waiting to say
+    /// is let go, as heard. It is all still in its conversation. Its calls,
+    /// ringing, missed or kept for, and a call you took from it, are left as
+    /// they are: `endCall(with:)` is for that.
+    public func cutOff(_ speakerID: String) {
+        let dropped = waiting.filter { $0.isPlainLine && $0.speakerID == speakerID }
+        waiting.removeAll { $0.isPlainLine && $0.speakerID == speakerID }
+        if let last = dropped.last {
+            markHeard(last.messageID, from: speakerID)
+        }
+        if let speaking, speaking.isPlainLine, speaking.speakerID == speakerID {
+            engine.stop()
+        }
+    }
+
+    /// Whether anything is being said, or waiting to be: a character's
+    /// line, a call you took, or the voice conversation's own words. The
+    /// voice conversation waits for it to be over before it speaks up.
+    public var isSpeaking: Bool {
+        speaking != nil || !waiting.isEmpty
+    }
+
+    /// Says `text`, the voice conversation's own words, in the `voice`th
+    /// voice, once whatever is being said or waiting to be has been, so it
+    /// never talks over a character, and returns once it has been said, or
+    /// stopped. It is nobody's line: earshot and `cutOff(_:)` leave it,
+    /// `stopAnnouncements()` and `hush()` stop it, and it is never kept for
+    /// a call.
+    public func announce(_ text: String, voice: Int) async {
+        let id = nextAnnouncement
+        nextAnnouncement += 1
+        await withCheckedContinuation { continuation in
+            announcements[id] = continuation
+            waiting.append(Line(speakerID: "", voice: voice, text: text, messageID: "", announcementID: id))
+            sayNext()
+        }
+    }
+
+    /// Stops the voice conversation's own words, the one being said and
+    /// those waiting, as when you start to speak over them.
+    public func stopAnnouncements() {
+        let dropped = waiting.filter { $0.announcementID != nil }
+        waiting.removeAll { $0.announcementID != nil }
+        for line in dropped { finishAnnouncement(line) }
+        if speaking?.announcementID != nil { engine.stop() }
+    }
+
+    /// Tells whoever is waiting for `line`, if it is an announcement, that
+    /// it is over.
+    private func finishAnnouncement(_ line: Line) {
+        guard let id = line.announcementID, let continuation = announcements.removeValue(forKey: id) else { return }
+        continuation.resume()
     }
 
     /// Each character done with its job, with lines you missed, calls you,
@@ -433,11 +502,14 @@ public final class Narrator {
         guard speaking == nil, !waiting.isEmpty else { return }
         let line = waiting.removeFirst()
         speaking = line
-        markHeard(line.messageID, from: line.speakerID)
+        if line.announcementID == nil {
+            markHeard(line.messageID, from: line.speakerID)
+        }
         let engine = engine
         Task { [weak self] in
             await engine.say(line.text, voice: line.voice)
             self?.speaking = nil
+            self?.finishAnnouncement(line)
             self?.sayNext()
         }
     }
@@ -505,6 +577,48 @@ public enum SpokenText {
             spoken += line
         }
         return spoken
+    }
+
+    /// How many words of a request's input are said when it is asked out
+    /// loud; "read it all" says the rest.
+    public static let requestWords = 25
+
+    /// A request for your yes or no, as its character asks it out loud:
+    /// "I'd like to run Bash: swift test --package-path ALifeKit. Shall I?",
+    /// "I'd like to edit World.swift. Shall I?". Only the first line of its
+    /// input, and at most `requestWords` words of it.
+    public static func request(_ approval: Approval) -> String {
+        "I'd like to \(wish(approval, withInput: true)). Shall I?"
+    }
+
+    /// What a request asks for, to be said after "I'd like to" or "wants
+    /// to": "run Bash", "edit World.swift", "use WebFetch", and with
+    /// `withInput`, the first line of its input after a colon, as in "run
+    /// Bash: swift test", at most `requestWords` words of it. A tool that
+    /// writes a file is always named with the file.
+    public static func wish(_ approval: Approval, withInput: Bool) -> String {
+        let line = approval.input.split(whereSeparator: \.isNewline).first.map {
+            $0.trimmingCharacters(in: .whitespaces)
+        } ?? ""
+        // The tools that write a file, by what they do to it.
+        let fileTools = ["Edit": "edit", "MultiEdit": "edit", "NotebookEdit": "edit", "Write": "write"]
+        if let doing = fileTools[approval.toolName], !line.isEmpty, !line.contains(" ") {
+            let file = line.split(separator: "/").last.map(String.init) ?? line
+            return "\(doing) \(file)"
+        }
+        let verb = approval.toolName == "Bash" ? "run" : "use"
+        let input = withInput ? firstWords(of: from(line), upTo: requestWords) : ""
+        let wish = "\(verb) \(approval.toolName)"
+        return input.isEmpty ? wish : "\(wish): \(input)"
+    }
+
+    /// The first `count` words of `text`, with "and so on" if there were
+    /// more, and without a full stop at the end, which the sentence adds.
+    private static func firstWords(of text: String, upTo count: Int) -> String {
+        let words = text.split(separator: " ")
+        let kept = words.prefix(count).joined(separator: " ")
+        let trimmed = kept.trimmingCharacters(in: CharacterSet(charactersIn: ".,;: "))
+        return words.count > count ? trimmed + ", and so on" : trimmed
     }
 
     /// One line without its Markdown: headings, quotes, list bullets,
