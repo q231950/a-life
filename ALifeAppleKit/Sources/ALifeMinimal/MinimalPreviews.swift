@@ -65,6 +65,61 @@ private func noServer(connected: Bool) -> ServerConnection {
     minimal(noServer(connected: false))
 }
 
+/// A character who has handed over a file and been handed one, with a
+/// request it asked and you allowed, and one with nothing said yet.
+private let withFiles = SampleCharacters.state(id: "scribe", name: "Scribe", color: "#3BB5A0", [
+    .conversationStarted(conversationID: "scribe-1"),
+    .message(Message(id: "scribe-m1", kind: .user, speaker: "You", text: "Here's the plan for the garden.")),
+    .uploaded(Upload(id: "scribe-u1", filename: "garden.png", contentType: "image/png", size: 182_000,
+                     speaker: "You", path: "/uploads/scribe-1/garden.png")),
+    .statusChanged(.running, stopReason: nil),
+    .approvalRequested(Approval(id: "scribe-p1", toolName: "Bash", input: "ls uploads", toolUseID: "scribe-t1")),
+    .approvalResolved(approvalID: "scribe-p1", outcome: .allowed),
+    .uploaded(Upload(id: "scribe-u2", filename: "notes.md", contentType: "text/markdown", size: 2_400,
+                     speaker: "Scribe", path: "/uploads/scribe-1/notes.md")),
+    .message(Message(id: "scribe-m2", kind: .agent, speaker: "Scribe", text: "I've written **notes** on it for you.")),
+    .statusChanged(.idle, stopReason: .endTurn),
+])
+
+private let newcomer = SampleCharacters.state(id: "newcomer", name: "Newcomer", [])
+
+/// The conversation with the character `state` is, on its own in a
+/// navigation stack, as the detail column shows it.
+@MainActor
+private func conversation(_ state: SessionState, with others: [SessionState] = []) -> some View {
+    let server = FakeServer.connection(with: [state] + others)
+    return NavigationStack {
+        MinimalConversationDetail(session: server.session(state.id)!)
+    }
+    .environment(server)
+}
+
+#Preview("Conversation, working") {
+    conversation(SampleCharacters.running)
+}
+
+#Preview("Conversation, waiting for you") {
+    conversation(SampleCharacters.waitingForYou)
+}
+
+#Preview("Conversation, paused by the usage limit") {
+    conversation(SampleCharacters.pausedByUsageLimit)
+}
+
+#Preview("Conversation, with files") {
+    conversation(withFiles)
+}
+
+#Preview("Conversation, nothing said yet") {
+    conversation(newcomer)
+}
+
+#Preview("Conversation, dark, large text") {
+    conversation(SampleCharacters.waitingForYou)
+        .preferredColorScheme(.dark)
+        .dynamicTypeSize(.xxxLarge)
+}
+
 #Preview("Rows") {
     let server = FakeServer.connection()
     List {

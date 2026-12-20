@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import SwiftUI
 
 /// The list of characters, in two sections: Working, everyone with a job

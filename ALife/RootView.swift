@@ -1,5 +1,6 @@
 import ALifeClient
 import ALifeMinimal
+import ALifeSharedUI
 import SwiftUI
 
 /// The window's one view: the interface you chose, Minimal or the lot, and
@@ -14,6 +15,9 @@ struct RootView: View {
     @Environment(ServerConnection.self) private var server
     @Environment(AppModel.self) private var model
     @Environment(Voices.self) private var voices
+    /// Where a tapped notification leads. Only the iPhone and iPad app has
+    /// them.
+    @Environment(AppRouter.self) private var router: AppRouter?
     /// Which interface shows. See `Interface`.
     @AppStorage(Interface.storageKey) private var interface = Interface.minimal
     /// Whether the lot's agent panel shows the conversation, as the panel
@@ -47,8 +51,17 @@ struct RootView: View {
             MinimalRootView()
                 .environment(\.showSettings, MinimalAction { model.showsSettings = true })
                 .environment(\.showTheLot, MinimalAction { interface = .world })
+                .environment(\.narrator, model.narrator)
+                .environment(\.requestedReply, requestedReply)
         case .world:
             WorldView()
         }
+    }
+
+    /// The reply a tapped notification asked to show, for Minimal's
+    /// conversation to scroll to. The lot hands its own in.
+    private var requestedReply: Binding<RequestedReply?> {
+        guard let router else { return .constant(nil) }
+        return Bindable(router).reply
     }
 }
