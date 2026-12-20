@@ -9,6 +9,7 @@ import XCTest
 @MainActor
 final class AppModelTests: XCTestCase {
     /// Writes down whose notifications it was asked to clear.
+    @MainActor
     private final class Notifications: NotificationClearing {
         var cleared: [String] = []
         func clearNotifications(about sessionID: String) { cleared.append(sessionID) }

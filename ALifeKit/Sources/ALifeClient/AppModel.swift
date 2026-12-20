@@ -5,11 +5,10 @@ import Observation
 /// conversation: you've seen what they were about. The iPhone and iPad app
 /// clears them from Notification Centre; a Mac, the tests and the previews
 /// have none to clear.
-@MainActor
 public protocol NotificationClearing {
     /// Takes away the notifications delivered about the character with
     /// this session id.
-    func clearNotifications(about sessionID: String)
+    @MainActor func clearNotifications(about sessionID: String)
 }
 
 /// Clears nothing, for where there are no notifications.

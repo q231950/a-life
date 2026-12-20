@@ -252,7 +252,7 @@ enum PushPermission {
 /// Takes a character's notifications out of Notification Centre once you
 /// open its conversation, for `AppModel`.
 struct DeliveredNotifications: NotificationClearing {
-    func clearNotifications(about sessionID: String) {
+    @MainActor func clearNotifications(about sessionID: String) {
         PushPermission.removeDelivered(about: sessionID)
     }
 }
