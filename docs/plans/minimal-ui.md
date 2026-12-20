@@ -1,4 +1,4 @@
-# Plan: a plain, minimal way to use a*life
+# Plan: Minimal, a plain way to use a*life
 
 ## The problem
 
@@ -19,13 +19,18 @@ The person asked, in their words:
 
 So: a second way to run the same app, built only from plain, standard
 SwiftUI (lists, navigation, toolbars, forms, menus, sheets), looking like a
-native iOS and macOS app and nothing like a game.
+native iOS and macOS app and nothing like a game. It is called
+**Minimal**: that is its name in Settings, in the Mac's View menu, in the
+stored setting (`"minimal"`) and in the code (`Interface.minimal`,
+`MinimalRootView`, the `ALifeMinimal` module). The other one is **the
+lot** to the person using the app, and the world in the code (`.world`,
+`WorldView`).
 
 This plan was written against `7fd2ca7` on `main`.
 
 ## Goals
 
-- A **minimal interface** that does everything you need to work with the
+- A **Minimal interface** that does everything you need to work with the
   characters: who is on the server and how each is getting on, their
   conversations, answering their requests, sending messages and files,
   stopping them, the model choice, auto approve, start over, the usage
@@ -38,12 +43,18 @@ This plan was written against `7fd2ca7` on `main`.
 - **Plain, native look**: `NavigationSplitView`, `List`, `Section`,
   `Label`, `Form`, toolbars and menus, SF Symbols and system colours. No
   RealityKit, no custom art, no materials laid over a scene.
+- **Built from modules**, before anything else: each part has one job, sits
+  in a module that imports only what that job needs, and is handed what it
+  uses rather than reaching for it, so another front end could be put
+  together from the same parts later without untangling anything (see
+  [Built from modules](#built-from-modules)).
 - **The world stays** exactly as it is, and you can switch between the two.
-- **One app, one connection**: both interfaces read the same
-  `ServerConnection` and `AgentSession`s, so nothing is said or kept twice.
+- **One app, one connection**: both interfaces live in the one app target
+  and read the same `ServerConnection` and `AgentSession`s, so nothing is
+  said or kept twice.
 - **Shared parts are shared**: the conversation, its rows and its sheets are
-  pulled out of `AgentPanel.swift` once and used by both, so the two can't
-  drift apart.
+  pulled out of `AgentPanel.swift` once, into a module of their own, and
+  used by both, so the two can't drift apart.
 - **Light to run**: only what has really changed, and is on screen, is
   drawn again. A character's new message redraws its conversation, not the
   list; a change of activity redraws its row, not its neighbours (see
@@ -52,7 +63,7 @@ This plan was written against `7fd2ca7` on `main`.
 ## Non-goals
 
 - No change to the wire format, the server or the agents file. Everything
-  the minimal interface shows already comes over `/v1/init` and the event
+  the Minimal interface shows already comes over `/v1/init` and the event
   streams. Nothing in this plan touches `ALifeAPI` or `a-life-server`.
   Messages you speak go with the existing `MessageOrigin.siri`, so the
   server already tells the character a word may have been misheard. Its
@@ -63,13 +74,244 @@ This plan was written against `7fd2ca7` on `main`.
   phases.
 - No buildings, beds, animals, office, rooms, whiteboards, screens, sheep,
   sky, day and night, walking, camera, holograms or blueprints in the
-  minimal interface, and no plain stand-ins for them: no list, summary or
+  Minimal interface, and no plain stand-ins for them: no list, summary or
   count of what's on the lot, and no view of the lot of any kind (see
   [Decisions](#decisions), 4, and [The lot, out of
   sight](#the-lot-out-of-sight)).
-- No new app target or bundle in the first version (see
-  [Switching between the two](#switching-between-the-two)).
+- No second app target or bundle: both interfaces stay in the one app, and
+  no separate target is planned (see [Decisions](#decisions), 8). The
+  modules keep one possible, but nothing here builds it.
+- No moving the world out of the app target in this plan; see [Later, if
+  it's wanted](#later-if-its-wanted).
 - No redesign of the world's own panels.
+
+## Built from modules
+
+The person put it plainly: "keeping composability and modular design in
+mind is king." So this is the rule the rest of the plan follows, ahead of
+how anything looks: every part of Minimal has one job, lives in a module
+that imports only what that job needs, and is given what it works with
+rather than reaching for it. Then a lighter app of its own, a widget, a
+watch app or a command-line client could later be put together from the
+same modules without taking anything apart first. None of those is planned
+(see [Decisions](#decisions), 8); the point is that none of them would need
+the app untangled to begin.
+
+### What there is today
+
+- **`ALifeKit`**, a Swift package with no dependencies (tools 5.10, Swift 5
+  language mode, iOS 17 and macOS 14), tested in CI on macOS and on Linux
+  (`swift:6.2-bookworm`), so nothing in it may import SwiftUI, UIKit,
+  AppKit, RealityKit, AVFoundation or Speech. Two modules:
+  - `ALifeAPI`: the wire format, which the server shares.
+  - `ALifeClient`: what a front end uses to talk to a server:
+    `ServerConnection`, `AgentSession`, `EventLog`, the `Narrator` and its
+    `SpeechEngine` protocol, `AgentMatcher`, the errand helpers, and the
+    stores behind small protocols (`ServerURLStoring`,
+    `AccessTokenStoring`, `HeardRepliesStoring` and others). Foundation and
+    Observation only. It also holds the world's plain-maths planning types
+    (`OfficePlan`, `HangoutPlan`, `Commute`, `Visit`, `DayClock`,
+    `HorizonPlan`, `Clouds`, `ShootingStars`, `LotSuggestion`).
+- **`a-life-server`**, the Vapor server, which uses `ALifeAPI`.
+- **The `ALife` app target** (iOS 26 and macOS 26, Swift 5 mode), one
+  module with everything else in it: the app and its scene, the world
+  (RealityKit, `World`, `WorldView` and some thirty files of the lot), the
+  panels (`AgentPanel.swift`, `EventLogView`, `UsageGauge.swift`,
+  `SettingsView`), `Voices` (Phonon, from the `xn-ptts` package), the
+  intents and `AppDelegate`. The one shared object made outside the view
+  tree is `AppRouter.shared`, which intents and the app delegate reach.
+
+So the model is a module already, and tested on Linux; the views aren't, and
+the conversation both interfaces need is in the same file as the world's
+panel.
+
+### The modules
+
+Two packages and the app. `ALifeKit` keeps everything that is plain Swift
+and testable on Linux, and gains two modules; a new package,
+`ALifeAppleKit`, holds what needs Apple's frameworks; the app puts them
+together.
+
+```
+                        ┌──────────────── ALife (app target) ────────────────┐
+                        │ composition root: ALifeApp, RootView, Interface,   │
+                        │ AppRouter, AppDelegate, intents, SettingsView,     │
+                        │ and the world (RealityKit)                         │
+                        └───┬───────────────┬───────────────┬────────────────┘
+                            │               │               │
+ALifeAppleKit         ┌─────▼──────┐  ┌─────▼──────┐  ┌─────▼──────┐
+(iOS 26, macOS 26)    │ALifeMinimal│  │ALifeShared-│  │ ALifeAudio │
+                      │  SwiftUI   ├─►│     UI     │  │  Phonon,   │
+                      └─────┬──────┘  │  SwiftUI   │  │  Speech    │
+                            │         └─────┬──────┘  └─────┬──────┘
+                            │               │               │
+ALifeKit              ┌─────▼──────┐        │               │
+(Linux too)           │ ALifeVoice ◄────────┼───────────────┘
+                      └─────┬──────┘        │
+                      ┌─────▼───────────────▼┐
+                      │     ALifeClient      │◄── ALifeFakes (tests, previews)
+                      └──────────┬───────────┘
+                      ┌──────────▼───────────┐
+                      │       ALifeAPI       │◄── a-life-server
+                      └──────────────────────┘
+```
+
+An arrow is "imports". Every module the app uses, the app imports too.
+
+| Module | Package | May import | What's in it |
+|---|---|---|---|
+| `ALifeAPI` | `ALifeKit` | Foundation | The wire format, unchanged. |
+| `ALifeClient` | `ALifeKit` | `ALifeAPI`, Foundation, Observation | As now, plus what both interfaces read: `Cast`, `HelperRoster`, the status helpers (`hasJobUnderWay`, `isPausedByUsageLimit`, `isOnTheJob`, `statusText`, `statusSymbol`), `sessionsByName` and `session(selectedBy:)`, and `AppModel` (who you're talking to, what's open, the `Narrator`). |
+| `ALifeVoice` (new) | `ALifeKit` | `ALifeClient`, Foundation, Observation | Talking, as logic only: `VoiceConversation`, `VoiceCommand`, `EndOfUtterance`, and the protocols the platform fills, `SpeechListening` (the microphone, heard words) and `VoiceModelStatus` (whether the voices are ready, and fetching them). |
+| `ALifeFakes` (new) | `ALifeKit` | `ALifeClient`, `ALifeVoice` | Sample characters (running, waiting for you, paused by the usage limit, idle, with helpers out and back) as `SessionState`s and `AgentSession`s, a `ServerConnection` filled with them and no network, a speech engine that writes down what it was asked (moved from `NarratorTests`), a scripted `SpeechListening` and a test clock. For tests and previews only. |
+| `ALifeSharedUI` (new) | `ALifeAppleKit` | `ALifeClient`, SwiftUI and the UI frameworks it already uses (AVKit, PDFKit, PhotosUI) | What both interfaces draw: the conversation and its rows, `StepDetailView`, the call bars, `ModelMenu`, `AutoApproveToggle`, the files handed over (`Uploads.swift`), `EventLogView`, `UsageRing`, the shirts and `PlatformColor`, `statusColor`, the text size, and the `narrator`, `shirts` and `textScale` environment values. Knows nothing of either interface. |
+| `ALifeMinimal` (new) | `ALifeAppleKit` | `ALifeSharedUI`, `ALifeVoice`, `ALifeClient`, SwiftUI; `ALifeFakes` for previews | The Minimal interface: `MinimalRootView` and the small views it is made of (below). |
+| `ALifeAudio` (new) | `ALifeAppleKit` | `ALifeVoice`, `ALifeClient`, PhononTTS, AVFoundation, Speech | The platform's side of voice, no views: `Voices` (Phonon, meeting `SpeechEngine` and `VoiceModelStatus`), `SpeechInput` (SpeechAnalyzer and the input tap, meeting `SpeechListening`) and the audio session's two modes. |
+| `ALife` | the app | everything above, RealityKit, AppIntents, UserNotifications | The composition root and the world: `ALifeApp`, `RootView`, `Interface`, `AppRouter` and following it, `AppDelegate`, the intents and shortcuts, `SettingsView`, and every file of the lot. |
+
+### The rules
+
+1. **`ALifeKit` stays plain.** Its modules import Foundation, Observation
+   and each other, and nothing for drawing or sound. The Linux job in CI
+   would fail to build otherwise, so it is the rule's check.
+2. **Dependencies point down the diagram, never up.** `ALifeAppleKit`
+   depends on `ALifeKit` by path; `ALifeKit` depends on nothing, so it
+   can't reach back. `ALifeVoice` depends on `ALifeClient`, not the other
+   way, so a front end without voice (a widget, a command-line client)
+   doesn't carry it.
+3. **The world and `ALifeMinimal` never import each other.** `ALifeMinimal`
+   can't: a package can't depend on an app target, and RealityKit isn't
+   among its imports. The other way, in the app, only `RootView.swift`
+   imports `ALifeMinimal`, and none of the world's files do.
+4. **`ALifeSharedUI` knows neither interface.** It imports neither
+   `ALifeMinimal` nor anything of the world; what one interface adds to a
+   shared view comes in through a slot (below).
+5. **`ALifeMinimal` doesn't touch the platform's sound.** It talks to
+   `ALifeVoice`'s protocols and never imports `ALifeAudio`, so its views
+   can be previewed with fakes and would work in a front end with no
+   microphone.
+6. **The app is the only place that knows every module**, makes the
+   objects, and chooses the interface. `AppRouter.shared` stays its only
+   shared object, for intents and the app delegate, which run outside the
+   view tree; no module reaches it.
+7. **`ALifeFakes` is for tests and previews.** No code in the app, in
+   `ALifeAudio` or in `ALifeSharedUI` outside a `#Preview` uses it.
+
+How they're checked, from phase 2 on:
+
+- **By the package graph.** CI builds the new package on macOS with
+  `swift build --package-path ALifeAppleKit
+  --explicit-target-dependency-import-check error`, so a module that
+  imports a sibling it doesn't declare (say, `ALifeMinimal` importing
+  `ALifeAudio`) fails the build. The Linux job keeps `ALifeKit` plain
+  (rule 1).
+- **By a small script** for what the graph can't see, because the world is
+  in the app target and RealityKit is a system framework:
+  `scripts/check-module-boundaries.sh`, run in CI, fails if
+  `ALifeMinimal` or `ALifeSharedUI` imports RealityKit, if any file in
+  `ALife/` but `RootView.swift` imports `ALifeMinimal`, or if anything
+  outside the tests and previews imports `ALifeFakes`. It is a few `grep`s,
+  and goes away once the world is a module of its own.
+
+### Handed in, not reached for
+
+- **Shared state through the environment**, as `ServerConnection`,
+  `Voices` and `PushRegistration` are now: `ALifeApp` makes
+  `ServerConnection`, `AppModel` and, from phase 7, `VoiceConversation`,
+  and puts them in the environment above the switch. Views read them with
+  `@Environment(AppModel.self)` and so on. No new singletons.
+- **What only the platform can do, through protocols given to
+  initialisers**: `SpeechEngine`, `SpeechListening`, `VoiceModelStatus`,
+  `HeardRepliesStoring`, and a new `NotificationClearing` (clearing a
+  character's delivered notifications: UserNotifications on iOS in the app,
+  nothing on a Mac or in a preview). `AppModel` and `VoiceConversation`
+  take them in `init`, so tests and previews hand in fakes.
+- **What only the app can do, as environment actions**, like SwiftUI's own
+  `openURL`: showing Settings and switching to the lot are actions
+  `RootView` sets. Where an action isn't set, its button isn't there, so
+  `MinimalRootView` works in a preview or in another app without them.
+- **What one interface adds to a shared view, through a slot.** The world's
+  conversation has extras (the Builder's and the Conservationist's
+  suggestion pictures, Choose where to build) that live with the lot.
+  `ConversationView` takes an optional `accessory` view builder, which the
+  world fills and Minimal leaves empty, rather than reading the world's
+  `Placing` from the environment.
+
+### Small views, composed
+
+Each view in `ALifeMinimal` does one thing and takes the least it needs,
+usually an id or a value, and `MinimalRootView` puts them together:
+`MinimalSidebar` (the Working and Idle sections), `MinimalCharacterRow(id:)`,
+`MinimalUsageRow`, `MinimalConversationDetail`, `MinimalConversationToolbar`
+and `MinimalConversationSubtitle`, the `WaitingForYouButton` and
+`WaitingForYouList`, the `HelpersButton`, `HelperPicker` and `HelperPage`,
+and the `TalkBar` with its `TalkLevelMeter`. Views that are the interface
+or one of its columns start with `Minimal`; sheets and bars are named for
+what they show. Small views are also what keeps redrawing small (see
+[Drawing only what changed](#drawing-only-what-changed)).
+
+Every file has `#Preview`s built from `ALifeFakes`: a character running,
+waiting for you, paused by the usage limit, idle, with one helper and with
+several, the empty states, and the talk bar in each of its states, in light
+and dark and at a large text size. Previews need no server and no
+microphone, which is also the proof that a view doesn't reach past what it
+was handed.
+
+### The test of it
+
+A lighter app, were one ever wanted, would be one file: an `@main` whose
+`WindowGroup` shows `MinimalRootView`, with a `ServerConnection` and an
+`AppModel` in the environment, and `ALifeAudio`'s `Voices` and
+`SpeechInput` handed to a `VoiceConversation` if it should talk. A widget
+would use `ALifeClient`'s `Cast` and `ALifeSharedUI`'s shirts; a
+command-line client `ALifeClient` and `ALifeVoice`'s `VoiceCommand`. If any
+of those couldn't be written without moving code first, a boundary is in
+the wrong place, and that is worth fixing in the phase that drew it.
+
+### Why the lines are where they are
+
+- **A package of its own for the Apple-only modules**, rather than more
+  targets in `ALifeKit`: `swift test` on Linux builds every target in the
+  package, and SwiftUI isn't there; `ALifeKit` also says iOS 17 and macOS
+  14, where SpeechAnalyzer needs 26. `ALifeAppleKit/` sits beside
+  `ALifeKit/` at the top of the repository, with swift-tools-version 6.2,
+  iOS 26 and macOS 26, and the Swift 5 language mode like the app, and the
+  app adds it as a local package as it does `ALifeKit`.
+- **`AppModel` in `ALifeClient`**: it is who you're talking to, what's
+  open and the `Narrator`, with no SwiftUI, so it is tested on Linux.
+  What touches the platform stays outside: following `AppRouter` is a
+  `.task` in the app, which calls `AppModel.select(_:)`, and clearing
+  notifications comes in as `NotificationClearing`.
+- **`VoiceConversation` beside `AppModel`, not in it**: `AppModel` is in
+  `ALifeClient`, which mustn't depend on `ALifeVoice` (rule 2). The app
+  makes the `VoiceConversation` with the `AppModel` it reads and moves.
+- **The world stays in the app target for now.** It is some thirty files,
+  its components and systems are registered in `ALifeApp.init`, and it
+  draws from the app's asset catalogue. Moving it buys Minimal nothing,
+  since `ALifeMinimal` already can't see it; the script guards the other
+  way until it moves.
+- **`SettingsView` and the intents stay in the app**: Settings reads
+  `Voices` and the interface choice, and the intents belong to the app's
+  bundle. Both are app glue.
+
+### Later, if it's wanted
+
+None of these is in this plan's phases, and none is needed for Minimal:
+
+- The world into an `ALifeWorld` module in `ALifeAppleKit`, with
+  `ALifeWorld.register()` called from `ALifeApp.init` for its components
+  and systems. Rule 3 is then the package graph's, both ways, and the
+  script's check for it goes.
+- The world's planning types (`OfficePlan`, `HangoutPlan`, `Commute`,
+  `Visit`, `DayClock`, `HorizonPlan`, `Clouds`, `ShootingStars`,
+  `LotSuggestion`) out of `ALifeClient` into an `ALifeLotPlans` module, so
+  a widget's client doesn't carry them.
+- The `Narrator`, `SpeechEngine` and `SpokenText` from `ALifeClient` into
+  `ALifeVoice`, once nothing outside voice uses them.
+- What the intents share (`IntentServices`) into a module an extension or
+  widget could use too.
+- `SettingsView` into `ALifeSharedUI`, once it reads the voices through
+  `VoiceModelStatus` rather than `Voices`.
 
 ## What it looks like
 
@@ -252,7 +494,7 @@ two-minute end, so the microphone isn't kept on until the limit resets.
 
 ### Waiting for you
 
-Since a waiting character stays in its place, the minimal interface has one
+Since a waiting character stays in its place, the Minimal interface has one
 place that gathers everyone waiting for your answer: the **Waiting for you**
 button and what it opens.
 
@@ -467,9 +709,9 @@ As with the other commands, it is only a command when it's all you said.
 
 | Where | What |
 |---|---|
-| `ALifeClient/HelperRoster.swift` | The helpers of a session in this conversation, in the order first seen: every `Agent` or `Task` call in the conversation (also one that became a request, by its `toolUseID`), and every helper in `subagents` or seen in a `subagent.started`, each once, by id. Each is out or back, with when it was sent off and came back if seen. Ids are only ever added, at the end, so the order can't change while the app follows the stream; it is rebuilt from the conversation and then `subagents` when a snapshot comes in, and emptied by `conversation.started`. `start` is the one-helper rule above. Owned by `AgentSession`, which feeds it each envelope with its `time`. |
-| `ALife/HelpersSheet.swift` | The picker, the helper's page, the popover and sheet, the button and the row's count. |
-| `ALifeClient/VoiceCommand.swift` | "What are your helpers doing?" and its words. |
+| `ALifeKit/Sources/ALifeClient/HelperRoster.swift` | The helpers of a session in this conversation, in the order first seen: every `Agent` or `Task` call in the conversation (also one that became a request, by its `toolUseID`), and every helper in `subagents` or seen in a `subagent.started`, each once, by id. Each is out or back, with when it was sent off and came back if seen. Ids are only ever added, at the end, so the order can't change while the app follows the stream; it is rebuilt from the conversation and then `subagents` when a snapshot comes in, and emptied by `conversation.started`. `start` is the one-helper rule above. Owned by `AgentSession`, which feeds it each envelope with its `time`. |
+| `ALifeAppleKit/Sources/ALifeMinimal/Helpers.swift` | `HelpersButton` (the row's count and the toolbar item), `HelperPicker`, `HelperPage`, and the popover and sheet around them. They read the character's `HelperRoster` and nothing else. |
+| `ALifeKit/Sources/ALifeVoice/VoiceCommand.swift` | "What are your helpers doing?" and its words. |
 
 #### Updates, later
 
@@ -548,12 +790,12 @@ With nobody picked (on an iPad or a Mac at launch), the detail is a
 - **The log**: `EventLogView` as it is, which is already a plain `List` in a
   `NavigationStack`; picking an entry selects that character.
 - **Settings**: `SettingsView` as it is, with one new row, the interface
-  (below). On a Mac, the minimal interface can open it as the app's own
+  (below). On a Mac, the Minimal interface can open it as the app's own
   Settings window (⌘,) rather than a sheet; see phase 5.
 
 ### The lot, out of sight
 
-The person was clear: "Leave out the lot entirely." The minimal interface
+The person was clear: "Leave out the lot entirely." The Minimal interface
 shows nothing of the lot: no list or summary of what's built, planted or
 put out, no counts, no section, no menu or picker of kinds, no "where" and
 no pictures. The lot itself is untouched, though, and the agents carry on
@@ -564,7 +806,7 @@ working on it:
   now, writing its file in the lot's `buildings/` or `garden/` and picking
   the spot itself. What it did shows only as it would for any character:
   its replies and tool calls in its conversation. Nothing else in the
-  minimal interface changes because something was built.
+  Minimal interface changes because something was built.
 - **No suggestions.** The Builder's and the Conservationist's suggestions
   (`LotSuggestion`, the pictures in `LotSuggestionRow`) aren't shown, not
   even as a plain menu of titles: they are a picture of what the lot could
@@ -573,7 +815,7 @@ working on it:
   holograms (see the table below).
 - **Notifications** stay as they are: they are about a character's job
   (done, waiting for you), not the lot, so a job that built something
-  notifies just as any other job does. The minimal interface adds no
+  notifies just as any other job does. The Minimal interface adds no
   notifications of its own about the lot.
 - **By voice** there is no command for the lot ("what's on the lot?" is not
   one). Said to a character, it is just a message, and the character
@@ -583,7 +825,7 @@ working on it:
 
 ## What is kept, dropped and replaced
 
-| Today, in the world | In the minimal interface |
+| Today, in the world | In the Minimal interface |
 |---|---|
 | Status pill (`SessionStatusBar`) | Replaced: the sections say who is working and idle, the orange marker and the Waiting for you button who is waiting; the connection's state goes in the sidebar's toolbar or the empty state. |
 | Agent picker (`CharacterButtons`, `CompactCharacterPicker`) | Replaced by the sidebar list. The compact picker's orange badge of others waiting becomes the Waiting for you button's badge. |
@@ -602,13 +844,13 @@ working on it:
 | Voices, calls and missed calls (`Narrator`, `Voices`, `IncomingCallBar` and the call bars in `AgentPanel.swift`) | Kept, and grown into a voice conversation you can hold hands-free: see [Talking to the characters](#talking-to-the-characters). Earshot comes from who you're talking to rather than where you stand. |
 | The ringing handset over a head (`Phone.swift`, `RingSystem`) | Replaced by a `phone.fill` badge on the row, and by the character asking for you out loud while you're in a voice conversation. |
 | The helpers' sheep (`SheepSystem`) | Replaced by the count on the row and the [Helpers](#helpers) sheet: what each was sent to do, out or back. |
-| The lot and everything on it: `World`, `Office`, `RoomLights`, `Television`, `Whiteboard`, `Buildings`, `Barn`, `Hospital`, `Plants`, `Animals`, `Foals`, `Dinosaurs`, `BarnSystem`, `TurbineSystem`, `Burst`, `CommuteSystem`, `VisitSystem`, `WalkSystem`, `TileGrid`, `CameraRig`, `SkyBox`, `Horizon`, `Skyline`, `BoxEdges`, `DaySystem`, `MergedParts`, `SharedMeshes` | Dropped, with no list, summary or count in its place. None of it is built while the minimal interface shows. |
+| The lot and everything on it: `World`, `Office`, `RoomLights`, `Television`, `Whiteboard`, `Buildings`, `Barn`, `Hospital`, `Plants`, `Animals`, `Foals`, `Dinosaurs`, `BarnSystem`, `TurbineSystem`, `Burst`, `CommuteSystem`, `VisitSystem`, `WalkSystem`, `TileGrid`, `CameraRig`, `SkyBox`, `Horizon`, `Skyline`, `BoxEdges`, `DaySystem`, `MergedParts`, `SharedMeshes` | Dropped, with no list, summary or count in its place. None of it is built while the Minimal interface shows. |
 
 ## Talking to the characters
 
 The person's answer to the open question about voices was a clear yes, and
 more: "I want to be able to communicate with the agents using only audio
-and voice input via speech recognition." So the minimal interface can hold a
+and voice input via speech recognition." So the Minimal interface can hold a
 conversation with a character entirely by voice: you speak, the app hears
 you on this device and sends what you said; the character's replies are
 spoken back in its own voice; requests, stopping and moving to another
@@ -619,7 +861,7 @@ look away from the Mac and carry on.
 
 | What | Where | What it does now | In a voice conversation |
 |---|---|---|---|
-| `Voices` | `ALife/Voices.swift` | Phonon text to speech on the device, the model downloaded from the server once; a voice per character by its place in the list; `say(_:voice:)` and `stop()`. | Kept as the only way characters speak. Its audio session set-up (`freshPlayer()`, `.playback` with `.mixWithOthers`) learns a second mode for while the microphone is on (below). |
+| `Voices` | `ALife/Voices.swift`, moving to `ALifeAudio` in phase 7b | Phonon text to speech on the device, the model downloaded from the server once; a voice per character by its place in the list; `say(_:voice:)` and `stop()`. | Kept as the only way characters speak. Its audio session set-up (`freshPlayer()`, `.playback` with `.mixWithOthers`) learns a second mode for while the microphone is on (below). |
 | `SpeechEngine` | `ALifeClient/Narrator.swift` | The protocol `Voices` meets, so the `Narrator` can be tested with a fake. | Kept; the voice conversation speaks through it too. |
 | `Narrator` | `ALifeClient/Narrator.swift` | Says the characters' new lines while they're in earshot, one at a time; keeps what you missed and rings once a job is done (`calls`, `take(callFrom:)`, `decline(callFrom:)`, `hangUp(on:)`, `endCall(with:)`, `clearMissedCall(from:)`); remembers what you heard between launches (`UserDefaultsHeardRepliesStore`). | Kept and shared (phase 1). Earshot becomes "the character you're talking to". |
 | `SpokenText` | `ALifeClient/Narrator.swift` | Turns a reply's Markdown into something to say: no code blocks, links' addresses or table rules. | Kept, and used for requests read out too. |
@@ -666,7 +908,7 @@ one with another character moves it over rather than starting a second.
 ### A turn, step by step
 
 The voice conversation goes round a loop, which lives in a plain,
-testable type in `ALifeClient` (`VoiceConversation`, below):
+testable type in `ALifeVoice` (`VoiceConversation`, below):
 
 1. **Listening.** The microphone is on and the words come in as you say
    them. A soft rising tone says it's listening, the first time and after
@@ -730,8 +972,8 @@ calls, below) and "goodbye".
   platforms, `SFSpeechRecognizer` with `requiresOnDeviceRecognition` is the
   fallback, behind the same protocol.
 - The microphone's audio comes from an `AVAudioEngine` input tap, converted
-  to the analyser's best format, in a new `ALife/SpeechInput.swift`. It sits
-  behind a small `SpeechListening` protocol in `ALifeClient` (start, stop,
+  to the analyser's best format, in `SpeechInput` in the new `ALifeAudio`
+  module. It sits behind a small `SpeechListening` protocol in `ALifeVoice` (start, stop,
   and a stream of heard words, each marked settled or not, with times), so
   that `VoiceConversation` can be tested with a fake that "hears" scripted
   words.
@@ -741,7 +983,8 @@ calls, below) and "goodbye".
 The `Narrator` does the speaking, as it does on the lot, with **earshot**
 meaning the character you're talking to:
 
-- while a voice conversation is on, `AppModel` calls
+- while a voice conversation is on, `VoiceConversation` tells `AppModel`
+  who is in earshot, and `AppModel`, which owns the `Narrator`, calls
   `narrator.listen(to:inEarshot:)` and `listenerMoved(inEarshot:)` with
   just that character's id, so its new lines are said at once, one at a
   time, in its voice, and only its;
@@ -755,11 +998,13 @@ meaning the character you're talking to:
 
 Replies are said through `SpokenText`, so code blocks and addresses are
 skipped. A reply that is mostly code says so: "There's a code block in the
-conversation." `Voices.load(from:)` moves from `WorldView` to `RootView`, so
-the voice model is fetched whichever interface shows. Until the voices are
-ready, the voice conversation still works but says nothing: the talk bar
-says "Voices aren't ready yet: replies are in the conversation", and Talk
-offers to fetch them.
+conversation." `Voices.load(from:)` moves from `WorldView` to the app's
+`RootView`, so the voice model is fetched whichever interface shows. Until
+the voices are ready, the voice conversation still works but says nothing:
+the talk bar says "Voices aren't ready yet: replies are in the
+conversation", and Talk offers to fetch them. The talk bar learns this from
+`VoiceModelStatus`, which `Voices` meets, so `ALifeMinimal` never sees
+Phonon.
 
 ### Interrupting: barge-in
 
@@ -827,9 +1072,9 @@ may not cover it. So:
 - Moving to a character selects it in the list too (`AppModel.select(_:)`),
   so the screen follows if you look at it.
 
-### Calls and missed calls in the minimal interface
+### Calls and missed calls in the Minimal interface
 
-With the `Narrator` shared (phase 1), calls work in the minimal interface
+With the `Narrator` shared (phase 1), calls work in the Minimal interface
 much as on the lot, just without the ringing handset:
 
 - A character that finished a job while you weren't talking to it, with
@@ -849,7 +1094,7 @@ much as on the lot, just without the ringing handset:
   `clearMissedCall(from:)`), and so does talking to the character, since
   you're asked "You have a missed call from the Builder. Hear it?" first.
 - Because heard and declined replies are remembered in the one
-  `UserDefaultsHeardRepliesStore`, a reply heard or read in the minimal
+  `UserDefaultsHeardRepliesStore`, a reply heard or read in the Minimal
   interface doesn't ring again in the world, nor the other way round.
 
 ### The audio session
@@ -897,9 +1142,9 @@ much as on the lot, just without the ringing handset:
   running.
 - **visionOS**: not a target of the app (`SUPPORTED_PLATFORMS` is iPhone,
   iPad and Mac), so nothing here; the design doesn't stand in its way.
-- **The world**: the voice conversation is built for the minimal interface.
-  Because it lives in `AppModel` and `ALifeClient`, the world could use it
-  later, with earshot from the lot when you aren't talking; that isn't part
+- **The world**: the voice conversation is built for the Minimal interface.
+  Because it lives in `ALifeVoice`, with nothing of Minimal in it, the world
+  could use it later, with earshot from the lot when you aren't talking; that isn't part
   of this plan.
 
 ### Accessibility
@@ -923,29 +1168,33 @@ much as on the lot, just without the ringing handset:
 
 | Where | What |
 |---|---|
-| `ALifeClient/VoiceConversation.swift` | The loop above as a `@MainActor @Observable` type: its state (off, choosing, listening, sending, waiting for the reply, speaking, asking yes or no), who you're talking to, the words heard, and what to do next. It drives a `SpeechListening`, a `SpeechEngine` and the `Narrator`, and calls `AgentSession` to send, respond and interrupt. Takes a clock, so the pauses can be tested. |
-| `ALifeClient/VoiceCommand.swift` | What a settled utterance means: a message, or one of the commands (among them "what are your helpers doing?"), or a yes or no to a request, or a name. Pure functions over text. |
-| `ALifeClient/EndOfUtterance.swift` | When what you said is over: given the times of the heard words, whether they're settled, and the pause setting. |
-| `ALifeClient/Narrator.swift` | `cutOff(_:)` for barge-in, and `SpokenText.request(_:)` for a request said out loud. |
-| `ALifeClient/AgentMatcher.swift` | An overload for ids and names, and "agent", "talk to" and "switch to" dropped. |
-| `ALife/SpeechInput.swift` | SpeechAnalyzer, the input tap and the model download behind `SpeechListening`. |
-| `ALife/Voices.swift` | The listening audio session mode. |
-| `ALife/TalkBar.swift` | The talk bar, the Talk buttons and the tones. |
+| `ALifeKit/Sources/ALifeVoice/VoiceConversation.swift` | The loop above as a `@MainActor @Observable` type: its state (off, choosing, listening, sending, waiting for the reply, speaking, asking yes or no), who you're talking to, the words heard, and what to do next. It is given a `SpeechListening`, a `SpeechEngine`, a clock and the `AppModel` (for the `Narrator` and selection) in its `init`, and calls `AgentSession` to send, respond and interrupt. The clock is so the pauses can be tested. |
+| `ALifeKit/Sources/ALifeVoice/VoiceCommand.swift` | What a settled utterance means: a message, or one of the commands (among them "what are your helpers doing?"), or a yes or no to a request, or a name. Pure functions over text. |
+| `ALifeKit/Sources/ALifeVoice/EndOfUtterance.swift` | When what you said is over: given the times of the heard words, whether they're settled, and the pause setting. |
+| `ALifeKit/Sources/ALifeVoice/SpeechListening.swift` | The protocols the platform fills: `SpeechListening` (start, stop, heard words with times, settled or not, and the input level) and `VoiceModelStatus` (whether the voices are ready, how far a download has got, and fetching them). |
+| `ALifeKit/Sources/ALifeClient/Narrator.swift` | `cutOff(_:)` for barge-in, and `SpokenText.request(_:)` for a request said out loud. |
+| `ALifeKit/Sources/ALifeClient/AgentMatcher.swift` | An overload for ids and names, and "agent", "talk to" and "switch to" dropped. |
+| `ALifeKit/Sources/ALifeFakes/` | A scripted `SpeechListening`, the recording `SpeechEngine` and a test clock, for `ALifeVoice`'s tests and the talk bar's previews. |
+| `ALifeAppleKit/Sources/ALifeAudio/SpeechInput.swift` | SpeechAnalyzer, the input tap and the model download, meeting `SpeechListening`. |
+| `ALifeAppleKit/Sources/ALifeAudio/Voices.swift` | `Voices`, moved from the app, meeting `SpeechEngine` and `VoiceModelStatus`, with the listening audio session mode. The app's dependency on `xn-ptts` (PhononTTS) moves to `ALifeAudio` with it. |
+| `ALifeAppleKit/Sources/ALifeMinimal/TalkBar.swift` | `TalkBar`, `TalkLevelMeter`, the Talk buttons and the tones, reading `VoiceConversation` and `VoiceModelStatus` only. |
 | `ALife/AgentIntents.swift`, `ALife/ALifeShortcuts.swift` | `TalkToAgentIntent` and its phrases. |
 | `ALife/SettingsView.swift` | Listening: the speech model, the pause, and Read the open conversation aloud. |
+| `ALife/ALifeApp.swift` | Makes `Voices`, `SpeechInput` and the `VoiceConversation`, and puts them in the environment. |
 | `ALife-Info.plist`, `ALife.xcodeproj` | The two usage descriptions, the audio background mode and Audio Input on the Mac. |
 
 ## Switching between the two
 
 ### The options
 
-1. **A separate app target** (say *a*life Lite*), with its own `@main` and
-   only the files it needs. It would leave RealityKit and Phonon out of the
-   binary, but it doubles the project's targets, entitlements, App Group and
+1. **A separate app target**, with its own `@main` and only the modules it
+   needs. It would leave RealityKit (and Phonon, if it didn't talk) out of
+   the binary, but it doubles the project's targets, entitlements, App Group and
    keychain set-up, push registration and intents, needs its file
    membership kept by hand (the target's group is synchronised with the
    whole `ALife/` folder now), and you couldn't flip between the two on the
-   same device without two apps and two sets of notifications.
+   same device without two apps and two sets of notifications. Not planned:
+   both interfaces stay in the one app (see [Decisions](#decisions), 8).
 2. **A launch mode** (a launch argument or environment variable). Handy for
    Xcode and testing, but no use to someone holding the phone.
 3. **A setting**, kept in `UserDefaults`, that picks the root view of the
@@ -957,16 +1206,21 @@ Go with **3**, which gives **2** for free:
 
 - A new `@AppStorage("interface")` value, `Interface`: `.minimal` (the
   default) or `.world`. See [Which one opens](#which-one-opens).
-- `ALifeApp`'s `WindowGroup` shows a small `RootView` that picks
-  `WorldView()` or `MinimalView()` by it, with an `if`, so only the one
-  showing exists: the other isn't kept hidden behind it, and `WorldView`,
-  its `RealityView` and `World` are never made while the list shows. Everything both need
-  (`ServerConnection`, `AppRouter`, the push registration, Siri's names, the
-  text size) stays where it is, on the `WindowGroup`, above the switch.
-- Settings gets a section, **Interface**, with a `Picker` ("The lot" /
-  "Simple list") and a line saying what each is.
-- On a Mac, the View menu gets **Show as a List** / **Show the Lot**
-  (⌘⇧L), next to the text size commands, through a `CommandGroup`.
+- `ALifeApp`'s `WindowGroup` shows a small `RootView`, in the app, that
+  picks `WorldView()` or `MinimalRootView()` (from `ALifeMinimal`) by it,
+  with an `if`, so only the one showing exists: the other isn't kept hidden
+  behind it, and `WorldView`, its `RealityView` and `World` are never made
+  while Minimal shows. `RootView` is the composition root's one view: it
+  follows `AppRouter`, loads the voices, and sets the environment actions
+  `MinimalRootView` uses (show Settings, show the lot). Everything both
+  need (`ServerConnection`, `AppModel`, `AppRouter`, the push registration,
+  Siri's names, the text size) is made in `ALifeApp` and put in the
+  environment on the `WindowGroup`, above the switch.
+- Settings gets a section, **Interface**, with a `Picker` of **Minimal**
+  and **The Lot**, and a line saying what each is.
+- On a Mac, the View menu gets an **Interface** picker, **Minimal** (⌘⇧M)
+  and **The Lot** (⌘⇧L), with a tick by the one showing, next to the text
+  size commands, through a `CommandGroup`.
 - Because `@AppStorage` reads the standard defaults, which include the
   argument domain, launching with `-interface world` or `-interface
   minimal` (an Xcode scheme argument) opens that interface without touching
@@ -977,25 +1231,25 @@ Go with **3**, which gives **2** for free:
 The person asked: "Open in minimal and remember the choice across
 launches." So:
 
-- **A new install opens in the minimal interface.** `Interface`'s default
+- **A new install opens in the Minimal interface.** `Interface`'s default
   in `@AppStorage("interface")` is `.minimal`. `@AppStorage` doesn't write
-  its default down, so with nothing stored the app simply opens the list.
+  its default down, so with nothing stored the app simply opens in Minimal.
 - **Whatever you pick is remembered.** Choosing in Settings or the Mac's
   View menu writes `"world"` or `"minimal"` to the standard defaults, which
   last across launches and updates, so the app opens where you left it
   until you choose again.
 - **Someone updating from a version without the setting opens in the
-  minimal interface too.** They have never picked, so nothing is stored,
+  Minimal interface too.** They have never picked, so nothing is stored,
   and they are treated like a new install. That is what the person asked
   for, and telling an updater apart from a new install would need a marker
   written by the old version, which doesn't exist. The world is one tap
-  away (Settings, or ⌘⇧L on a Mac), and from then on it is remembered. So
+  away (Settings, or The Lot, ⌘⇧L, on a Mac), and from then on it is remembered. So
   that an updater can see where the lot went, the detail column's empty
   state ("Pick a character"), on a Mac and an iPad, has a **Show the Lot**
   button under it; on an iPhone, Settings is where to look. Nothing pops
   up or nags.
 - **Each device remembers its own choice.** The standard defaults are kept
-  on each device and aren't synced, so an iPhone can open the list while
+  on each device and aren't synced, so an iPhone can open in Minimal while
   the Mac opens the world. Syncing through iCloud's key-value store wasn't
   asked for, and would mean a Mac's choice changing the phone's under you;
   it can come later if it's missed.
@@ -1006,16 +1260,18 @@ launches." So:
 Why this one:
 
 - It is the smallest change: one app, one target, one connection, nothing
-  new to sign or register.
+  new to sign or register. The new code is in modules the app links, not in
+  a second app.
 - The world costs nothing while it isn't shown. `World` is only made in
   `WorldView`'s `RealityView`, and `RootView` only makes `WorldView` while
-  the world is chosen, so the minimal interface never builds the lot.
+  the world is chosen, so the Minimal interface never builds the lot.
   Registering the components and systems in `ALifeApp.init` is a handful of
   cheap calls and can stay.
 - Switching keeps the connection, so the conversations don't load again.
-- A separate, lighter target stays open for later, and is easier once the
-  shared parts have been pulled out (phases 1 and 2), since the minimal
-  interface will then use nothing from the world's files.
+- No separate, lighter target is planned. Because Minimal is a module that
+  uses nothing from the world's files (see [Built from
+  modules](#built-from-modules)), one could still be put together later
+  without untangling anything, if it's ever wanted.
 
 On switching: the world's `onDisappear` stops its scroll monitor already;
 placing a building is cancelled (`Placing` lives in `WorldView`'s state and
@@ -1026,19 +1282,22 @@ conversation ends, since the world doesn't have the talk bar.
 
 Today `WorldView` is the app's hub as well as the lot's view. Several things
 that have nothing to do with the world live in it or in `AgentPanel.swift`,
-and the minimal interface needs them. They move out first, with no change
-to how the world behaves.
+and the Minimal interface needs them. They move out first, with no change
+to how the world behaves, and each goes to the module that [Built from
+modules](#built-from-modules) gives it: plain state and logic into
+`ALifeClient`, shared views into `ALifeSharedUI`, and only what touches the
+app's own objects (`AppRouter`, notifications) stays in the app.
 
 ### Owned by `WorldView`, needed by both
 
 | What | Where now | Where it goes |
 |---|---|---|
-| Who you're talking to (`selectedID`) | `@State` in `WorldView` | An `@Observable` `AppModel` in a new `ALife/AppModel.swift`, made in `ALifeApp` and put in the environment. |
-| Following a tapped notification and an intent's opening (`followTappedNotification()`, `followOpening()`, waiting up to ten seconds for the character) | `WorldView` | `AppModel`, run from a `.task` in `RootView`, so they work whichever interface shows. |
-| Clearing a character's missed call and its delivered notifications when you open it | `WorldView.onChange(of: selectedID)` | `AppModel.select(_:)`. |
-| The `Narrator` and its `HeardRepliesStoring` | `@State` in `WorldView`, made in `keepEarshot()` | `AppModel` owns it; the world still feeds it earshot from `World.residentsInEarshot()`, and the minimal interface from who you're talking to. `speakers` moves with it. |
-| Loading the voices for the server (`voices.load(from:)`) | `WorldView` | `RootView`, so both interfaces speak. |
-| `onAppIntentExecution(OpenAgentIntent.self)` | `WorldView` | `RootView`. |
+| Who you're talking to (`selectedID`) | `@State` in `WorldView` | An `@Observable` `AppModel` in a new `ALifeKit/Sources/ALifeClient/AppModel.swift`, with no SwiftUI, made in `ALifeApp` and put in the environment. Tested on Linux with the other `ALifeClient` tests. |
+| Following a tapped notification and an intent's opening (`followTappedNotification()`, `followOpening()`, waiting up to ten seconds for the character) | `WorldView` | The app, since `AppRouter` is the app's: a `.task` in a small `ALife/RouterFollowing.swift` modifier, on the `WindowGroup`'s content in phase 1 and on `RootView` from phase 3, that waits for the character and calls `AppModel.select(_:)`, so it works whichever interface shows. The waiting itself (up to ten seconds for a character to turn up) is `AppModel.select(waitingFor:)`, so it is tested. |
+| Clearing a character's missed call and its delivered notifications when you open it | `WorldView.onChange(of: selectedID)` | `AppModel.select(_:)`, which clears the missed call with the `Narrator` and the notifications through the `NotificationClearing` it was given (UserNotifications in the app on iOS; nothing on a Mac, in tests or in previews). |
+| The `Narrator` and its `HeardRepliesStoring` | `@State` in `WorldView`, made in `keepEarshot()` | `AppModel` owns it; the world still feeds it earshot from `World.residentsInEarshot()`, and the Minimal interface from who you're talking to. `speakers` moves with it. |
+| Loading the voices for the server (`voices.load(from:)`) | `WorldView` | `RootView` in the app, so both interfaces speak. |
+| `onAppIntentExecution(OpenAgentIntent.self)` | `WorldView` | `RootView` in the app (with `RouterFollowing` in phase 1). |
 
 A note on "nobody picked": in the world, `nil` means the first character
 (`session(selectedBy:)`). In a split view on an iPhone, `nil` has to mean
@@ -1050,31 +1309,37 @@ back to the first.
 
 | What | Where it goes |
 |---|---|
-| `ConversationView`, `ConversationHistory`, `MessageRow`, `ToolUseRow`, `ApprovalRow`, `ApprovalButtons`, `ShownStep`, `StepDetailView`, `StepInput`, `ModelMenu`, `AutoApproveToggle`, and the call bars (`IncomingCallBar`, `OngoingCallBar`, `DeclineButton`) | A new `ALife/Conversation.swift`, no longer `private`. `ConversationHistory` takes how tall it may grow (300 in the panel, unlimited in the detail column). What only the world adds (the suggestion pictures, Choose where to build, hanging up a call on send) comes in as optional pieces: `Placing` is already an optional environment value, and the narrator becomes one too. |
-| `AgentSession.isOnTheJob`, `statusText`, `statusSymbol`; `ServerConnection.session(selectedBy:)`, `sessionsByName` | Moved into `ALifeClient` (`AgentSession+Status.swift`, `ServerConnection` itself), so they can be tested, with a new `isPausedByUsageLimit` (`stopReason == .usageLimit`, not terminated) beside them, and "Paused for the usage limit" in `statusText` for a paused character without a `resumesAt`. Only `statusColor`, which is a SwiftUI `Color`, stays in the app; it stays `.secondary` for a paused character. |
-| Working, Idle and who's waiting | A new, plain `Cast` (or `CastSections`) in `ALifeClient`: the sessions split into `working` and `idle` by `hasJobUnderWay` (running, stopped to ask whatever auto approve says, or paused by the usage limit), each in the `sessionsByName` order (alphabetical, then slot), and `waiting`, those of either waiting for your answer, in the same order, never those only paused by the usage limit. Its order depends only on names and slots, never on status, so [rows stay put](#rows-stay-put). The minimal list, the Waiting for you button and sheet, "who's waiting?", "who's working?" and, if wanted, the world's status pill read it. |
+| `ConversationView`, `ConversationHistory`, `MessageRow`, `ToolUseRow`, `ApprovalRow`, `ApprovalButtons`, `ShownStep`, `StepDetailView`, `StepInput`, `ModelMenu`, `AutoApproveToggle`, and the call bars (`IncomingCallBar`, `OngoingCallBar`, `DeclineButton`) | `ALifeAppleKit/Sources/ALifeSharedUI/Conversation.swift` (and a file or two beside it, by what they draw), `public` where the interfaces use them. `ConversationHistory` takes how tall it may grow (300 in the panel, unlimited in the detail column). What only the world adds (the suggestion pictures and Choose where to build, which need `Placing`, `KindPicture` and the lot) comes in through `ConversationView`'s `accessory` slot, which `AgentPanel` fills and Minimal leaves empty; hanging up a call on send reads the optional `narrator` environment value, which moves to `ALifeSharedUI` with `shirts`. With them go what the conversation draws with: `Uploads.swift`, `TextSize.swift`'s `scaledFont` and `textScale`, and `UsageRing` (and `UsagePanel` with it, being plain SwiftUI); and `EventLogView`, which both interfaces show. |
+| `AgentSession.isOnTheJob`, `statusText`, `statusSymbol`; `ServerConnection.session(selectedBy:)`, `sessionsByName` | Moved into `ALifeClient` (`AgentSession+Status.swift`, `ServerConnection` itself), so they can be tested, with a new `isPausedByUsageLimit` (`stopReason == .usageLimit`, not terminated) beside them, and "Paused for the usage limit" in `statusText` for a paused character without a `resumesAt`. Only `statusColor`, which is a SwiftUI `Color`, goes to `ALifeSharedUI` instead; it stays `.secondary` for a paused character. |
+| Working, Idle and who's waiting | A new, plain `Cast` in `ALifeClient`: the sessions split into `working` and `idle` by `hasJobUnderWay` (running, stopped to ask whatever auto approve says, or paused by the usage limit), each in the `sessionsByName` order (alphabetical, then slot), and `waiting`, those of either waiting for your answer, in the same order, never those only paused by the usage limit. Its order depends only on names and slots, never on status, so [rows stay put](#rows-stay-put). The Minimal sidebar, the Waiting for you button and sheet, "who's waiting?", "who's working?" and, if wanted, the world's status pill read it. |
 
 ### In `World.swift`, needed by both
 
 `PlatformColor` and `World.shirt(hex:slot:)` (with its spare shirts) are in
 `World.swift`, and `EventLogView` and the panels reach them through the
 `shirts` environment value that `WorldView` fills from the lot. They move
-to `ALife/Shirts.swift`, and the minimal interface fills `shirts` itself
-from `session.color` and the slot, so a character's dot is the same colour
-in both.
+to `ALifeAppleKit/Sources/ALifeSharedUI/Shirts.swift`, as
+`PlatformColor.shirt(hex:slot:)`, which `World` calls; and the Minimal
+interface fills `shirts` itself from `session.color` and the slot, so a
+character's dot is the same colour in both.
 
 Nothing needs to move into `ALifeAPI`, and nothing in `ALifeClient` needs
 to change its behaviour. `AgentSession` gains a `HelperRoster` beside what
 it keeps now (see [Helpers](#helpers)), which adds to it without changing
 anything it already does. The world-only planning types in `ALifeClient`
 (`OfficePlan`, `HangoutPlan`, `Commute`, `Visit`, `DayClock`, `HorizonPlan`,
-`Clouds`, `ShootingStars`) simply aren't used by the minimal interface.
+`Clouds`, `ShootingStars`) simply aren't used by the Minimal interface;
+moving them into a module of their own is in [Later, if it's
+wanted](#later-if-its-wanted).
+
+`ALifeSharedUI` imports `ALifeClient` and Apple's UI frameworks only, so `AgentPanel`,
+`WorldView` and `MinimalRootView` all build on it, and it on none of them.
 
 ## Drawing only what changed
 
 The person asked: "Ui should be efficient, only rerender parts which have
 effectively changed and are on screen." So this is a rule for every view in
-the minimal interface, and phase 1 gets the shared model ready for it.
+the Minimal interface, and phase 1 gets the shared model ready for it.
 
 ### How the state behaves today
 
@@ -1128,9 +1393,9 @@ Checked against `b222eec`:
   new and in the app: the talk bar's level meter and the words heard as you
   speak (phase 7b).
 
-### What it means for the minimal interface
+### What it means for the Minimal interface
 
-Left as it is, the minimal interface would redraw the whole sidebar on
+Left as it is, the Minimal interface would redraw the whole sidebar on
 every event of every character, and the whole open conversation on every
 event of its character. Each measure below takes one of those away.
 
@@ -1147,7 +1412,7 @@ event of its character. Each measure below takes one of those away.
   A `contextChanged` then touches only `context`, a `toolUsed` only
   `conversation`, and a status change only the status and what is derived
   from it.
-- **Set only when it changes**, everywhere the minimal interface reads:
+- **Set only when it changes**, everywhere the Minimal interface reads:
   `sessions` in `adopt(_:)` only when the ids or objects differ;
   `lastError`, `isCatchingUp` and `finishedWhileAway` only when different.
   A small `setIfChanged` helper keeps that tidy.
@@ -1169,7 +1434,7 @@ event of its character. Each measure below takes one of those away.
   keeps a call state per character (`callState(for:)` backed by an
   `@Observable` entry per id) so one character's call redraws its row only.
 
-**In the views (the app), from phase 3:**
+**In the views (`ALifeMinimal`, and the shared ones in `ALifeSharedUI`), from phase 3:**
 
 - **Lazy, stable lists.** The sidebar is a `List` with `ForEach(cast.working,
   id: \.self)` and `ForEach(cast.idle, id: \.self)`, identified by the
@@ -1179,7 +1444,7 @@ event of its character. Each measure below takes one of those away.
   which make SwiftUI throw a row away and make it again. `List` only makes
   the rows on screen.
 - **A row looks up its own session and reads only what it shows.** A
-  `CharacterRow(id:)` view finds its `AgentSession` and reads its `name`,
+  `MinimalCharacterRow(id:)` view finds its `AgentSession` and reads its `name`,
   `color`, `statusText` (from `status`, `activity`, `stopReason` and
   `resumesAt`), `isWaitingForYou`, `isPausedByUsageLimit`, the helpers
   out and its call state; never `conversation` or `context`. The list's own
@@ -1220,14 +1485,14 @@ event of its character. Each measure below takes one of those away.
   `.animation(_:value: cast.working)` and `cast.idle`, not with an
   animation on everything, so a status line changing doesn't animate the
   list.
-- **The world isn't there.** With the minimal interface chosen, `RootView`
+- **The world isn't there.** With the Minimal interface chosen, `RootView`
   doesn't make `WorldView`, so no `RealityView`, no `World`, no systems
   running and no `server.lot` read; the components and systems registered
   in `ALifeApp.init` do nothing until there is a scene.
-- **`AppModel` split by what changes.** Selection, presentation and the
-  voice conversation are separate stored properties, so selecting a
-  character redraws the old and new rows and the detail, not the toolbar or
-  the sheets.
+- **`AppModel` split by what changes.** Selection and what's presented are
+  separate stored properties, and the voice conversation is an object of
+  its own beside it, so selecting a character redraws the old and new rows
+  and the detail, not the toolbar or the sheets.
 
 ### How it's checked
 
@@ -1269,7 +1534,7 @@ event of its character. Each measure below takes one of those away.
   each row, ⌘. to stop the character you're talking to, Return to send,
   the View menu's interface item, Waiting for you as a popover (⌘⇧A),
   Helpers as a popover (⌘⇧H), and Settings in its own window (⌘,) in
-  the minimal interface. The window keeps its `defaultSize`; the minimal
+  the Minimal interface. The window keeps its `defaultSize`; the minimal
   interface is happy much smaller.
 - **Notifications** are iPhone and iPad only, as now; nothing changes in
   `AppDelegate` beyond the router being followed from `RootView`.
@@ -1281,14 +1546,19 @@ event of its character. Each measure below takes one of those away.
 ## How it gets built, step by step
 
 Each phase is one small pull request that leaves the app working and
-building on CI. The hardware here is too weak to build the app, so each
-step relies on the Build workflow (iOS Simulator and macOS) and the package
-tests in CI, and on the person trying it on a device.
+building on CI, and keeps to [the rules](#the-rules): each says which
+modules it adds to and which it creates, and none adds an import the
+diagram doesn't allow. The hardware here is too weak to build the app, so
+each step relies on the Build workflow (iOS Simulator and macOS) and the
+package tests in CI, and on the person trying it on a device.
 
-1. **Lift the app's state out of `WorldView`.** Add `AppModel` (selection,
-   following notifications and intents, the `Narrator`, clearing missed
-   calls), made in `ALifeApp`. Move `PlatformColor` and the shirts to
-   `Shirts.swift`. Move `isOnTheJob`, `statusText`, `statusSymbol`,
+1. **Lift the app's state out of `WorldView`, into `ALifeClient`.** Only
+   `ALifeKit` and the app change. Add `AppModel` in `ALifeClient`
+   (selection, waiting for a character to turn up, the `Narrator`,
+   clearing missed calls, and `NotificationClearing` for the
+   notifications), made in `ALifeApp` with the app's `NotificationClearing`
+   and put in the environment; following `AppRouter` goes in the app's
+   `RouterFollowing`. Move `isOnTheJob`, `statusText`, `statusSymbol`,
    `session(selectedBy:)` and `sessionsByName` into `ALifeClient`, and add
    `isPausedByUsageLimit` and `Cast` with its Working, Idle and waiting,
    `hasJobUnderWay` (paused by the usage limit included) and the stable
@@ -1300,71 +1570,103 @@ tests in CI, and on the person trying it on a device.
    rather than computed in views; `sessions`, `lastError`, `isCatchingUp`
    and `finishedWhileAway` set only when they change; the log's
    `unseenWhileAwayCount` and the `Narrator`'s call state per character;
-   with `ObservationTests`. `WorldView` reads all of it from the
+   with `ObservationTests` and `AppModelTests`. Add `ALifeFakes` to
+   `ALifeKit`, with the sample characters and the recording speech engine,
+   and have the new tests use it. `WorldView` reads all of it from the
    environment. No visible change, though the world redraws less too.
-2. **Pull the conversation out of `AgentPanel.swift`** into
-   `Conversation.swift`, with the height limit and the world's extras as
-   parameters or optional environment values. No visible change.
-3. **The switch and an empty minimal interface.** `Interface`, with
-   `.minimal` as its default, `RootView` making only the interface chosen,
-   the Settings section, the Mac menu item, Show the Lot in the empty
-   detail, and `MinimalView`: the split view with the Working and Idle list
-   in its stable order, the orange marker in place on a waiting row, the
-   `.secondary` hourglass and "Back at 15:01" in place on a paused row, the
-   move between sections animated and nothing else, its empty states, and a
-   detail that only says who you picked. The list is built from `cast`'s
-   ids, its rows read only what they show, and it is checked with
-   `_printChanges()` and Instruments. Following notifications and intents
-   selects in the list.
-4. **The conversation in the detail column**: the shared conversation at
-   full height, the toolbar with Stop and More (model, auto approve, start
-   over), the subtitle and files. Nothing extra for the Builder and the
-   Conservationist. The history's rows handed their entry as a value and
-   `Equatable`, the subtitle and toolbar in views of their own, and checked
-   the same way as the list.
-5. **Around it**: the usage row, the log button with its badge, the
-   connection's state, row swipe actions and context menus, ⌘. on a Mac,
-   and Settings as its own window there. **Waiting for you**: the toolbar
-   button with its badge, the popover on a Mac and an iPad with ⌘⇧A and the
-   View menu item, the sheet with detents on an iPhone, a tap selecting the
-   character and scrolling to its request, and the empty state that closes
-   itself. **Helpers**: the row's count as a button, the toolbar item (in
-   More on an iPhone), the row's context menu item, ⌘⇧H and its View menu
-   item, the picker and the helper's page in a `NavigationStack`, straight
-   to the one helper by `HelperRoster.start`, Show in the conversation, and
-   the popover and sheet. Each sheet reads only its own data, and "Out for
-   4 min" and the usage row's countdown each have a `TimelineView` of their
-   own.
-6. **Replies spoken, and calls, in the minimal interface.** `Voices.load`
+2. **`ALifeAppleKit` and `ALifeSharedUI`.** Create the package beside
+   `ALifeKit` with its one module, `ALifeSharedUI`, and add it to the Xcode
+   project as a local package. Move into it the conversation out of
+   `AgentPanel.swift`, the call bars, `StepDetailView`, `ModelMenu`,
+   `AutoApproveToggle`, `Uploads.swift`, `EventLogView`, `UsageRing` and
+   `UsagePanel`, the text size, `PlatformColor` and the shirts (out of
+   `World.swift`), `statusColor`, and the `narrator` and `shirts`
+   environment values, with the height limit as a parameter and the
+   world's extras through `ConversationView`'s `accessory` slot. Add the
+   build of `ALifeAppleKit` with `--explicit-target-dependency-import-check
+   error` and `scripts/check-module-boundaries.sh` to CI. No visible
+   change.
+3. **`ALifeMinimal`, the switch and an empty Minimal interface.** Add the
+   `ALifeMinimal` module to `ALifeAppleKit`. In the app: `Interface`, with
+   `.minimal` as its default, `RootView` making only the interface chosen
+   and setting the environment actions, the Settings section, the Mac's
+   Interface menu, and `RouterFollowing` moved onto `RootView`. In
+   `ALifeMinimal`: `MinimalRootView` with Show the Lot in the empty detail
+   (shown only when `RootView` sets the action), `MinimalSidebar` with the
+   Working and Idle sections in their stable order, `MinimalCharacterRow`
+   with the orange marker in place on a waiting row and the `.secondary`
+   hourglass and "Back at 15:01" in place on a paused row, the move between
+   sections animated and nothing else, the empty states, and a detail that
+   only says who you picked; each with `#Preview`s from `ALifeFakes`. The
+   list is built from `cast`'s ids, its rows read only what they show, and
+   it is checked with `_printChanges()` and Instruments. Following
+   notifications and intents selects in the sidebar.
+4. **The conversation in the detail column**, in `ALifeMinimal`:
+   `MinimalConversationDetail` with the shared conversation at full height
+   and no accessory, `MinimalConversationToolbar` with Stop and More
+   (model, auto approve, start over), `MinimalConversationSubtitle`, and
+   files. Nothing extra for the Builder and the Conservationist. The
+   history's rows (in `ALifeSharedUI`) handed their entry as a value and
+   `Equatable`, and checked the same way as the list.
+5. **Around it**, in `ALifeMinimal` unless said: `MinimalUsageRow`, the log
+   button with its badge, the connection's state, row swipe actions and
+   context menus, ⌘. on a Mac, and Settings as its own window there
+   (the app's, through the environment action). **Waiting for you**:
+   `WaitingForYouButton` with its badge, `WaitingForYouList` in the
+   popover on a Mac and an iPad with ⌘⇧A and the View menu item (the app's
+   `CommandGroup`, which sets `AppModel`'s presentation state), the sheet
+   with detents on an iPhone, a tap selecting the character and scrolling
+   to its request, and the empty state that closes itself. **Helpers**:
+   `HelpersButton` as the row's count and the toolbar item (in More on an
+   iPhone), the row's context menu item, ⌘⇧H and its View menu item,
+   `HelperPicker` and `HelperPage` in a `NavigationStack`, straight to the
+   one helper by `HelperRoster.start`, Show in the conversation, and the
+   popover and sheet. Each sheet reads only its own data, "Out for 4 min"
+   and the usage row's countdown each have a `TimelineView` of their own,
+   and each view has its previews.
+6. **Replies spoken, and calls, in the Minimal interface.** `Voices.load`
    moves to `RootView`; `AppModel` feeds the `Narrator` its earshot in the
-   minimal interface; Read the open conversation aloud in Settings; the call
+   Minimal interface; Read the open conversation aloud in Settings; the call
    and missed call badges on rows and the call bars in the conversation's
-   toolbar. No microphone yet. This is the speaking half on its own, small
-   enough to try on a device before the listening.
+   toolbar, from `ALifeSharedUI`. No microphone yet, and no new module.
+   This is the speaking half on its own, small enough to try on a device
+   before the listening.
 7. **Talking to the characters.** In two pull requests:
-   - **7a, in `ALifeClient`, with tests**: `VoiceCommand` (with "who's
-     waiting?" reading `Cast.waiting`, "who's working?" reading
-     `Cast.working`, paused characters as "paused until 15:01", and "what
-     are your helpers doing?" reading the `HelperRoster`),
-     `EndOfUtterance`, `SpeechListening`, `VoiceConversation`,
+   - **7a, `ALifeVoice` in `ALifeKit`, with tests**: create the module,
+     with `VoiceCommand` (with "who's waiting?" reading `Cast.waiting`,
+     "who's working?" reading `Cast.working`, paused characters as "paused
+     until 15:01", and "what are your helpers doing?" reading the
+     `HelperRoster`), `EndOfUtterance`, `SpeechListening`,
+     `VoiceModelStatus` and `VoiceConversation`; in `ALifeClient`,
      `Narrator.cutOff(_:)`, `SpokenText.request(_:)` and the `AgentMatcher`
-     overload. Nothing in the app uses them yet.
-   - **7b, in the app**: `SpeechInput` with SpeechAnalyzer, the listening
-     audio session in `Voices`, the talk bar and Talk buttons, requests and
-     calls by voice, barge-in, the usage descriptions, the audio background
-     mode and Audio Input on the Mac, the Listening section in Settings,
-     and `TalkToAgentIntent` with its phrases. The level meter and the
-     words heard each in a small observed value of their own, slowed to 20
-     and 10 updates a second, and the talk bar checked in Instruments.
-8. **Documentation**: the app's files table in `docs/architecture.md`, a
-   section in `docs/using-the-app.md` on the two interfaces, which one opens
-   and how to switch,
-   Waiting for you, Helpers and how to talk to a character, `TalkToAgentIntent` in `docs/siri.md`,
-   and a line in the README.
+     overload; in `ALifeFakes`, the scripted `SpeechListening` and the test
+     clock. Nothing in the app uses them yet, and it all runs on Linux.
+   - **7b, `ALifeAudio` and the talk bar**: create `ALifeAudio` in
+     `ALifeAppleKit`, move `Voices` into it with the `xn-ptts` dependency,
+     and add `SpeechInput` with SpeechAnalyzer and the listening audio
+     session; in `ALifeMinimal`, `TalkBar`, `TalkLevelMeter`, the Talk
+     buttons, requests and calls by voice, and barge-in, against
+     `ALifeVoice`'s protocols only, with previews from the scripted
+     listener; in the app, `VoiceConversation` made in `ALifeApp` with
+     `Voices` and `SpeechInput`, the usage descriptions, the audio
+     background mode and Audio Input on the Mac, the Listening section in
+     Settings, and `TalkToAgentIntent` with its phrases. The level meter
+     and the words heard each in a small observed value of their own,
+     slowed to 20 and 10 updates a second, and the talk bar checked in
+     Instruments.
+8. **Documentation**: the modules, their diagram and their rules in
+   `docs/architecture.md`, with its files table saying which module (or the
+   app) each file is in; the README's files table and its description of
+   the repository, with `ALifeAppleKit` and the two new `ALifeKit`
+   modules; a section in `docs/using-the-app.md` on Minimal and the lot,
+   which one opens and how to switch, Waiting for you, Helpers and how to
+   talk to a character; and `TalkToAgentIntent` in `docs/siri.md`.
 
-A lighter target, if wanted, comes after, as its own step. So do helpers'
-updates ([Updates, later](#updates-later)), which change the wire format,
-the server and `ALifeClient` together, with tests on both sides.
+Helpers' updates ([Updates, later](#updates-later)) come after, as their
+own step, since they change the wire format, the server and `ALifeClient`
+together, with tests on both sides. Nothing in [Later, if it's
+wanted](#later-if-its-wanted) is planned; there is no lighter target to
+come (see [Decisions](#decisions), 8).
 
 ## Testing
 
@@ -1419,8 +1721,16 @@ the server and `ALifeClient` together, with tests on both sides.
   value as it was tells nobody reading it, and one that changes it tells
   only those reading that value; the full list is in [How it's
   checked](#how-its-checked).
-- **ALifeKit, for voice** (phase 7a), none of which needs a microphone or
-  Apple's frameworks, so all of it runs on Linux too:
+- **ALifeKit, for `AppModel`** (phase 1), as `AppModelTests`, with a fake
+  `NotificationClearing` and the recording speech engine from `ALifeFakes`:
+  `select(_:)` clears that character's missed call and asks for its
+  notifications to be cleared, and nobody else's; `nil` stays "nobody";
+  `select(waitingFor:)` selects a character that turns up within the time
+  and gives up after it; and selecting doesn't notify readers of what's
+  presented, nor the other way round.
+- **ALifeKit, for voice** (phase 7a), in `ALifeVoice`, none of which needs
+  a microphone or Apple's frameworks, so all of it runs on Linux too. The
+  test target gains `ALifeVoice` and `ALifeFakes` as dependencies:
   - `VoiceCommandTests`: each command only when it is all that was said
     ("stop" is a command, "stop the tests failing" a message); "who's
     waiting?" reading `Cast.waiting` in its order, and nobody; "who's
@@ -1432,8 +1742,8 @@ the server and `ALifeClient` together, with tests on both sides.
   - `EndOfUtteranceTests`, with a test clock: the pause after settled words,
     the longer pause after "and" or "so", guesses not yet settled holding it
     open, and each pause setting.
-  - `VoiceConversationTests`, with a fake `SpeechListening` that hears
-    scripted words, the existing fake `SpeechEngine`, and a
+  - `VoiceConversationTests`, with `ALifeFakes`' scripted `SpeechListening`
+    and recording `SpeechEngine`, an `AppModel`, and a
     `ServerConnection` on `URLProtocol` stubs as `ServerConnectionTests`
     has: a turn sends with `via: .siri`; a reply is said in the character's
     voice and listening comes back; a request is asked, and yes and no reach
@@ -1461,7 +1771,7 @@ the server and `ALifeClient` together, with tests on both sides.
   with `ALIFE_BACKEND=dummy`, which costs nothing: switch both ways with a
   character mid-job; answer a request in each; send a file; tap a
   notification and run "Open the Builder" in each interface; check that a
-  reply read in the minimal interface doesn't ring as a missed call back in
+  reply read in the Minimal interface doesn't ring as a missed call back in
   the world; and try it on an iPhone, an iPad and a Mac. For the list: with
   several characters at work, watch that rows only move when one starts or
   finishes, not when one asks, is answered, has auto approve turned on,
@@ -1482,23 +1792,49 @@ the server and `ALifeClient` together, with tests on both sides.
   have no `Agent` call in the conversation, so Show in the conversation is
   tried against a real character. For drawing: `_printChanges()` and
   Instruments' SwiftUI template as in [How it's checked](#how-its-checked).
-  For which one opens: a fresh install opens the list; picking the world
-  and relaunching opens the world; `-interface world` opens the world once
+  For which one opens: a fresh install opens in Minimal; picking the lot
+  and relaunching opens the lot; `-interface world` opens the lot once
   without changing the setting; and an install updated from `main` without
-  ever picking opens the list.
-- **Previews**: `MinimalView` gets a `#Preview` with a
-  `ServerConnection(serverURLStore: InMemoryServerURLStore())`, as
-  `WorldView`'s has.
+  ever picking opens in Minimal.
+- **The module boundaries** (from phase 2), in CI on every pull request:
+  `ALifeKit`'s Linux job (nothing for drawing or sound in it);
+  `swift build --package-path ALifeAppleKit
+  --explicit-target-dependency-import-check error` on macOS (no module
+  importing a sibling it doesn't declare); and
+  `scripts/check-module-boundaries.sh` (no RealityKit in `ALifeMinimal` or
+  `ALifeSharedUI`, `ALifeMinimal` imported only by `RootView.swift`, and
+  `ALifeFakes` only by tests and previews). A pull request that bends a
+  rule fails before anyone reviews it.
+- **Previews with fakes**: every view in `ALifeMinimal` and
+  `ALifeSharedUI` has `#Preview`s built from `ALifeFakes` (see [Small
+  views, composed](#small-views-composed)), with no server, no network and
+  no microphone. They are compiled by every CI build of the app and of
+  `ALifeAppleKit`, so a view that stops building with fakes, because it
+  has started reaching past what it is handed, fails CI. Looking at them
+  is by hand, in Xcode.
 - The server isn't touched, so its tests aren't affected.
 
 ## Risks
 
-- **Two interfaces to keep up.** Every new feature now asks "and in the
-  list?". Sharing the conversation and the status code (phases 1 and 2)
-  keeps that small; the README's tables should say which interface a file
-  belongs to.
+- **Two interfaces to keep up.** Every new feature now asks "and in
+  Minimal?". Sharing the conversation and the status code in their own
+  modules (phases 1 and 2) keeps that small; the README's tables should say
+  which module, or the app, a file belongs to.
+- **More modules to look after.** A new package's worth of set-up (the
+  `ALifeAppleKit` manifest, its local package reference in the Xcode
+  project, CI's extra build and script) and `public` on everything the
+  interfaces use from `ALifeSharedUI`. Phase 2 does the set-up once and
+  without any visible change, so a mistake in it shows on its own; the
+  project file is edited by hand here and checked by CI's build, since the
+  app can't be built on this machine.
+- **A boundary bent for convenience.** The quick fix (`ALifeMinimal`
+  reaching for `Voices`, a world file importing `ALifeMinimal`, a singleton
+  for something awkward to pass down) is always nearer than the right one.
+  The package graph and the boundary script catch the imports; review
+  catches the rest, guided by [the rules](#the-rules) and by whether the
+  view still previews with fakes.
 - **The lot gone after an update.** Someone who has only ever used the
-  world opens the list after updating, since they never picked. That is
+  world opens Minimal after updating, since they never picked. That is
   what was asked for; Show the Lot in the empty detail, Settings and ⌘⇧L
   bring it back in one step, and it is remembered from then on.
 - **Splitting `AgentSession`'s state** into one observed property each
@@ -1557,14 +1893,14 @@ the server and `ALifeClient` together, with tests on both sides.
   row: the borderless button must not select the row, and the popover needs
   an anchor that stays put while the row's content changes. Tried in phase
   5; the toolbar item and ⌘⇧H work either way.
-- **Missed calls** ringing for replies already read in the minimal
+- **Missed calls** ringing for replies already read in the Minimal
   interface, if the `Narrator` isn't shared. Covered by phase 1.
 - **The world's state is lost on switching**: the camera, where your
   character stood, a building being placed. Acceptable, and the same as a
   relaunch, but worth saying in Settings.
 - **The Builder without Choose where to build**: blueprints drawn from
   another device still show up for the Builder, but you can't see or tear
-  them up in the minimal interface.
+  them up in the Minimal interface.
 - **The lot out of sight.** What the Builder and the Conservationist do
   shows only in their conversations, so you can't check at a glance what
   was built or where. That is the point of leaving the lot out; switching
@@ -1605,10 +1941,10 @@ the server and `ALifeClient` together, with tests on both sides.
 
 ## Decisions
 
-1. **Voices in the minimal interface: yes, and two-way.** Asked whether to
+1. **Voices in the Minimal interface: yes, and two-way.** Asked whether to
    keep voices, the person said: "yes! I want to be able to communicate with
    the agents using only audio and voice input via speech recognition." So
-   voice is a must-have of the minimal interface, not a later extra: talking
+   voice is a must-have of the Minimal interface, not a later extra: talking
    by speech recognition, replies spoken back in the characters' voices,
    requests, stopping and calls all by voice, hands-free and eyes-free. It is
    designed in [Talking to the characters](#talking-to-the-characters) and
@@ -1639,7 +1975,7 @@ the server and `ALifeClient` together, with tests on both sides.
 4. **The lot: left out entirely.** Asked whether a plain, read-only list of
    what's on the lot ("The Lot: Restaurant, 12 roses, 3 unicorns…") would
    be welcome, the person said: "Leave out the lot entirely." So the
-   minimal interface has no lot list, summary or counts, and no
+   Minimal interface has no lot list, summary or counts, and no
    lot-related views of any kind: not even the Builder's and the
    Conservationist's suggestions as a menu of titles. The agents still work
    on the lot when you ask them in words, typed or spoken, and what they
@@ -1662,25 +1998,51 @@ the server and `ALifeClient` together, with tests on both sides.
    format change. See [Helpers](#helpers); built in phases 1 and 5, and
    "what are your helpers doing?" in 7a.
 
-6. **Opens in the minimal interface, and remembers.** Asked whether a new
+6. **Opens in the Minimal interface, and remembers.** Asked whether a new
    install should start in the world or the list, and whether each device
    should remember its own choice, the person said: "Open in minimal and
    remember the choice across launches. Ui should be efficient, only
    rerender parts which have effectively changed and are on screen." So
    `Interface` defaults to `.minimal`; what you pick is kept in the
    standard defaults and opens next time; an install updated without ever
-   picking opens the list too, as asked, with Show the Lot close at hand;
+   picking opens in Minimal too, as asked, with Show the Lot close at hand;
    each device remembers its own choice, with no iCloud syncing; and
    `-interface` still opens one for a launch without saving. See [Which one
-   opens](#which-one-opens). And the minimal interface draws only what has
+   opens](#which-one-opens). And the Minimal interface draws only what has
    changed and is on screen, with phase 1 splitting `AgentSession`'s state
    so it can; see [Drawing only what changed](#drawing-only-what-changed).
    Built in phases 1 and 3, and checked in each phase after.
 
+7. **It is called Minimal.** Asked whether to call it "Simple list",
+   "Minimal" or "Focus", the person said: "Call it 'minimal'." So it is
+   **Minimal** everywhere: the Settings picker (**Minimal** and **The
+   Lot**), the Mac's View menu (**Minimal**, ⌘⇧M, and **The Lot**, ⌘⇧L),
+   the stored setting and the launch argument (`"minimal"`), and the code
+   (`Interface.minimal`, `MinimalRootView`, `MinimalSidebar`,
+   `MinimalCharacterRow` and the other `Minimal` views, and the
+   `ALifeMinimal` module). See [The problem](#the-problem) and [Small views,
+   composed](#small-views-composed).
+8. **One app, for now.** Asked whether a lighter, separate target without
+   RealityKit and Phonon would be worth having later, the person said:
+   "keep both in one app for now." So Minimal and the lot stay in the one
+   `ALife` app target, switched by a setting, and no separate target is
+   planned. The modules keep one possible without untangling (see [The test
+   of it](#the-test-of-it)), but building it is not part of this plan.
+   See [Switching between the two](#switching-between-the-two).
+9. **Composability and modular design come first.** The person said:
+   "keeping composability and modular design in mind is king." So the plan
+   is built around modules with one job each and rules for which may import
+   which: `ALifeKit` gains `ALifeVoice` and `ALifeFakes` and keeps
+   everything plain and tested on Linux; a new `ALifeAppleKit` package
+   holds `ALifeSharedUI`, `ALifeMinimal` and `ALifeAudio`; the app is a
+   thin composition root that keeps the world for now; the world and
+   `ALifeMinimal` never import each other; what a view needs is handed in
+   through the environment, initialisers and protocols, never singletons;
+   views are small and previewed with fakes; and CI checks the rules. See
+   [Built from modules](#built-from-modules); set up in phases 1 and 2, and
+   kept by every phase after.
+
 ## Open questions
 
-1. **Naming**: "Simple list", "Minimal", "Focus"? The plan says "minimal
-   interface" for now.
-2. **A lighter target later**: is a separate build without RealityKit and
-   Phonon worth having, such as for an older device, once the shared parts
-   are pulled out?
+None are left: the naming and the lighter target were settled as
+[Decisions](#decisions) 7 and 8.
