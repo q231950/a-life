@@ -7,16 +7,17 @@ import SwiftUI
 /// shows the characters: a tapped notification opens the conversation it is
 /// about, at its reply, and Siri, Shortcuts or Spotlight open the one they
 /// asked for, each once the server has listed that character. On a cold
-/// launch that waits for the connection, for ten seconds at most.
+/// launch that waits for the connection, for ten seconds at most. `RootView`
+/// follows it, above whichever interface shows.
 struct RouterFollowing: ViewModifier {
     @Environment(AppModel.self) private var model
     /// Where a tapped notification leads, and this device's registration
     /// for them. Only the iPhone and iPad app has them.
     @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(PushRegistration.self) private var registration: PushRegistration?
-    /// Whether the lot's agent panel shows the conversation, as the panel
-    /// keeps it, so a conversation opened from outside shows.
-    @AppStorage("agentPanelIsExpanded") private var panelIsExpanded = true
+    /// Called once a character's conversation has been opened, so the
+    /// interface can make sure it shows.
+    let opened: () -> Void
 
     func body(content: Content) -> some View {
         content
@@ -49,7 +50,7 @@ struct RouterFollowing: ViewModifier {
         if Task.isCancelled { return }
         router.pending = nil
         guard found else { return }
-        panelIsExpanded = true
+        opened()
         router.reply = route.message.map { RequestedReply(session: route.session, message: $0) }
     }
 
@@ -60,14 +61,15 @@ struct RouterFollowing: ViewModifier {
         if Task.isCancelled { return }
         router.opening = nil
         guard found else { return }
-        panelIsExpanded = true
+        opened()
     }
 }
 
 extension View {
-    /// Follows where the app is asked to go from outside it. See
+    /// Follows where the app is asked to go from outside it, calling
+    /// `opened` once a character's conversation has been opened. See
     /// `RouterFollowing`.
-    func followingRouter() -> some View {
-        modifier(RouterFollowing())
+    func followingRouter(opened: @escaping () -> Void = {}) -> some View {
+        modifier(RouterFollowing(opened: opened))
     }
 }

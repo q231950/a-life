@@ -5,6 +5,9 @@
 #
 # - ALifeSharedUI and ALifeMinimal don't import RealityKit: neither knows
 #   the lot.
+# - ALifeMinimal doesn't touch the platform's sound (ALifeAudio, PhononTTS,
+#   AVFoundation, Speech): it is handed what it needs through protocols, so
+#   it previews with fakes and works where there's no microphone.
 # - In the app, only RootView.swift imports ALifeMinimal; none of the lot's
 #   files do.
 # - ALifeFakes is for tests and previews only: outside ALifeKit's tests,
@@ -49,6 +52,11 @@ fail_on() {
 
 fail_on "ALifeSharedUI and ALifeMinimal mustn't import RealityKit" \
     "$(imports_of RealityKit ALifeAppleKit/Sources/ALifeSharedUI ALifeAppleKit/Sources/ALifeMinimal)"
+
+for module in ALifeAudio PhononTTS AVFoundation Speech; do
+    fail_on "ALifeMinimal mustn't import $module" \
+        "$(imports_of "$module" ALifeAppleKit/Sources/ALifeMinimal)"
+done
 
 fail_on "Only ALife/RootView.swift may import ALifeMinimal in the app" \
     "$(imports_of ALifeMinimal ALife | grep -v '^ALife/RootView\.swift:' || true)"

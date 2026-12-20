@@ -1,0 +1,122 @@
+import ALifeClient
+import SwiftUI
+
+/// The list of characters, in two sections: Working, everyone with a job
+/// under way (running, stopped to ask you something, or paused by the usage
+/// limit), and Idle, everyone else, each in alphabetical order.
+///
+/// A row only moves when its character starts or finishes work, and only
+/// that is animated: waiting for you, the usage limit and everything else a
+/// character does change what its row shows, never where it is. The list
+/// reads only the connection's `cast`, so it is drawn again only when
+/// someone changes section, joins or leaves; each row reads its own
+/// character.
+struct MinimalSidebar: View {
+    @Environment(ServerConnection.self) private var server
+    @Environment(AppModel.self) private var model
+    @Environment(\.showSettings) private var showSettings
+
+    var body: some View {
+        let cast = server.cast
+        let _ = Self.printChangesIfAsked()
+        List(selection: selection) {
+            if !cast.working.isEmpty {
+                Section("Working") {
+                    ForEach(cast.working, id: \.self) { id in
+                        MinimalCharacterRow(id: id)
+                            .tag(id)
+                    }
+                }
+            }
+            if !cast.idle.isEmpty {
+                Section("Idle") {
+                    ForEach(cast.idle, id: \.self) { id in
+                        MinimalCharacterRow(id: id)
+                            .tag(id)
+                    }
+                }
+            }
+        }
+        // Only a move between the sections, not everything that changes.
+        .animation(.default, value: cast.working)
+        .animation(.default, value: cast.idle)
+        .overlay {
+            if cast.working.isEmpty && cast.idle.isEmpty {
+                MinimalEmptyCast()
+            }
+        }
+        .navigationTitle("Characters")
+        .toolbar {
+            ToolbarItem {
+                if let showSettings {
+                    Button("Settings", systemImage: "gearshape") { showSettings() }
+                }
+            }
+        }
+    }
+
+    /// Who you picked, as the `AppModel` has it, so picking someone here
+    /// clears their missed call and notifications, and a notification or
+    /// Siri opening someone picks them here.
+    private var selection: Binding<String?> {
+        Binding(get: { model.selectedID }, set: { model.select($0) })
+    }
+}
+
+/// What the list says while it has nobody in it, by how the connection is
+/// getting on: there's no server yet, it wants its access token, it is
+/// connecting, or it is connected and there's no one there.
+struct MinimalEmptyCast: View {
+    @Environment(ServerConnection.self) private var server
+    @Environment(\.showSettings) private var showSettings
+
+    var body: some View {
+        switch server.phase {
+        case .needsServer:
+            ContentUnavailableView {
+                Label("Set a server to meet the characters", systemImage: "server.rack")
+            } description: {
+                Text("The characters live on your a-life-server. Put its address in Settings.")
+            } actions: {
+                settingsButton
+            }
+        case .needsToken:
+            ContentUnavailableView {
+                Label("This server needs its access token", systemImage: "key")
+            } description: {
+                Text("Paste the server's access token in Settings.")
+            } actions: {
+                settingsButton
+            }
+        case .live:
+            ContentUnavailableView {
+                Label("There's no one here", systemImage: "person.2")
+            } description: {
+                Text("This server has no characters. They come from its agents file.")
+            } actions: {
+                settingsButton
+            }
+        case .reconnecting(let reason):
+            ContentUnavailableView {
+                Label("Connecting…", systemImage: "antenna.radiowaves.left.and.right")
+            } description: {
+                Text(reason)
+            } actions: {
+                settingsButton
+            }
+        case .disconnected, .connecting:
+            ContentUnavailableView {
+                Label("Connecting…", systemImage: "antenna.radiowaves.left.and.right")
+            } description: {
+                ProgressView()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var settingsButton: some View {
+        if let showSettings {
+            Button("Settings") { showSettings() }
+        }
+    }
+}

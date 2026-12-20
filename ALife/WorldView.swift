@@ -10,7 +10,6 @@ struct WorldView: View {
     @Environment(ServerConnection.self) private var server
     /// Who you're talking to, what's open, and the narrator.
     @Environment(AppModel.self) private var model
-    @Environment(Voices.self) private var voices
     /// Where a tapped notification leads, for the conversation to scroll to
     /// its reply.
     @Environment(AppRouter.self) private var router: AppRouter?
@@ -49,23 +48,12 @@ struct WorldView: View {
 
     var body: some View {
         lotWithPanels
-            .sheet(isPresented: Bindable(model).showsSettings) {
-                SettingsView()
-            }
             .sheet(isPresented: Bindable(model).showsLog) {
                 EventLogView { id in
                     model.select(id)
                     panelIsExpanded = true
                 }
                 .environment(\.shirts, shirts)
-            }
-            .task {
-                server.connect()
-                model.showsSettings = server.phase == .needsServer
-            }
-            .onChange(of: server.phase) { _, phase in
-                // Settings is where the access token goes, as the address does.
-                if phase == .needsToken { model.showsSettings = true }
             }
             #if os(macOS)
             .onAppear(perform: startScrollZoom)
@@ -108,10 +96,6 @@ struct WorldView: View {
             }
             .onChange(of: model.speakers) { _, speakers in
                 model.narrator.listen(to: speakers, inEarshot: world?.residentsInEarshot() ?? [])
-            }
-            // Again for another server, or once its access token is in.
-            .task(id: [server.serverURL?.absoluteString, server.accessToken]) {
-                voices.load(from: server.serverClient)
             }
             .task {
                 await keepEarshot()
@@ -423,9 +407,7 @@ extension NSEvent {
 
 #Preview {
     let server = ServerConnection(serverURLStore: InMemoryServerURLStore())
-    let voices = Voices()
     WorldView()
         .environment(server)
-        .environment(AppModel(server: server, speechEngine: voices))
-        .environment(voices)
+        .environment(AppModel(server: server, speechEngine: Voices()))
 }

@@ -2,7 +2,8 @@ import ALifeClient
 import ALifeSharedUI
 import SwiftUI
 
-/// Where the address of the a-life-server is set.
+/// Where the address of the a-life-server is set, and which interface
+/// shows.
 struct SettingsView: View {
     @Environment(ServerConnection.self) private var server
     @Environment(Voices.self) private var voices
@@ -12,10 +13,32 @@ struct SettingsView: View {
     @State private var address = ""
     @State private var addressIsInvalid = false
     @State private var token = ""
+    /// Which interface shows. See `Interface`.
+    @AppStorage(Interface.storageKey) private var interface = Interface.minimal
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("Interface", selection: $interface) {
+                        ForEach(Interface.allCases) { choice in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(choice.name)
+                                Text(choice.about)
+                                    .scaledFont(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .tag(choice)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text("Interface")
+                } footer: {
+                    Text("This device remembers which you chose. The lot is built afresh each time you switch to it, so where you stood and how the camera was turned are as they are at launch.")
+                }
+
                 Section {
                     TextField("https://my-mac.my-tailnet.ts.net", text: $address)
                         .autocorrectionDisabled()
