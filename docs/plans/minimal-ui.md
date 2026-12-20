@@ -69,21 +69,26 @@ This plan was written against `7fd2ca7` on `main`.
 A `NavigationSplitView`. Its sidebar is a `List` of every character on the
 server, in sections:
 
-- **Working**: everyone on the job (`isOnTheJob`: running, or waiting for
-  you in the middle of its work). Whoever is waiting for you comes first,
-  with an orange `exclamationmark.circle.fill`, so a request never hides
-  under a busy character.
+- **Working**: everyone with a job under way: running, or stopped in the
+  middle of its work to ask you something (`Cast.hasJobUnderWay`, below).
+  A character waiting for your answer stays exactly where it is in this
+  section; it is marked in place, not moved (see
+  [Rows stay put](#rows-stay-put)).
 - **Idle**: everyone else: done, stopped, never started, or waiting for the
   usage limit to reset ("Back at 15:01", with an `hourglass`), or whose
   session has ended.
 
-Within each section, alphabetical, as `sessionsByName` already sorts the
-agent picker. Each row is a plain `Label`:
+Each row is a plain `Label`:
 
 - the name, with a small dot in the character's colour (its `color`, or the
   spare colour for its slot) so the two interfaces agree on who is who;
 - under it, in `.secondary`, what it is up to: `statusText` ("Working:
   Bash", "Waiting for you", "Idle", "Stopped", "Back at 15:01");
+- while it waits for your answer, an orange
+  `exclamationmark.circle.fill` on the row and its status line in orange.
+  That is only a marker: the row doesn't move, and the
+  [Waiting for you](#waiting-for-you) button is where you find everyone
+  waiting at a glance;
 - on the trailing side, a count of helpers out (`subagents.count`) as a
   plain `person.2` symbol with a number, where there are any, in place of
   the sheep;
@@ -93,6 +98,113 @@ agent picker. Each row is a plain `Label`:
 An empty list is a `ContentUnavailableView`: "Set a server to meet the
 characters", "This server needs its access token", "Connecting…" or
 "There's no one here", from `server.phase`, with a Settings button.
+
+### Rows stay put
+
+The person asked for it plainly: "I don't want movement in the list when
+it's not about starting/finishing something." So the list follows one rule:
+
+> A row moves only when a character starts or finishes work, that is, when
+> it goes from Idle to Working or from Working to Idle. Nothing else ever
+> moves a row.
+
+- **What moves a row**: a job starting (you send a message, a task arrives
+  through Siri, or the character carries on by itself after the usage limit
+  resets) and a job ending (it finishes, you stop it, its session ends, or
+  it runs into the usage limit, which stops its work until the reset).
+  Moving from one section to the other is animated, so the eye can follow.
+- **What never moves a row**: waiting for your answer and being answered,
+  turning auto approve on or off, new messages or tool calls, its activity
+  changing ("Working: Bash" to "Working: Edit"), helpers going out and
+  coming back, a call or a missed call, how full its session is, the model,
+  and the usage limit's countdown. These change what the row *shows* (its
+  status line, markers and badges), never where it *is*.
+- **Order within a section: alphabetical by name**, the same order as
+  `sessionsByName`, which the world's agent picker has used since #93
+  (`localizedStandardCompare`, so "Engineer II" comes after "Engineer"),
+  with the server's slot as the tie-breaker so that two characters with the
+  same name never swap. A row going into a section lands in its
+  alphabetical place.
+
+  Why alphabetical rather than by when each started work: a name never
+  changes while the server runs, so the order can't change during work by
+  construction; you can find a character without reading the list, and its
+  place in Working is the same as in Idle and in the world's picker. When it
+  started isn't on the wire either (only the server's push notifier keeps a
+  job's start), so ordering by it would need a wire format change, and the
+  app's guess would reset on every reconnect. The one thing ordering by
+  start would give, seeing who has been at it longest, is better said in the
+  row's subtitle later if it's missed.
+- **Which section** comes from whether a job is under way, not from whether
+  the character is waiting for you. Today's `isOnTheJob` is `status ==
+  .running || isWaitingForYou`, and `isWaitingForYou` is false while auto
+  approve is on. Turning auto approve on while a character waits would make
+  it flash into Idle and back for the moment before the server answers.
+  `Cast.hasJobUnderWay` is `status == .running`, or stopped to ask
+  (`stopReason == .requiresAction`, or any `pendingApprovals`), whatever
+  auto approve says. The world keeps its `isOnTheJob` as it is.
+
+### Waiting for you
+
+Since a waiting character stays in its place, the minimal interface has one
+place that gathers everyone waiting for your answer: the **Waiting for you**
+button and what it opens.
+
+- **The button**: a toolbar item (`exclamationmark.bubble`, "Waiting for
+  you") with an orange count badge (`.badge(_:)`) of the characters waiting.
+  It is always there, so the toolbar doesn't shift; with nobody waiting it
+  has no badge and is disabled. It sits in the window's toolbar
+  (`.primaryAction`), so it can be reached from the list and from any
+  conversation.
+- **What it shows**: a `List` of just the characters waiting for you, each
+  row with the character's dot and name, and what it is asking: the tool
+  and the first line of the input of its oldest pending approval ("Run
+  Bash: swift test --package-path ALifeKit", "Edit World.swift"), and "and 2
+  more" if it has several. The order is the same alphabetical one as the
+  sidebar; characters appear and leave as they start and stop waiting, and
+  the rest don't move. The data is `Cast.waiting`, so the button, the sheet
+  and the voice command read the same list.
+- **Tapping a row** dismisses it and selects that character
+  (`AppModel.select(_:)`), and the conversation scrolls to the waiting
+  request, as the world's "Answer the Builder" button does now. On an
+  iPhone, that pushes the conversation.
+
+  Recommended over Allow and Deny right in the sheet: a request is a real
+  action, and the conversation shows it in full, with `StepDetailView` for
+  the whole input and the context of what the character was doing. One
+  line of a command isn't enough to say yes to. Answering in one place
+  (`ApprovalRow`) also keeps the two interfaces alike. Allow and Deny in the
+  sheet can follow later if going to the conversation turns out to be too
+  slow for harmless requests.
+- **On a Mac (and an iPad)**: a **popover** from the button rather than a
+  sheet. A sheet on a Mac is modal and covers the window, where a popover
+  stays light, closes when you click elsewhere and is what a toolbar list
+  like this usually is. **⌘⇧A** ("answer") opens it, through a
+  `CommandGroup` item in the View menu, *Waiting for You*, next to the
+  interface item; the arrow keys move between rows, Return opens one, and
+  Escape closes it.
+- **On an iPhone**: the popover adapts to a **sheet**
+  (`presentationCompactAdaptation(.sheet)`) with the `.medium` and `.large`
+  detents and a drag indicator, so a few characters fit in the half sheet
+  with the conversation still showing above, and a Done button.
+- **If it empties while open** (you answered elsewhere, from another device,
+  by voice, or auto approve was turned on), its rows go as they would
+  anyway, and once none are left it shows a `ContentUnavailableView`,
+  "Nobody's waiting for you", with a checkmark, and closes itself after a
+  second and a half. It never closes while it still lists anyone.
+- **By voice**: "who's waiting?" reads the same list in the same order:
+  "The Builder wants to run Bash. The Engineer wants to edit World.swift.
+  Talk to which?", and a name moves the voice conversation there, where the
+  request is asked as in [Requests and questions by
+  voice](#requests-and-questions-by-voice). With nobody waiting: "Nobody's
+  waiting for you."
+- **Notifications** (iPhone and iPad): a tapped notification about a request
+  goes straight to that character, as now, not to the sheet, since it is
+  already about one character. Selecting it from the sheet clears its
+  delivered notifications through `AppModel.select(_:)`, as opening it from
+  the list does.
+- **Accessibility**: the button's label says the count ("Waiting for you:
+  2"), and the sheet's rows read as "the Builder, Run Bash: swift test…".
 
 ### A character's conversation
 
@@ -125,7 +237,8 @@ With nobody picked (on an iPad or a Mac at launch), the detail is a
 - **Toolbar on the sidebar**: the connection's state as a small label when
   it isn't live ("Reconnecting…"), the log button with the count of what
   you haven't seen from while you were away (`log.unseenWhileAway`), and
-  Settings.
+  Settings. **Waiting for you** sits in the window's toolbar, above
+  whichever column is showing (see [Waiting for you](#waiting-for-you)).
 - **Usage**: the 5-hour window at the foot of the sidebar, in a
   `safeAreaInset(edge: .bottom)`: a `Gauge` (or the existing `UsageRing`,
   which is already plain SwiftUI) with "42% of 5-hour usage · resets in
@@ -141,8 +254,8 @@ With nobody picked (on an iPad or a Mac at launch), the detail is a
 
 | Today, in the world | In the minimal interface |
 |---|---|
-| Status pill (`SessionStatusBar`) | Replaced: the sections say who is working, waiting and idle; the connection's state goes in the sidebar's toolbar or the empty state. |
-| Agent picker (`CharacterButtons`, `CompactCharacterPicker`) | Replaced by the sidebar list. |
+| Status pill (`SessionStatusBar`) | Replaced: the sections say who is working and idle, the orange marker and the Waiting for you button who is waiting; the connection's state goes in the sidebar's toolbar or the empty state. |
+| Agent picker (`CharacterButtons`, `CompactCharacterPicker`) | Replaced by the sidebar list. The compact picker's orange badge of others waiting becomes the Waiting for you button's badge. |
 | Conversation (`ConversationView`, `ConversationHistory`, rows, `StepDetailView`) | Kept, shared, full height. |
 | Files handed over (`Uploads.swift`) | Kept as is. |
 | Auto approve (`AutoApproveToggle`) | Kept, as a toggle in the More menu and the row's context menu. |
@@ -257,8 +370,9 @@ command): "stop" or "quiet" (stop speaking), "stop working" or "stop the
 Builder" (interrupt it, after "Stop the Builder? It will drop whatever it is
 doing." and a yes, as `StopAgentIntent` asks), "say that again", "read it
 all" (a request's whole input), "talk to the Engineer", "who's working?"
-(the Working section, read out), "what did I miss?" (the calls, below) and
-"goodbye".
+(the Working section, read out), "who's waiting?" (the same list as
+[Waiting for you](#waiting-for-you), read out), "what did I miss?" (the
+calls, below) and "goodbye".
 
 ### Hearing you: speech recognition
 
@@ -571,7 +685,7 @@ back to the first.
 |---|---|
 | `ConversationView`, `ConversationHistory`, `MessageRow`, `ToolUseRow`, `ApprovalRow`, `ApprovalButtons`, `ShownStep`, `StepDetailView`, `StepInput`, `ModelMenu`, `AutoApproveToggle`, and the call bars (`IncomingCallBar`, `OngoingCallBar`, `DeclineButton`) | A new `ALife/Conversation.swift`, no longer `private`. `ConversationHistory` takes how tall it may grow (300 in the panel, unlimited in the detail column). What only the world adds (the suggestion pictures, Choose where to build, hanging up a call on send) comes in as optional pieces: `Placing` is already an optional environment value, and the narrator becomes one too. |
 | `AgentSession.isOnTheJob`, `statusText`, `statusSymbol`; `ServerConnection.session(selectedBy:)`, `sessionsByName` | Moved into `ALifeClient` (`AgentSession+Status.swift`, `ServerConnection` itself), so they can be tested. Only `statusColor`, which is a SwiftUI `Color`, stays in the app. |
-| Working and Idle | A new, plain `Cast` (or `CastSections`) in `ALifeClient`: the sessions split into `working` (waiting for you first, then by name) and `idle` (by name). Both the minimal list and, if wanted, the world's status pill read it. |
+| Working, Idle and who's waiting | A new, plain `Cast` (or `CastSections`) in `ALifeClient`: the sessions split into `working` and `idle` by `hasJobUnderWay` (running, or stopped to ask, whatever auto approve says), each in the `sessionsByName` order (alphabetical, then slot), and `waiting`, those of either waiting for your answer, in the same order. Its order depends only on names and slots, never on status, so [rows stay put](#rows-stay-put). The minimal list, the Waiting for you button and sheet, "who's waiting?" and, if wanted, the world's status pill read it. |
 
 ### In `World.swift`, needed by both
 
@@ -591,12 +705,14 @@ to change its behaviour. The world-only planning types in `ALifeClient`
 
 - **iPhone**: the split view collapses into a stack: the list, then the
   conversation pushed over it. Swipe actions on rows. The message field
-  sits over the keyboard through the safe area inset.
+  sits over the keyboard through the safe area inset. Waiting for you opens
+  as a sheet with medium and large detents.
 - **iPad**: sidebar and detail side by side; in slide over and narrow split
   screen, collapsed as on an iPhone.
 - **Mac**: sidebar and detail, with `navigationSubtitle`, a context menu on
   each row, ⌘. to stop the character you're talking to, Return to send,
-  the View menu's interface item, and Settings in its own window (⌘,) in
+  the View menu's interface item, Waiting for you as a popover (⌘⇧A),
+  and Settings in its own window (⌘,) in
   the minimal interface. The window keeps its `defaultSize`; the minimal
   interface is happy much smaller.
 - **Notifications** are iPhone and iPad only, as now; nothing changes in
@@ -618,23 +734,29 @@ tests in CI, and on the person trying it on a device.
    calls), made in `ALifeApp`. Move `PlatformColor` and the shirts to
    `Shirts.swift`. Move `isOnTheJob`, `statusText`, `statusSymbol`,
    `session(selectedBy:)` and `sessionsByName` into `ALifeClient`, and add
-   `Cast` with its Working and Idle, with tests. `WorldView` reads all of it
-   from the environment. No visible change.
+   `Cast` with its Working, Idle and waiting, `hasJobUnderWay` and the
+   stable alphabetical order, with tests. `WorldView` reads all of it from
+   the environment. No visible change.
 2. **Pull the conversation out of `AgentPanel.swift`** into
    `Conversation.swift`, with the height limit and the world's extras as
    parameters or optional environment values. No visible change.
 3. **The switch and an empty minimal interface.** `Interface`, `RootView`,
    the Settings section, the Mac menu item, and `MinimalView`: the split
-   view with the Working and Idle list, its empty states, and a detail that
-   only says who you picked. Following notifications and intents selects
-   in the list.
+   view with the Working and Idle list in its stable order, the orange
+   marker in place on a waiting row, the move between sections animated and
+   nothing else, its empty states, and a detail that only says who you
+   picked. Following notifications and intents selects in the list.
 4. **The conversation in the detail column**: the shared conversation at
    full height, the toolbar with Stop and More (model, auto approve, start
    over), the subtitle, files, and the suggestions menu for the Builder and
    the Conservationist.
 5. **Around it**: the usage row, the log button with its badge, the
    connection's state, row swipe actions and context menus, ⌘. on a Mac,
-   and Settings as its own window there.
+   and Settings as its own window there. **Waiting for you**: the toolbar
+   button with its badge, the popover on a Mac and an iPad with ⌘⇧A and the
+   View menu item, the sheet with detents on an iPhone, a tap selecting the
+   character and scrolling to its request, and the empty state that closes
+   itself.
 6. **Replies spoken, and calls, in the minimal interface.** `Voices.load`
    moves to `RootView`; `AppModel` feeds the `Narrator` its earshot in the
    minimal interface; Read the open conversation aloud in Settings; the call
@@ -642,7 +764,8 @@ tests in CI, and on the person trying it on a device.
    toolbar. No microphone yet. This is the speaking half on its own, small
    enough to try on a device before the listening.
 7. **Talking to the characters.** In two pull requests:
-   - **7a, in `ALifeClient`, with tests**: `VoiceCommand`,
+   - **7a, in `ALifeClient`, with tests**: `VoiceCommand` (with "who's
+     waiting?" reading `Cast.waiting`),
      `EndOfUtterance`, `SpeechListening`, `VoiceConversation`,
      `Narrator.cutOff(_:)`, `SpokenText.request(_:)` and the `AgentMatcher`
      overload. Nothing in the app uses them yet.
@@ -652,8 +775,8 @@ tests in CI, and on the person trying it on a device.
      mode and Audio Input on the Mac, the Listening section in Settings,
      and `TalkToAgentIntent` with its phrases.
 8. **Documentation**: the app's files table in `docs/architecture.md`, a
-   section in `docs/using-the-app.md` on the two interfaces, how to switch
-   and how to talk to a character, `TalkToAgentIntent` in `docs/siri.md`,
+   section in `docs/using-the-app.md` on the two interfaces, how to switch,
+   Waiting for you and how to talk to a character, `TalkToAgentIntent` in `docs/siri.md`,
    and a line in the README.
 
 A list of the lot, or a lighter target, if wanted, come after, each as its
@@ -661,10 +784,20 @@ own step.
 
 ## Testing
 
-- **ALifeKit**: tests for `Cast` (who lands in Working and Idle, that
-  waiting for you comes first, that the usage limit and a terminated
-  session are idle, alphabetical order, auto approve turning "waiting" off),
-  for the moved `statusText` and `statusSymbol`, and for
+- **ALifeKit**: tests for `Cast`: who lands in Working and Idle (running
+  and waiting for you are Working; done, stopped, never started, the usage
+  limit and a terminated session are Idle); alphabetical order within each
+  section, with "Engineer" before "Engineer II" and the slot breaking a tie
+  between equal names; that **a change in waiting state doesn't change the
+  order** (the same sessions before and after one starts waiting, and after
+  it is answered, give the same `working` in the same order, the waiting
+  one in its alphabetical place, not first); that turning auto approve on
+  while a character waits keeps it in Working and takes it out of
+  `waiting`; that new messages, a new activity and helpers don't change
+  either section; that starting and finishing work are the only things that
+  move a character between sections, landing it in its alphabetical place;
+  and that `waiting` is in the same order as the sections. Also tests for
+  the moved `statusText` and `statusSymbol`, and for
   `session(selectedBy:)` and `sessionsByName`. These go in
   `ALifeKit/Tests/ALifeKitTests` as `CastTests` and alongside
   `ServerConnectionTests`, and run on macOS and Linux in CI, so they can't
@@ -672,7 +805,8 @@ own step.
 - **ALifeKit, for voice** (phase 7a), none of which needs a microphone or
   Apple's frameworks, so all of it runs on Linux too:
   - `VoiceCommandTests`: each command only when it is all that was said
-    ("stop" is a command, "stop the tests failing" a message); yes and no
+    ("stop" is a command, "stop the tests failing" a message); "who's
+    waiting?" reading `Cast.waiting` in its order, and nobody; yes and no
     from the closed set only, and anything else asked again; "talk to",
     "switch to" and names; "over" and "send it" at the end sending and
     being left off; "cancel" and "scratch that".
@@ -707,7 +841,13 @@ own step.
   character mid-job; answer a request in each; send a file; tap a
   notification and run "Open the Builder" in each interface; check that a
   reply read in the minimal interface doesn't ring as a missed call back in
-  the world; and try it on an iPhone, an iPad and a Mac.
+  the world; and try it on an iPhone, an iPad and a Mac. For the list: with
+  several characters at work, watch that rows only move when one starts or
+  finishes, not when one asks, is answered, has auto approve turned on or
+  gets a call. For Waiting for you: the badge's count, the button disabled
+  with nobody waiting, a tap opening the request, the popover and ⌘⇧A on a
+  Mac, the sheet's detents on an iPhone, and answering from another device
+  while it's open until it empties and closes.
 - **Previews**: `MinimalView` gets a `#Preview` with a
   `ServerConnection(serverURLStore: InMemoryServerURLStore())`, as
   `WorldView`'s has.
@@ -725,6 +865,20 @@ own step.
   tapped notification on a device before going on.
 - **`nil` meaning two things** (the first character on the lot, nobody in
   the list). Easy to get wrong in `AppModel`; see above.
+- **A request out of sight.** With waiting characters kept in place, one
+  far down a long Working section can be scrolled out of view. The Waiting
+  for you button's badge, always in the toolbar, is what keeps it from
+  being missed, along with notifications and, in a voice conversation, the
+  chime.
+- **Rows moving after all.** The stable order rests on `Cast` sorting only
+  by name and slot, and on its sections coming from `hasJobUnderWay`, not
+  `isWaitingForYou`. Reusing `isOnTheJob` would bring back the flash into
+  Idle when auto approve is turned on mid-request; `CastTests` pin both.
+  A `List` that animates every change of its data would also look like
+  movement, so only a change of section is animated.
+- **The sheet closing under you.** Closing itself once empty could
+  surprise someone about to tap a row that has just gone; it closes only
+  after showing "Nobody's waiting for you", never while anyone is listed.
 - **Missed calls** ringing for replies already read in the minimal
   interface, if the `Narrator` isn't shared. Covered by phase 1.
 - **The world's state is lost on switching**: the camera, where your
@@ -777,13 +931,23 @@ own step.
    requests, stopping and calls all by voice, hands-free and eyes-free. It is
    designed in [Talking to the characters](#talking-to-the-characters) and
    built in phases 6 and 7.
+2. **Waiting for you: in place, and a sheet to gather them.** Asked whether
+   waiting characters should come first or have a section of their own, the
+   person said: "Please keep them where they are in working but add a sheet
+   that can be brought up to show the waiting agents. I don't want movement
+   in the list when it's not about starting/finishing something." So a
+   waiting character keeps its place in Working, marked in orange; rows
+   move only when work starts or finishes, alphabetical within each
+   section; and a Waiting for you button with a count opens a sheet (a
+   popover on a Mac) of everyone waiting. See [Rows stay
+   put](#rows-stay-put) and [Waiting for you](#waiting-for-you); built in
+   phases 1, 3 and 5, and "who's waiting?" in 7a.
 
 ## Open questions
 
-1. **Sections**: Working and Idle as you asked, with whoever waits for you
-   at the top of Working? Or a third section, **Waiting for you**, above
-   both? And should a character waiting for the usage limit be Idle, or a
-   section of its own, **Paused**?
+1. **Paused**: should a character waiting for the usage limit be Idle, as
+   planned, or a section of its own, **Paused**? (Either way, its countdown
+   never moves it.)
 2. **The lot as a list**: would a plain, read-only section of what's built
    and planted ("The Lot: Restaurant, 12 roses, 3 unicorns…") be welcome,
    or is it exactly the kind of thing to leave out?
