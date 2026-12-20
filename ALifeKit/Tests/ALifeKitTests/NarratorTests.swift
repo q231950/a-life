@@ -427,6 +427,91 @@ final class NarratorTests: XCTestCase {
         XCTAssertTrue(nextLaunch.hasMissedCall("gardener"))
     }
 
+    // MARK: In sight
+
+    func testWhatACharacterInSightSaysIsReadNotKeptForACall() async {
+        let store = InMemoryHeardRepliesStore()
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook, heardStore: store)
+        let working = Narrator.Speaker(id: "gardener", messages: [agent("1", "Planting.")], isWorking: true)
+        narrator.listen(to: [working], inEarshot: [], inSight: ["gardener"])
+        XCTAssertFalse(narrator.hasSomethingToSay("gardener"))
+
+        let done = Narrator.Speaker(id: "gardener", messages: [agent("1", "Planting."), agent("2", "Done.")])
+        narrator.listen(to: [done], inEarshot: [], inSight: ["gardener"])
+        XCTAssertTrue(narrator.calls.isEmpty)
+        await Task.yield()
+        XCTAssertTrue(notebook.said.isEmpty)
+        // Read is as good as heard, on this launch and the next.
+        XCTAssertEqual(store.load(), ["gardener": "2"])
+    }
+
+    func testInEarshotAndInSightIsSaid() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        let gardener = Narrator.Speaker(id: "gardener", messages: [agent("1", "Roses.")])
+        narrator.listen(to: [gardener], inEarshot: ["gardener"], inSight: ["gardener"])
+        await wait(for: "the line") { notebook.isSaying }
+        XCTAssertEqual(notebook.said.map(\.text), ["Roses."])
+    }
+
+    func testWhatWasKeptForACallIsReadOnceItsConversationOpens() async {
+        let store = InMemoryHeardRepliesStore()
+        let narrator = Narrator(engine: Notebook(), heardStore: store)
+        let working = Narrator.Speaker(id: "gardener", messages: [agent("1", "Planting.")], isWorking: true)
+        let builder = Narrator.Speaker(id: "builder", messages: [agent("b1", "Bricks.")], isWorking: true)
+        narrator.listen(to: [working, builder], inEarshot: [])
+        XCTAssertTrue(narrator.hasSomethingToSay("gardener"))
+
+        narrator.listenerMoved(inEarshot: [], inSight: ["gardener"])
+        XCTAssertFalse(narrator.hasSomethingToSay("gardener"))
+        XCTAssertTrue(narrator.hasSomethingToSay("builder")) // not open, so still kept
+        XCTAssertEqual(store.load(), ["gardener": "1"])
+
+        let done = Narrator.Speaker(id: "gardener", messages: working.messages)
+        let builderDone = Narrator.Speaker(id: "builder", messages: builder.messages)
+        narrator.listen(to: [done, builderDone], inEarshot: [])
+        XCTAssertEqual(narrator.calls.map(\.speakerID), ["builder"])
+    }
+
+    func testGoingOutOfEarshotWithItsConversationOpenLetsTheLineGoAsRead() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        let gardener = Narrator.Speaker(id: "gardener", messages: [agent("1", "Roses."), agent("2", "And tulips.")], isWorking: true)
+        narrator.listen(to: [gardener], inEarshot: ["gardener"], inSight: ["gardener"])
+        await wait(for: "the first line") { notebook.isSaying }
+
+        // Reading aloud turned off, with the conversation still open.
+        narrator.listenerMoved(inEarshot: [], inSight: ["gardener"])
+        XCTAssertEqual(notebook.stops, 1)
+        await wait(for: "quiet") { narrator.speaking == nil }
+        XCTAssertFalse(narrator.hasSomethingToSay("gardener"))
+
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: gardener.messages)], inEarshot: [], inSight: ["gardener"])
+        XCTAssertTrue(narrator.calls.isEmpty)
+        XCTAssertEqual(notebook.said.map(\.text), ["Roses."])
+    }
+
+    func testACharacterInSightLeavesNoMissedCall() async {
+        let store = InMemoryHeardRepliesStore()
+        let narrator = Narrator(engine: Notebook(), heardStore: store)
+        let gardener = Narrator.Speaker(id: "gardener", messages: [], finishedWhileAway: [agent("1", "Roses.")])
+        narrator.listen(to: [gardener], inEarshot: [], inSight: ["gardener"])
+        XCTAssertTrue(narrator.calls.isEmpty)
+        XCTAssertEqual(store.load(), ["gardener": "1"])
+        // Nor once its conversation is closed.
+        narrator.listen(to: [gardener], inEarshot: [])
+        XCTAssertTrue(narrator.calls.isEmpty)
+    }
+
+    func testACallAlreadyRingingStaysWhenItsConversationOpens() async {
+        let narrator = Narrator(engine: Notebook())
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("1", "Roses.")])], inEarshot: [])
+        XCTAssertTrue(narrator.isCalling("gardener"))
+        narrator.listenerMoved(inEarshot: [], inSight: ["gardener"])
+        XCTAssertTrue(narrator.isCalling("gardener"))
+    }
+
     // MARK: Declining
 
     func testDecliningACallEndsItUnheardForGood() async {

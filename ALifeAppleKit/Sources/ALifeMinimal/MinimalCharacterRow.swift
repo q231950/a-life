@@ -52,6 +52,9 @@ struct MinimalCharacterRowContent: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(session.name)
             .accessibilityValue(session.statusText)
+            // In place of the ringing handset: its call, read on its own,
+            // so a call changing draws this and nothing else.
+            MinimalCallBadge(id: session.id)
             // In place of the sheep: how many helpers are out, which opens
             // them without picking the character.
             HelpersButton(session: session, place: .list)
@@ -83,6 +86,32 @@ struct MinimalCharacterRowContent: View {
 
     private var statusStyle: Color {
         session.isWaitingForYou ? .orange : .secondary
+    }
+}
+
+/// A character calling you, as a green phone, because it finished a job
+/// you didn't have open and has something you didn't hear; or a missed
+/// call, a grey one, as quiet as on the lot, because it finished one while
+/// you were away. Opening its conversation clears a missed call. It reads
+/// only that character's `CallState`, so someone else's call doesn't draw
+/// it again.
+struct MinimalCallBadge: View {
+    @Environment(AppModel.self) private var model
+    let id: String
+
+    var body: some View {
+        let call = model.narrator.callState(for: id)
+        if call.isCalling {
+            Image(systemName: "phone.fill")
+                .foregroundStyle(.green)
+                .accessibilityLabel("Calling you")
+                .help("Calling you")
+        } else if call.hasMissedCall {
+            Image(systemName: "phone.arrow.down.left")
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Missed call")
+                .help("Missed call")
+        }
     }
 }
 

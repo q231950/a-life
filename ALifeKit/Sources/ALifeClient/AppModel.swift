@@ -46,7 +46,8 @@ public struct ShownHelpers: Equatable, Identifiable, Sendable {
 
 /// What the app is doing, whichever way it shows the characters: who you're
 /// talking to, what is open, and the `Narrator`, which says the characters'
-/// lines and keeps their calls.
+/// lines and keeps their calls, fed from here where there's no lot to stand
+/// on.
 ///
 /// The app makes one and puts it in the environment, beside the
 /// `ServerConnection`. What only the platform can do comes in through
@@ -72,9 +73,27 @@ public final class AppModel {
     public var shownHelpers: ShownHelpers?
     /// Says the characters' lines out loud and keeps their calls.
     public let narrator: Narrator
+    /// Whether the character whose conversation is open says its new lines
+    /// out loud, in its voice, while the narrator is fed from here
+    /// (`startNarrating()`), as in Minimal. Off, they're only read there.
+    /// The app sets it from Settings' Read the open conversation aloud.
+    public var readsOpenConversationAloud = false
 
     @ObservationIgnored private let server: ServerConnection
     @ObservationIgnored private let notifications: any NotificationClearing
+    /// Counts each start and stop of feeding the narrator, so that what an
+    /// earlier one left waiting to happen knows it's over.
+    @ObservationIgnored private var narration = 0
+    /// What the narrator was last told, while it's fed from here.
+    @ObservationIgnored private var narrated: Narrated?
+
+    /// What the narrator was told: who said what, and who was in earshot
+    /// and in sight then.
+    private struct Narrated: Equatable {
+        let speakers: [Narrator.Speaker]
+        let earshot: Set<String>
+        let inSight: Set<String>
+    }
 
     /// `speechEngine` says the characters' lines, `heardStore` keeps which
     /// of them you've heard between launches, and `notifications` clears
@@ -148,5 +167,62 @@ public final class AppModel {
                 finishedWhileAway: $0.finishedWhileAway
             )
         }
+    }
+
+    // MARK: Earshot without a lot
+
+    /// The character whose conversation is open, where there's no lot to
+    /// stand on: what it says is in front of you, so it is read rather than
+    /// kept for a call.
+    public var inSight: Set<String> {
+        selectedID.map { [$0] } ?? []
+    }
+
+    /// Who you hear where there's no lot to stand on: the character whose
+    /// conversation is open, while it is read aloud, and otherwise nobody.
+    public var earshot: Set<String> {
+        readsOpenConversationAloud ? inSight : []
+    }
+
+    /// Feeds the narrator from here, for an interface without a lot, as
+    /// Minimal is: what the characters say, with `earshot` and `inSight`,
+    /// each time any of them changes, until `stopNarrating()`. Picking
+    /// another character moves earshot over: what the first was saying is
+    /// cut off and kept, and it calls you once its job is done, as walking
+    /// away from it on the lot does. The lot feeds the narrator itself,
+    /// from where you stand.
+    public func startNarrating() {
+        narration += 1
+        narrated = nil
+        follow(narration)
+    }
+
+    /// Stops feeding the narrator from here, and hushes it: the lot takes
+    /// over, or nothing is shown.
+    public func stopNarrating() {
+        narration += 1
+        narrated = nil
+        narrator.hush()
+    }
+
+    /// Tells the narrator what changed since it was last told, and follows
+    /// what it was told this time for the next change, for as long as
+    /// `narration` is the one going.
+    private func follow(_ narration: Int) {
+        guard narration == self.narration else { return }
+        let now = withObservationTracking {
+            Narrated(speakers: speakers, earshot: earshot, inSight: inSight)
+        } onChange: { [weak self] in
+            // Told before the change; the change is in by the time this runs.
+            Task { @MainActor [weak self] in self?.follow(narration) }
+        }
+        let moved = narrated.map { $0.earshot != now.earshot || $0.inSight != now.inSight } ?? true
+        if moved {
+            narrator.listenerMoved(inEarshot: now.earshot, inSight: now.inSight)
+        }
+        if moved || narrated?.speakers != now.speakers {
+            narrator.listen(to: now.speakers, inEarshot: now.earshot, inSight: now.inSight)
+        }
+        narrated = now
     }
 }

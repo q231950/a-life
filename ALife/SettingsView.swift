@@ -15,6 +15,8 @@ struct SettingsView: View {
     @State private var token = ""
     /// Which interface shows. See `Interface`.
     @AppStorage(Interface.storageKey) private var interface = Interface.minimal
+    /// Whether Minimal reads the open conversation aloud.
+    @AppStorage(RootView.readsAloudKey) private var readsAloud = false
 
     var body: some View {
         NavigationStack {
@@ -120,6 +122,7 @@ struct SettingsView: View {
                     if case .unavailable = voices.status {
                         Button("Try again") { voices.load(from: server.serverClient) }
                     }
+                    Toggle("Read the open conversation aloud", isOn: $readsAloud)
                 } header: {
                     Text("Voices")
                 } footer: {
@@ -150,7 +153,7 @@ struct SettingsView: View {
     }
 
     private var voicesFooter: some View {
-        Text("Each character says what it has to say out loud, in a voice of its own, while you stand within \(Int(Earshot.distance)) tiles of it. If you were further away, it calls you once its job is done, and you can take the call to hear what you missed. What happened while the app was closed, or finished before you came back, is never said or rung about: it is in the log, behind the list button at the top, under While you were away. A character that finished a job while you were away leaves you a missed call instead, without a sound: call it back to hear what it had to say, or open its conversation to read it. Nothing said yet, with the voices ready, means no character has had anything to say near you. The voice model comes from the server once, and speaks on this device. See Voices in a-life-server/README.md.")
+        Text("Each character says what it has to say out loud, in a voice of its own, while you stand within \(Int(Earshot.distance)) tiles of it. If you were further away, it calls you once its job is done, and you can take the call to hear what you missed. What happened while the app was closed, or finished before you came back, is never said or rung about: it is in the log, behind the list button at the top, under While you were away. A character that finished a job while you were away leaves you a missed call instead, without a sound: call it back to hear what it had to say, or open its conversation to read it. Nothing said yet, with the voices ready, means no character has had anything to say near you. The voice model comes from the server once, and speaks on this device. See Voices in a-life-server/README.md.\n\nIn Minimal there's nowhere to stand: the conversation you have open is read on the screen, and says its new lines out loud only if you turn on Read the open conversation aloud. A character finishing a job you didn't have open calls you, with a green phone on its row, and one that finished while you were away leaves a grey one.")
     }
 
     private var voicesStatus: String {

@@ -52,7 +52,9 @@ public enum Earshot {
 /// to hear the lot in its voice, wherever you are, decline it, or hang up,
 /// before you take it or while it talks.
 /// Each call is written down in the log too, so declining or hanging up
-/// loses nothing.
+/// loses nothing. A character whose conversation is open in front of you
+/// is in sight: what it says there is read, so it is never kept for a call,
+/// whether or not it is also said.
 ///
 /// What happened while you were away is never said and never rings: an
 /// `AgentSession`'s `newMessages` leave out what was replayed on connecting,
@@ -162,8 +164,10 @@ public final class Narrator {
 
     /// Takes in what the characters have said lately. Each character's voice
     /// is its place in `speakers`. Its new lines are said if it is in
-    /// `inEarshot`, and kept for a call if not.
-    public func listen(to speakers: [Speaker], inEarshot: Set<String>) {
+    /// `inEarshot`, and kept for a call if not, unless it is in `inSight`:
+    /// its conversation is open in front of you, so what it says there is
+    /// read, and it doesn't call you about it.
+    public func listen(to speakers: [Speaker], inEarshot: Set<String>, inSight: Set<String> = []) {
         for (voice, speaker) in speakers.enumerated() {
             names[speaker.id] = speaker.name
             var heard = heard[speaker.id] ?? []
@@ -176,14 +180,15 @@ public final class Narrator {
                 if inEarshot.contains(speaker.id) {
                     waiting.append(line)
                 } else {
-                    missed[speaker.id, default: []].append(line)
+                    keep(line, inSight: inSight)
                 }
             }
             // Only the ones still listed can come round again.
             self.heard[speaker.id] = heard.intersection(speaker.messages.map(\.id))
-            leaveMissedCall(from: speaker, voice: voice)
+            leaveMissedCall(from: speaker, voice: voice, inSight: inSight)
         }
         working = Set(speakers.filter(\.isWorking).map(\.id))
+        read(inSight)
         ring()
         callsChanged()
         sayNext()
@@ -191,21 +196,48 @@ public final class Narrator {
 
     /// You or the characters moved: lines from those now out of earshot are
     /// kept for a call, and one being said is cut off and kept too. A call
-    /// you took carries on wherever you go.
-    public func listenerMoved(inEarshot: Set<String>) {
+    /// you took carries on wherever you go. Those in `inSight` have their
+    /// conversation open in front of you: what was kept for them is read
+    /// there, so it is let go rather than kept for a call, and so is what
+    /// they were saying when they went out of earshot.
+    public func listenerMoved(inEarshot: Set<String>, inSight: Set<String> = []) {
         let outOfEarshot = waiting.filter { !$0.isCall && !inEarshot.contains($0.speakerID) }
-        guard !outOfEarshot.isEmpty || speaking.map({ !$0.isCall && !inEarshot.contains($0.speakerID) }) == true else { return }
+        let cutsOff = speaking.map { !$0.isCall && !inEarshot.contains($0.speakerID) } == true
+        let isRead = inSight.contains { missed[$0]?.isEmpty == false }
+        guard !outOfEarshot.isEmpty || cutsOff || isRead else { return }
         waiting.removeAll { !$0.isCall && !inEarshot.contains($0.speakerID) }
         var kept = outOfEarshot
-        if let speaking, !speaking.isCall, !inEarshot.contains(speaking.speakerID) {
+        if cutsOff, let speaking {
             kept.insert(speaking, at: 0)
             engine.stop()
         }
         for line in kept {
-            missed[line.speakerID, default: []].append(line)
+            keep(line, inSight: inSight)
         }
+        read(inSight)
         ring()
         callsChanged()
+    }
+
+    /// Keeps `line`, from a character out of earshot, for a call, or lets
+    /// it go as read if the character is in `inSight`.
+    private func keep(_ line: Line, inSight: Set<String>) {
+        if inSight.contains(line.speakerID) {
+            markHeard(line.messageID, from: line.speakerID)
+        } else {
+            missed[line.speakerID, default: []].append(line)
+        }
+    }
+
+    /// Lets go of the lines kept for a call from each of `inSight`, as
+    /// read: their conversations are open in front of you. A call already
+    /// made stays.
+    private func read(_ inSight: Set<String>) {
+        for speakerID in inSight {
+            guard let last = missed[speakerID]?.last else { continue }
+            markHeard(last.messageID, from: speakerID)
+            missed[speakerID] = nil
+        }
     }
 
     /// Answers `speakerID`'s call: what you missed is said next, in its
@@ -364,8 +396,9 @@ public final class Narrator {
     /// Leaves a missed call from `speaker` if it finished a job while you
     /// were away and has something to say about it you haven't heard. It
     /// doesn't ring: it waits for you to call back. Written down in the log
-    /// as while you were away.
-    private func leaveMissedCall(from speaker: Speaker, voice: Int) {
+    /// as while you were away. With its conversation in front of you
+    /// (`inSight`), what it said is read there, and it leaves none.
+    private func leaveMissedCall(from speaker: Speaker, voice: Int, inSight: Set<String>) {
         let lines = speaker.finishedWhileAway.compactMap { message -> Line? in
             guard message.kind == .agent else { return nil }
             let text = SpokenText.from(message.text)
@@ -377,6 +410,10 @@ public final class Narrator {
               !calls.contains(where: { $0.speakerID == speaker.id })
         else { return }
         offered.insert(last.messageID)
+        guard !inSight.contains(speaker.id) else {
+            markHeard(last.messageID, from: speaker.id)
+            return
+        }
         calls.append(Call(speakerID: speaker.id, lines: lines.map(\.text), isMissed: true, voice: voice, lastMessageID: last.messageID))
         log?.record(
             .missedCall, "Missed call: " + lines.map(\.text).joined(separator: " "),

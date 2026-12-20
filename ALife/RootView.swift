@@ -6,7 +6,9 @@ import SwiftUI
 /// The window's one view: the interface you chose, Minimal or the lot, and
 /// only that one, so the lot isn't built while Minimal shows. Above it, what
 /// both need: connecting to the server, Settings, the voices, and following
-/// where the app is asked to go from outside it.
+/// where the app is asked to go from outside it. While Minimal shows, the
+/// narrator is fed from the `AppModel`, with whoever's conversation is open
+/// in sight, and in earshot while it is read aloud.
 ///
 /// It is the one file in the app that imports `ALifeMinimal`
 /// (scripts/check-module-boundaries.sh), and hands it what only the app can
@@ -24,6 +26,11 @@ struct RootView: View {
     /// Whether the lot's agent panel shows the conversation, as the panel
     /// keeps it, so a conversation opened from outside shows there.
     @AppStorage("agentPanelIsExpanded") private var panelIsExpanded = true
+    /// Whether Minimal reads the open conversation aloud, from Settings.
+    @AppStorage(RootView.readsAloudKey) private var readsAloud = false
+
+    /// The key Settings' Read the open conversation aloud is kept under.
+    static let readsAloudKey = "readsOpenConversationAloud"
     #if os(macOS)
     @Environment(\.openSettings) private var openSettings
     #endif
@@ -46,6 +53,9 @@ struct RootView: View {
             .task(id: [server.serverURL?.absoluteString, server.accessToken]) {
                 voices.load(from: server.serverClient)
             }
+            .onChange(of: readsAloud, initial: true) { _, readsAloud in
+                model.readsOpenConversationAloud = readsAloud
+            }
     }
 
     @ViewBuilder
@@ -57,6 +67,10 @@ struct RootView: View {
                 .environment(\.showTheLot, MinimalAction { interface = .world })
                 .environment(\.narrator, model.narrator)
                 .environment(\.requestedReply, requestedReply)
+                // With no lot to stand on, the narrator hears whoever's
+                // conversation is open; the lot feeds it from where you stand.
+                .onAppear { model.startNarrating() }
+                .onDisappear { model.stopNarrating() }
         case .world:
             WorldView()
         }
