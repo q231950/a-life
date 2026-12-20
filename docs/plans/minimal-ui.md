@@ -30,6 +30,11 @@ This plan was written against `7fd2ca7` on `main`.
   conversations, answering their requests, sending messages and files,
   stopping them, the model choice, auto approve, start over, the usage
   window, how full a session is, the log, settings, notifications and Siri.
+- **Talking and listening, hands-free**: you can hold a whole conversation
+  with a character by voice alone, without looking at the screen or typing:
+  say what you want, hear its replies in its own voice, answer its requests,
+  stop it and move on to another character, all out loud (see
+  [Talking to the characters](#talking-to-the-characters)).
 - **Plain, native look**: `NavigationSplitView`, `List`, `Section`,
   `Label`, `Form`, toolbars and menus, SF Symbols and system colours. No
   RealityKit, no custom art, no materials laid over a scene.
@@ -45,6 +50,10 @@ This plan was written against `7fd2ca7` on `main`.
 - No change to the wire format, the server or the agents file. Everything
   the minimal interface shows already comes over `/v1/init` and the event
   streams. Nothing in this plan touches `ALifeAPI` or `a-life-server`.
+  Messages you speak go with the existing `MessageOrigin.siri`, so the
+  server already tells the character a word may have been misheard. Its
+  note says "through Siri", which is near enough; a `.voice` origin of its
+  own would be a wire format change, for later if it matters.
 - No buildings, beds, animals, office, rooms, whiteboards, screens, sheep,
   sky, day and night, walking, camera, holograms or blueprints in the
   minimal interface, and no plain stand-ins for them (see
@@ -146,29 +155,338 @@ With nobody picked (on an iPad or a Mac at launch), the detail is a
 | Text size on a Mac (`TextSize.swift`) | Kept; the shared rows already use `scaledFont`. |
 | Builder and Conservationist suggestions (`LotSuggestionRow`, `KindPicture`) | Replaced by a plain menu of titles. `KindPictures.swift` draws from `Buildings.Style` and `Plants.Shape`, so it stays world-only. |
 | Choose where to build, holograms, blueprints (`Placement.swift`, `Hologram.swift`) | Dropped. You can still ask the Builder in words; it picks a spot itself. |
-| Voices, earshot, ringing and missed calls (`Narrator`, `Voices`, `Phone.swift`, the call bars) | Dropped from the first version: see [Voices and calls](#voices-and-calls). |
+| Voices, calls and missed calls (`Narrator`, `Voices`, `IncomingCallBar` and the call bars in `AgentPanel.swift`) | Kept, and grown into a voice conversation you can hold hands-free: see [Talking to the characters](#talking-to-the-characters). Earshot comes from who you're talking to rather than where you stand. |
+| The ringing handset over a head (`Phone.swift`, `RingSystem`) | Replaced by a `phone.fill` badge on the row, and by the character asking for you out loud while you're in a voice conversation. |
 | The lot and everything on it: `World`, `Office`, `RoomLights`, `Television`, `Whiteboard`, `Buildings`, `Barn`, `Hospital`, `Plants`, `Animals`, `Foals`, `Dinosaurs`, `BarnSystem`, `TurbineSystem`, `SheepSystem`, `Burst`, `CommuteSystem`, `VisitSystem`, `WalkSystem`, `TileGrid`, `CameraRig`, `SkyBox`, `Horizon`, `Skyline`, `BoxEdges`, `DaySystem`, `MergedParts`, `SharedMeshes` | Dropped. None of it is built while the minimal interface shows. |
 
-### Voices and calls
+## Talking to the characters
 
-Voices aren't really part of the world, but when they speak is: the
-`Narrator` speaks only for characters within `Earshot.distance` of your
-character on the lot (`World.residentsInEarshot()`), and turns what you
-missed into a call that rings over a head. With no lot there is no earshot.
+The person's answer to the open question about voices was a clear yes, and
+more: "I want to be able to communicate with the agents using only audio
+and voice input via speech recognition." So the minimal interface can hold a
+conversation with a character entirely by voice: you speak, the app hears
+you on this device and sends what you said; the character's replies are
+spoken back in its own voice; requests, stopping and moving to another
+character are all done out loud. You can put the phone in your pocket or
+look away from the Mac and carry on.
 
-For the first version, the minimal interface doesn't make a `Narrator` and
-doesn't speak. What you'd have missed is in the conversation and the log,
-and a character with something new is already marked in the list (its
-status, and the log's badge). See [Open questions](#open-questions) for
-bringing voices back, such as speaking the open conversation's new lines.
+### What there is already
 
-One consequence to be careful of: the `Narrator`'s `HeardRepliesStoring`
-remembers the last reply you heard, so that a job isn't a missed call twice.
-If the minimal interface never makes a `Narrator`, switching back to the
-world could ring missed calls for replies you already read in the minimal
-interface. Phase 1 fixes that by moving who owns the `Narrator` (below), so
-that opening a conversation in either interface clears its missed call, as
-opening it on the lot does now.
+| What | Where | What it does now | In a voice conversation |
+|---|---|---|---|
+| `Voices` | `ALife/Voices.swift` | Phonon text to speech on the device, the model downloaded from the server once; a voice per character by its place in the list; `say(_:voice:)` and `stop()`. | Kept as the only way characters speak. Its audio session set-up (`freshPlayer()`, `.playback` with `.mixWithOthers`) learns a second mode for while the microphone is on (below). |
+| `SpeechEngine` | `ALifeClient/Narrator.swift` | The protocol `Voices` meets, so the `Narrator` can be tested with a fake. | Kept; the voice conversation speaks through it too. |
+| `Narrator` | `ALifeClient/Narrator.swift` | Says the characters' new lines while they're in earshot, one at a time; keeps what you missed and rings once a job is done (`calls`, `take(callFrom:)`, `decline(callFrom:)`, `hangUp(on:)`, `endCall(with:)`, `clearMissedCall(from:)`); remembers what you heard between launches (`UserDefaultsHeardRepliesStore`). | Kept and shared (phase 1). Earshot becomes "the character you're talking to". |
+| `SpokenText` | `ALifeClient/Narrator.swift` | Turns a reply's Markdown into something to say: no code blocks, links' addresses or table rules. | Kept, and used for requests read out too. |
+| `AgentMatcher` | `ALifeClient/AgentMatcher.swift` | Finds the character meant by a name as said ("engineer", "the Builder", "conservation"), for Siri's `AgentQuery`. | Reused for "talk to the Builder". |
+| Siri and Shortcuts | `AgentIntents.swift`, `TaskIntents.swift`, `ALifeShortcuts.swift` | Send a task, check on one, stop a character, open its conversation. Siri does its own listening. | Kept as they are; one new intent starts a voice conversation (below). |
+| `MessageOrigin.siri` | `ALifeAPI/Models.swift`, used in `ClaudeCharacter` | The server adds a note that the message was spoken and may be misheard. | Every spoken message is sent with it. |
+
+There is no speech recognition in the app yet, and no microphone or speech
+recognition usage description in `ALife-Info.plist`. Both are new.
+
+### Starting and ending a voice conversation
+
+- **With a character**: a **Talk** button (`waveform`, labelled "Talk to the
+  Builder") in the conversation's toolbar, next to Stop. On a Mac, ⌘T. The
+  conversation you have open is the one you're talking in.
+- **Hands-free, with nobody picked**: a Talk button in the sidebar's
+  toolbar starts a voice conversation that asks "Who would you like to talk
+  to?" and listens for a name.
+- **From Siri, the Action button or a shortcut**: a new
+  `TalkToAgentIntent` ("Talk to the Builder in a*life"), an `OpenIntent`
+  like `OpenAgentIntent` but with `supportedModes: .foreground`, opens the
+  app in its interface, selects the character through `AppRouter` and starts
+  a voice conversation with it. With no character given, it starts the
+  hands-free one. It goes in `ALifeShortcuts` with its phrases; there are
+  four app shortcuts now, well under the limit of ten.
+- **Ending it**: say "goodbye", "that's all" or "stop listening"; press End
+  on the talk bar; or press Talk again. It also ends by itself after two
+  minutes in which you said nothing and no character you're talking to was
+  working, with a short falling tone and "Talk to you later". A phone call,
+  Siri or another app taking the microphone pauses it, and it picks up again
+  when the interruption ends if the system says it may
+  (`AVAudioSession.InterruptionOptions.shouldResume`), and ends otherwise.
+
+While a voice conversation is on, the message field is replaced by a
+**talk bar** in the same `safeAreaInset(edge: .bottom)`: what you're saying
+as it is heard (the settled words in `.primary`, the guesses still in
+progress in `.secondary`), a small level meter, who you're talking to, and
+End. The conversation above it carries on showing everything, so what was
+said by voice is also there to read and scroll back through.
+
+Only one voice conversation runs at once, in the app as a whole: starting
+one with another character moves it over rather than starting a second.
+
+### A turn, step by step
+
+The voice conversation goes round a loop, which lives in a plain,
+testable type in `ALifeClient` (`VoiceConversation`, below):
+
+1. **Listening.** The microphone is on and the words come in as you say
+   them. A soft rising tone says it's listening, the first time and after
+   each reply.
+2. **End of what you said.** You've finished when you've been quiet for a
+   moment after the last settled word: 1.2 seconds by default, longer (2
+   seconds) if what you said so far ends in "and", "but", "so", "then" or a
+   comma-like pause the recogniser marks. Saying "over" or "send it" at the
+   end sends at once and isn't sent. The pause can be set in Settings
+   (Short, Normal, Long) for people who speak with longer pauses.
+3. **A moment to take it back.** A short tone, then about a second in which
+   "cancel", "scratch that" or "no, wait" drops what you said and goes back
+   to listening. The talk bar shows the words with a Cancel button for that
+   second too, for anyone looking.
+4. **Sending.** What you said goes through `AgentSession.send(_:via: .siri)`,
+   exactly like a typed message, so it shows in the conversation and the
+   server notes that it was spoken. Sending hangs up any call from that
+   character, as typing does now (`narrator.hangUp(on:)`). If it can't be
+   sent, `lastError` is said ("That didn't send: not connected to a
+   server") and the words are kept for "try again".
+5. **While it works.** Nothing is said unless something happens: a quiet
+   tick every 15 seconds says it's still at it, so silence never leaves you
+   wondering. Asking "what are you doing?" or "how's it going?" answers from
+   `statusText` and `activity` ("Working: running Bash"), without bothering
+   the character. You can carry on speaking: like typing, a message sent
+   while it works is answered at its next step.
+6. **Its reply.** What the character says is spoken through the `Narrator`
+   in its voice, then the loop goes back to listening.
+
+The same commands work at any point in the loop, and are matched only when
+they're all you said (so "stop the tests from failing" is a message, not a
+command): "stop" or "quiet" (stop speaking), "stop working" or "stop the
+Builder" (interrupt it, after "Stop the Builder? It will drop whatever it is
+doing." and a yes, as `StopAgentIntent` asks), "say that again", "read it
+all" (a request's whole input), "talk to the Engineer", "who's working?"
+(the Working section, read out), "what did I miss?" (the calls, below) and
+"goodbye".
+
+### Hearing you: speech recognition
+
+- **SpeechAnalyzer**, new in iOS 26 and macOS 26, which the app already
+  requires (`IPHONEOS_DEPLOYMENT_TARGET` and `MACOSX_DEPLOYMENT_TARGET` are
+  26.0). It runs on the device only, handles long, natural speech, gives
+  guesses as you speak and settled text after, and nothing you say leaves
+  the device except as the message you send.
+  - A `SpeechTranscriber` in the device's language, with volatile results on
+    for the talk bar, and a `SpeechDetector` so that silence isn't
+    transcribed and the end of what you said is found sooner.
+  - Where `SpeechTranscriber` isn't available on the device or for the
+    language, a `DictationTranscriber`, which is on more devices.
+  - The language's model is fetched through `AssetInventory` the first time,
+    with progress shown in Settings, in a **Listening** row under Voices,
+    much as the voice model's download is.
+  - The characters' names are given to the analyser as context
+    (`AnalysisContext`'s contextual strings), so that "Conservationist" and
+    "Engineer II" are heard as names.
+- **`SFSpeechRecognizer`** is not used: SpeechAnalyzer does all of it on the
+  device. If SpeechAnalyzer turns out to be missing something on one of the
+  platforms, `SFSpeechRecognizer` with `requiresOnDeviceRecognition` is the
+  fallback, behind the same protocol.
+- The microphone's audio comes from an `AVAudioEngine` input tap, converted
+  to the analyser's best format, in a new `ALife/SpeechInput.swift`. It sits
+  behind a small `SpeechListening` protocol in `ALifeClient` (start, stop,
+  and a stream of heard words, each marked settled or not, with times), so
+  that `VoiceConversation` can be tested with a fake that "hears" scripted
+  words.
+
+### Hearing them: replies spoken back
+
+The `Narrator` does the speaking, as it does on the lot, with **earshot**
+meaning the character you're talking to:
+
+- while a voice conversation is on, `AppModel` calls
+  `narrator.listen(to:inEarshot:)` and `listenerMoved(inEarshot:)` with
+  just that character's id, so its new lines are said at once, one at a
+  time, in its voice, and only its;
+- moving to another character ("talk to the Engineer") moves earshot over:
+  what the first was in the middle of saying is cut off and kept, and calls
+  you once its job is done, exactly as walking away from it on the lot does;
+- with no voice conversation on, nobody is in earshot and nothing is said,
+  unless you turn on **Read the open conversation aloud** in Settings
+  (off by default), which makes the character whose conversation is open
+  and on screen the one in earshot, without listening.
+
+Replies are said through `SpokenText`, so code blocks and addresses are
+skipped. A reply that is mostly code says so: "There's a code block in the
+conversation." `Voices.load(from:)` moves from `WorldView` to `RootView`, so
+the voice model is fetched whichever interface shows. Until the voices are
+ready, the voice conversation still works but says nothing: the talk bar
+says "Voices aren't ready yet: replies are in the conversation", and Talk
+offers to fetch them.
+
+### Interrupting: barge-in
+
+You can cut a character off mid-sentence:
+
+- **Saying something**: while a reply is being said and the speech detector
+  hears you start to speak, the reply stops (`Voices.stop()`) and what you
+  say is taken in as usual. What was left of the reply counts as heard,
+  through a new `Narrator.cutOff(_:)` that stops the line being said and lets
+  go of the rest of that speaker's waiting lines, without touching its calls.
+  It is still all in the conversation.
+- **Saying "stop" or "quiet"**: stops speaking without sending anything.
+- **Without your voice**: the End and Stop speaking buttons on the talk bar,
+  the headphones' play/pause (`MPRemoteCommandCenter`'s toggle command, while
+  a voice conversation is on), and on a Mac, Escape.
+
+Hearing yourself is the catch: the phone's own speaker is heard by its
+microphone, and Phonon plays through its own `AVAudioEngine`
+(`PhononPlayer`), not through the input's, so the system's echo cancellation
+may not cover it. So:
+
+- with **headphones** (wired, AirPods, any Bluetooth route), barge-in by
+  voice is on;
+- on the **built-in speaker**, the microphone is muted while a reply is
+  said (half duplex), and you interrupt with "stop" said loudly enough to
+  pass a raised threshold, or with the buttons. If voice processing on the
+  input (`setVoiceProcessingEnabled(true)`) turns out to cancel Phonon's
+  output well enough, this can be lifted; phase 7 tries it on a device.
+
+### Requests and questions by voice
+
+- **A request for your yes or no** (`session.pendingApprovals`, while
+  `isWaitingForYou`): the character asks out loud, in its voice, with a
+  short, plain version of the call: "I'd like to run Bash: swift test
+  --package-path ALifeKit. Shall I?" (the tool name, then the input's first
+  line through `SpokenText`, at most 25 words; "read it all" says the rest).
+  It listens for a **closed set** of answers: "yes", "allow", "go ahead",
+  "do it" allow; "no", "deny", "don't" deny; anything else is "Sorry, yes or
+  no?", asked twice at most, after which it is left waiting on the screen and
+  in the list, as it is now. The answer goes through
+  `AgentSession.respond(to:allow:)` and is said back ("Allowed." or
+  "Denied."). Several waiting are asked one at a time, oldest first.
+- **Auto approve** can be turned on or off by voice ("approve everything",
+  "ask me first"), with the same confirmation as the toggle shows, said out
+  loud.
+- **A question in a reply** ("Shall I use Postgres or SQLite?") is just a
+  reply: you answer it by speaking, as you would by typing.
+- **A request from a character you aren't talking to**: it isn't said in the
+  middle of another conversation. A soft two-note chime plays, and at the
+  next pause "The Engineer is waiting for you. Talk to it?" A yes moves the
+  voice conversation over to it.
+
+### Picking who to talk to by voice
+
+- "Talk to the Builder", "switch to the Engineer", or just the name when the
+  hands-free conversation asks who: matched with `AgentMatcher` against the
+  characters on the server, with "talk to", "switch to" and "agent" after a
+  name dropped first, as the Siri phrases allow since #95.
+- `AgentMatcher.match(_:in:)` takes `LotAgent`s; a small overload for any
+  list of ids and names lets it match `AgentSession`s too, without changing
+  how it scores.
+- One clear match goes straight there: "Here's the Builder." Two close ones
+  ask: "The Engineer or the Engineer II?" None: "I don't know anyone called
+  that. Who's here: …", reading the names.
+- Moving to a character selects it in the list too (`AppModel.select(_:)`),
+  so the screen follows if you look at it.
+
+### Calls and missed calls in the minimal interface
+
+With the `Narrator` shared (phase 1), calls work in the minimal interface
+much as on the lot, just without the ringing handset:
+
+- A character that finished a job while you weren't talking to it, with
+  something you didn't hear, **calls you**: its row gets a green
+  `phone.fill`, and the conversation's toolbar shows **Take the call** and
+  **Decline**, using `IncomingCallBar` and `OngoingCallBar` out of
+  `AgentPanel.swift` (moved into `Conversation.swift` in phase 2).
+- In a voice conversation, a call is announced at the next pause, never in
+  the middle of a reply: "The Engineer has finished and has something to
+  tell you. Take it?" Yes is `take(callFrom:)`, which says what it had to say
+  in its voice; no is `decline(callFrom:)`. "Hang up" while it talks is
+  `endCall(with:)`. "What did I miss?" goes through every call and missed
+  call in turn.
+- A **missed call** (a job finished while you were away) is a grey
+  `phone.arrow.down.left` on the row, as quiet as on the lot. Opening the
+  conversation clears it (`AppModel.select(_:)`, which calls
+  `clearMissedCall(from:)`), and so does talking to the character, since
+  you're asked "You have a missed call from the Builder. Hear it?" first.
+- Because heard and declined replies are remembered in the one
+  `UserDefaultsHeardRepliesStore`, a reply heard or read in the minimal
+  interface doesn't ring again in the world, nor the other way round.
+
+### The audio session
+
+- **iOS**: while a voice conversation is on, `.playAndRecord` with
+  `.defaultToSpeaker`, `.allowBluetoothHFP` and `.allowBluetoothA2DP`, and
+  other apps' audio ducked (`.duckOthers`) rather than mixed. The mode,
+  `.voiceChat` for its echo cancellation or `.spokenAudio` for its sound, is
+  settled on a device in phase 7. Outside one,
+  `Voices` keeps its `.playback` with `.mixWithOthers`. `Voices` gets a
+  setting for which (`Voices.isListening`, say) so that `freshPlayer()` stops
+  setting the category back to `.playback` before every line, which it does
+  now and which would cut the microphone off.
+- Route changes (headphones in or out) switch barge-in on or off, and
+  taking headphones out pauses listening, as the system does with music.
+- **Locked and in a pocket**: `UIBackgroundModes` gets `audio`, so a voice
+  conversation started while the app was in front carries on with the
+  screen locked or the app in the background, until you end it. It never
+  starts by itself in the background.
+- **macOS**: there's no `AVAudioSession`; the input and output are the
+  system's chosen devices. The app is sandboxed with the hardened runtime,
+  so the target gets the Audio Input resource access
+  (`ENABLE_RESOURCE_ACCESS_AUDIO_INPUT`, the
+  `com.apple.security.device.audio-input` entitlement).
+
+### Permissions
+
+- `NSMicrophoneUsageDescription` in `ALife-Info.plist`: "a*life listens
+  while you talk to a character, so you can speak to it instead of typing."
+- `NSSpeechRecognitionUsageDescription`: "What you say to a character is
+  turned into text on this device, and only sent as your message." Whether
+  SpeechAnalyzer itself asks for speech recognition permission is checked in
+  phase 7; the description goes in either way, so the fallback can ask.
+- Both are asked for the first time you press Talk, not at launch. If either
+  is refused, Talk explains why it can't listen, with a button to Settings,
+  and replies can still be read aloud.
+
+### Platforms
+
+- **iPhone**: the main hands-free device: Talk, the talk bar, the Action
+  button through `TalkToAgentIntent`, and carrying on locked.
+- **iPad**: the same; with a keyboard, ⌘T.
+- **Mac**: Talk in the toolbar and ⌘T, Escape to stop speaking, and the
+  View menu's interface item; no background mode is needed, the app keeps
+  running.
+- **visionOS**: not a target of the app (`SUPPORTED_PLATFORMS` is iPhone,
+  iPad and Mac), so nothing here; the design doesn't stand in its way.
+- **The world**: the voice conversation is built for the minimal interface.
+  Because it lives in `AppModel` and `ALifeClient`, the world could use it
+  later, with earshot from the lot when you aren't talking; that isn't part
+  of this plan.
+
+### Accessibility
+
+- Everything said is also written: your words in the conversation as you
+  sent them, the replies, the requests and how you answered them. Tones
+  always come with something on the screen (the talk bar's state), so
+  nothing depends on hearing alone either.
+- **VoiceOver**: when a voice conversation starts with VoiceOver on, the
+  app says so once and doesn't post its own announcements on top of the
+  characters' voices; the talk bar's state is an accessibility value
+  ("Listening", "Sending", "The Builder is speaking"). Talk and End have
+  plain labels and hints.
+- The pause before sending can be made longer (Settings), and "send it"
+  always sends, for anyone who speaks slowly or with pauses.
+- With Voice Control, the buttons have names you can say ("Talk", "End"),
+  and the talk bar stays out of the way of Voice Control's own listening by
+  ending the voice conversation if Voice Control is turned on mid-way.
+
+### Where the code goes
+
+| Where | What |
+|---|---|
+| `ALifeClient/VoiceConversation.swift` | The loop above as a `@MainActor @Observable` type: its state (off, choosing, listening, sending, waiting for the reply, speaking, asking yes or no), who you're talking to, the words heard, and what to do next. It drives a `SpeechListening`, a `SpeechEngine` and the `Narrator`, and calls `AgentSession` to send, respond and interrupt. Takes a clock, so the pauses can be tested. |
+| `ALifeClient/VoiceCommand.swift` | What a settled utterance means: a message, or one of the commands, or a yes or no to a request, or a name. Pure functions over text. |
+| `ALifeClient/EndOfUtterance.swift` | When what you said is over: given the times of the heard words, whether they're settled, and the pause setting. |
+| `ALifeClient/Narrator.swift` | `cutOff(_:)` for barge-in, and `SpokenText.request(_:)` for a request said out loud. |
+| `ALifeClient/AgentMatcher.swift` | An overload for ids and names, and "agent", "talk to" and "switch to" dropped. |
+| `ALife/SpeechInput.swift` | SpeechAnalyzer, the input tap and the model download behind `SpeechListening`. |
+| `ALife/Voices.swift` | The listening audio session mode. |
+| `ALife/TalkBar.swift` | The talk bar, the Talk buttons and the tones. |
+| `ALife/AgentIntents.swift`, `ALife/ALifeShortcuts.swift` | `TalkToAgentIntent` and its phrases. |
+| `ALife/SettingsView.swift` | Listening: the speech model, the pause, and Read the open conversation aloud. |
+| `ALife-Info.plist`, `ALife.xcodeproj` | The two usage descriptions, the audio background mode and Audio Input on the Mac. |
 
 ## Switching between the two
 
@@ -220,7 +538,8 @@ Why this one:
 
 On switching: the world's `onDisappear` stops its scroll monitor already;
 placing a building is cancelled (`Placing` lives in `WorldView`'s state and
-goes with it); the `Narrator` hushes, as it does when its task is cancelled.
+goes with it); the `Narrator`, now in `AppModel`, carries on, but a voice
+conversation ends, since the world doesn't have the talk bar.
 
 ## Untangling the shared parts
 
@@ -236,8 +555,8 @@ to how the world behaves.
 | Who you're talking to (`selectedID`) | `@State` in `WorldView` | An `@Observable` `AppModel` in a new `ALife/AppModel.swift`, made in `ALifeApp` and put in the environment. |
 | Following a tapped notification and an intent's opening (`followTappedNotification()`, `followOpening()`, waiting up to ten seconds for the character) | `WorldView` | `AppModel`, run from a `.task` in `RootView`, so they work whichever interface shows. |
 | Clearing a character's missed call and its delivered notifications when you open it | `WorldView.onChange(of: selectedID)` | `AppModel.select(_:)`. |
-| The `Narrator` and its `HeardRepliesStoring` | `@State` in `WorldView`, made in `keepEarshot()` | `AppModel` owns it; the world still feeds it earshot from `World.residentsInEarshot()`. |
-| Loading the voices for the server (`voices.load(from:)`) | `WorldView` | Stays in `WorldView` while only the world speaks. |
+| The `Narrator` and its `HeardRepliesStoring` | `@State` in `WorldView`, made in `keepEarshot()` | `AppModel` owns it; the world still feeds it earshot from `World.residentsInEarshot()`, and the minimal interface from who you're talking to. `speakers` moves with it. |
+| Loading the voices for the server (`voices.load(from:)`) | `WorldView` | `RootView`, so both interfaces speak. |
 | `onAppIntentExecution(OpenAgentIntent.self)` | `WorldView` | `RootView`. |
 
 A note on "nobody picked": in the world, `nil` means the first character
@@ -250,7 +569,7 @@ back to the first.
 
 | What | Where it goes |
 |---|---|
-| `ConversationView`, `ConversationHistory`, `MessageRow`, `ToolUseRow`, `ApprovalRow`, `ApprovalButtons`, `ShownStep`, `StepDetailView`, `StepInput`, `ModelMenu`, `AutoApproveToggle` | A new `ALife/Conversation.swift`, no longer `private`. `ConversationHistory` takes how tall it may grow (300 in the panel, unlimited in the detail column). What only the world adds (the suggestion pictures, Choose where to build, hanging up a call on send) comes in as optional pieces: `Placing` is already an optional environment value, and the narrator becomes one too. |
+| `ConversationView`, `ConversationHistory`, `MessageRow`, `ToolUseRow`, `ApprovalRow`, `ApprovalButtons`, `ShownStep`, `StepDetailView`, `StepInput`, `ModelMenu`, `AutoApproveToggle`, and the call bars (`IncomingCallBar`, `OngoingCallBar`, `DeclineButton`) | A new `ALife/Conversation.swift`, no longer `private`. `ConversationHistory` takes how tall it may grow (300 in the panel, unlimited in the detail column). What only the world adds (the suggestion pictures, Choose where to build, hanging up a call on send) comes in as optional pieces: `Placing` is already an optional environment value, and the narrator becomes one too. |
 | `AgentSession.isOnTheJob`, `statusText`, `statusSymbol`; `ServerConnection.session(selectedBy:)`, `sessionsByName` | Moved into `ALifeClient` (`AgentSession+Status.swift`, `ServerConnection` itself), so they can be tested. Only `statusColor`, which is a SwiftUI `Color`, stays in the app. |
 | Working and Idle | A new, plain `Cast` (or `CastSections`) in `ALifeClient`: the sessions split into `working` (waiting for you first, then by name) and `idle` (by name). Both the minimal list and, if wanted, the world's status pill read it. |
 
@@ -284,6 +603,8 @@ to change its behaviour. The world-only planning types in `ALifeClient`
   `AppDelegate` beyond the router being followed from `RootView`.
 - **Accessibility**: standard rows read well with VoiceOver for free; each
   row's label is the name, its value the status, as the picker's are today.
+- **Voice** on each platform, and its accessibility, are in
+  [Talking to the characters](#talking-to-the-characters).
 
 ## How it gets built, step by step
 
@@ -314,12 +635,29 @@ tests in CI, and on the person trying it on a device.
 5. **Around it**: the usage row, the log button with its badge, the
    connection's state, row swipe actions and context menus, ⌘. on a Mac,
    and Settings as its own window there.
-6. **Documentation**: the app's files table in `docs/architecture.md`, a
-   section in `docs/using-the-app.md` on the two interfaces and how to
-   switch, and a line in the README.
+6. **Replies spoken, and calls, in the minimal interface.** `Voices.load`
+   moves to `RootView`; `AppModel` feeds the `Narrator` its earshot in the
+   minimal interface; Read the open conversation aloud in Settings; the call
+   and missed call badges on rows and the call bars in the conversation's
+   toolbar. No microphone yet. This is the speaking half on its own, small
+   enough to try on a device before the listening.
+7. **Talking to the characters.** In two pull requests:
+   - **7a, in `ALifeClient`, with tests**: `VoiceCommand`,
+     `EndOfUtterance`, `SpeechListening`, `VoiceConversation`,
+     `Narrator.cutOff(_:)`, `SpokenText.request(_:)` and the `AgentMatcher`
+     overload. Nothing in the app uses them yet.
+   - **7b, in the app**: `SpeechInput` with SpeechAnalyzer, the listening
+     audio session in `Voices`, the talk bar and Talk buttons, requests and
+     calls by voice, barge-in, the usage descriptions, the audio background
+     mode and Audio Input on the Mac, the Listening section in Settings,
+     and `TalkToAgentIntent` with its phrases.
+8. **Documentation**: the app's files table in `docs/architecture.md`, a
+   section in `docs/using-the-app.md` on the two interfaces, how to switch
+   and how to talk to a character, `TalkToAgentIntent` in `docs/siri.md`,
+   and a line in the README.
 
-Voices in the minimal interface, a list of the lot, or a lighter target, if
-wanted, come after, each as its own step.
+A list of the lot, or a lighter target, if wanted, come after, each as its
+own step.
 
 ## Testing
 
@@ -331,6 +669,38 @@ wanted, come after, each as its own step.
   `ALifeKit/Tests/ALifeKitTests` as `CastTests` and alongside
   `ServerConnectionTests`, and run on macOS and Linux in CI, so they can't
   use SwiftUI.
+- **ALifeKit, for voice** (phase 7a), none of which needs a microphone or
+  Apple's frameworks, so all of it runs on Linux too:
+  - `VoiceCommandTests`: each command only when it is all that was said
+    ("stop" is a command, "stop the tests failing" a message); yes and no
+    from the closed set only, and anything else asked again; "talk to",
+    "switch to" and names; "over" and "send it" at the end sending and
+    being left off; "cancel" and "scratch that".
+  - `EndOfUtteranceTests`, with a test clock: the pause after settled words,
+    the longer pause after "and" or "so", guesses not yet settled holding it
+    open, and each pause setting.
+  - `VoiceConversationTests`, with a fake `SpeechListening` that hears
+    scripted words, the existing fake `SpeechEngine`, and a
+    `ServerConnection` on `URLProtocol` stubs as `ServerConnectionTests`
+    has: a turn sends with `via: .siri`; a reply is said in the character's
+    voice and listening comes back; a request is asked, and yes and no reach
+    `respond(to:allow:)`; barge-in cuts off and counts the rest as heard;
+    "stop the Builder" asks first; moving to another character keeps what
+    the first was saying for a call; a call is announced only at a pause,
+    and taking and declining it reach the `Narrator`; the two-minute end.
+  - `AgentMatcherTests`: the new overload, and "the Builder agent", "talk to
+    the engineer", and two close matches.
+  - `NarratorTests`: `cutOff(_:)` stops the line and lets the speaker's
+    waiting lines go without touching calls; earshot from the one you're
+    talking to; and `SpokenText.request(_:)`'s length and wording.
+- **By hand, on a device, for voice** (phase 6 and 7b), since none of it can
+  run in CI: the permission prompts and refusing them; the speech model's
+  first download; a whole conversation with the phone locked in a pocket,
+  with AirPods and on the speaker; barge-in on each; a phone call and Siri
+  interrupting; headphones out; a request answered by voice; a call taken and
+  a missed call heard; "talk to" with names that sound alike; the Action
+  button through `TalkToAgentIntent`; VoiceOver on; and on a Mac, ⌘T, Escape
+  and the Audio Input entitlement in a signed build.
 - **The app** has no tests of its own. Each phase is checked by CI's build
   for the iOS Simulator and macOS, and by hand against a server started
   with `ALIFE_BACKEND=dummy`, which costs nothing: switch both ways with a
@@ -363,6 +733,50 @@ wanted, come after, each as its own step.
 - **The Builder without Choose where to build**: blueprints drawn from
   another device still show up for the Builder, but you can't see or tear
   them up in the minimal interface.
+- **Hearing itself.** On the speaker, the microphone can pick up the
+  character's voice, since Phonon plays through its own engine and echo
+  cancellation may not reach it. Half duplex on the speaker, and barge-in
+  only with headphones, keep it safe; phase 7b tries voice processing on a
+  device before anything more.
+- **The audio session tug of war.** `Voices.freshPlayer()` sets the session
+  to `.playback` before every line, which would turn the microphone off
+  mid-conversation; RealityKit sets up sound of its own in the world. The
+  listening mode in `Voices` must own the category while a voice
+  conversation is on, and every interruption and route change needs trying
+  on a device.
+- **Misheard yeses.** Allowing a tool call by voice is a real action, said
+  aloud, maybe in a noisy room or with the phone locked. The closed set of
+  answers, asking again on anything else, saying back what was decided, and
+  the conversation having been started by you while the device was unlocked
+  keep it in check; if it still worries, approving by voice can be a setting
+  of its own, or only while the device is unlocked.
+- **Misheard messages.** A message is sent after a pause, not a tap. The
+  moment to take it back, "over" and "send it", the pause setting, and the
+  server's misheard note (`MessageOrigin.siri`) soften it; what was sent is
+  always in the conversation to check.
+- **Speech models.** SpeechAnalyzer's model for the language may need
+  fetching, may not be there for every language or device, and its own
+  permission needs are to be confirmed. `DictationTranscriber` and, at worst,
+  `SFSpeechRecognizer` on the device are behind the same protocol.
+- **Battery and privacy.** The microphone stays on for a whole voice
+  conversation, also locked. It ends by itself after two minutes of quiet,
+  only starts when you ask, shows the system's microphone indicator, and
+  nothing heard leaves the device but the messages you send.
+- **No tests for the app.** The voice loop's decisions are in
+  `ALifeClient` and tested, but the microphone, the audio session and
+  SpeechAnalyzer can only be tried by hand, on a device; the hardware here
+  can't build the app at all.
+
+## Decisions
+
+1. **Voices in the minimal interface: yes, and two-way.** Asked whether to
+   keep voices, the person said: "yes! I want to be able to communicate with
+   the agents using only audio and voice input via speech recognition." So
+   voice is a must-have of the minimal interface, not a later extra: talking
+   by speech recognition, replies spoken back in the characters' voices,
+   requests, stopping and calls all by voice, hands-free and eyes-free. It is
+   designed in [Talking to the characters](#talking-to-the-characters) and
+   built in phases 6 and 7.
 
 ## Open questions
 
@@ -370,20 +784,17 @@ wanted, come after, each as its own step.
    at the top of Working? Or a third section, **Waiting for you**, above
    both? And should a character waiting for the usage limit be Idle, or a
    section of its own, **Paused**?
-2. **Voices**: leave them out of the minimal interface, or speak the new
-   lines of the conversation you have open (treating it as "in earshot"),
-   with no ringing calls? A toggle in Settings either way?
-3. **The lot as a list**: would a plain, read-only section of what's built
+2. **The lot as a list**: would a plain, read-only section of what's built
    and planted ("The Lot: Restaurant, 12 roses, 3 unicorns…") be welcome,
    or is it exactly the kind of thing to leave out?
-4. **Helpers**: is a count of helpers on the row enough, or would you like
+3. **Helpers**: is a count of helpers on the row enough, or would you like
    them listed under their character, as disclosure rows, with what each
    was sent to do?
-5. **The default**: should a new install start in the world (as planned) or
+4. **The default**: should a new install start in the world (as planned) or
    in the list? And should the iPhone and the Mac remember their choice
    separately (they do, being separate defaults) or not?
-6. **Naming**: "Simple list", "Minimal", "Focus"? The plan says "minimal
+5. **Naming**: "Simple list", "Minimal", "Focus"? The plan says "minimal
    interface" for now.
-7. **A lighter target later**: is a separate build without RealityKit and
+6. **A lighter target later**: is a separate build without RealityKit and
    Phonon worth having, such as for an older device, once the shared parts
    are pulled out?
