@@ -30,9 +30,10 @@ final class AppModelTests: XCTestCase {
         return flag.isRaised
     }
 
-    private func makeModel(_ server: ServerConnection = FakeServer.connection()) -> (AppModel, Notifications) {
+    /// An `AppModel` on `server`, or on the sample characters.
+    private func makeModel(_ server: ServerConnection? = nil) -> (AppModel, Notifications) {
         let notifications = Notifications()
-        let model = AppModel(server: server, speechEngine: RecordingSpeechEngine(), notifications: notifications)
+        let model = AppModel(server: server ?? FakeServer.connection(), speechEngine: RecordingSpeechEngine(), notifications: notifications)
         return (model, notifications)
     }
 
