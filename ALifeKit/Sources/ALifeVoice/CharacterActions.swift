@@ -23,7 +23,8 @@ public protocol CharacterActions {
 /// a message through Siri (`MessageOrigin.siri`), exactly as a typed one
 /// does otherwise.
 public struct SessionActions: CharacterActions {
-    public init() {}
+    /// Made anywhere, as a default argument too: it holds nothing.
+    public nonisolated init() {}
 
     public func send(_ text: String, to session: AgentSession) async -> Bool {
         await session.send(text, via: .siri)
