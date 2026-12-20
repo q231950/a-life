@@ -9,10 +9,13 @@ let package = Package(
         .library(name: "ALifeAPI", targets: ["ALifeAPI"]),
         // What a front end uses to talk to an a-life-server.
         .library(name: "ALifeClient", targets: ["ALifeClient"]),
+        // Sample characters and stand-ins, for tests and previews only.
+        .library(name: "ALifeFakes", targets: ["ALifeFakes"]),
     ],
     targets: [
         .target(name: "ALifeAPI"),
         .target(name: "ALifeClient", dependencies: ["ALifeAPI"]),
-        .testTarget(name: "ALifeKitTests", dependencies: ["ALifeAPI", "ALifeClient"]),
+        .target(name: "ALifeFakes", dependencies: ["ALifeAPI", "ALifeClient"]),
+        .testTarget(name: "ALifeKitTests", dependencies: ["ALifeAPI", "ALifeClient", "ALifeFakes"]),
     ]
 )

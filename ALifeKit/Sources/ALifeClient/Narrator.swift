@@ -13,6 +13,20 @@ public protocol SpeechEngine: AnyObject {
     func stop()
 }
 
+/// Whether one character is calling you, kept by the `Narrator` for each
+/// character, so a view showing one character's call is drawn again when
+/// that character's call changes, not when anyone else's does.
+@MainActor
+@Observable
+public final class CallState {
+    /// Whether the character is calling you now. A missed call doesn't ring.
+    public internal(set) var isCalling = false
+    /// Whether the character left you a missed call.
+    public internal(set) var hasMissedCall = false
+
+    init() {}
+}
+
 /// How close you have to stand to a character to hear what it says.
 public enum Earshot {
     /// Across the grass, in tiles, whatever the height.
@@ -127,6 +141,8 @@ public final class Narrator {
     /// The last replies of jobs finished while you were away that have been
     /// a missed call already, so each is one only once.
     @ObservationIgnored private var offered: Set<String> = []
+    /// Each character's call, for `callState(for:)`, made when first asked for.
+    @ObservationIgnored private var callStates: [String: CallState] = [:]
     /// The lines you missed from characters still on the job, by speaker.
     private(set) var missed: [String: [Line]] = [:]
     /// The characters calling you, in the order they rang, one call each.
@@ -169,6 +185,7 @@ public final class Narrator {
         }
         working = Set(speakers.filter(\.isWorking).map(\.id))
         ring()
+        callsChanged()
         sayNext()
     }
 
@@ -188,6 +205,7 @@ public final class Narrator {
             missed[line.speakerID, default: []].append(line)
         }
         ring()
+        callsChanged()
     }
 
     /// Answers `speakerID`'s call: what you missed is said next, in its
@@ -200,6 +218,7 @@ public final class Narrator {
         // Ahead of anything else waiting, after any other call you took.
         let place = waiting.lastIndex(where: \.isCall).map { $0 + 1 } ?? 0
         waiting.insert(contentsOf: lines, at: place)
+        callsChanged()
         sayNext()
     }
 
@@ -214,6 +233,7 @@ public final class Narrator {
         }
         calls.removeAll { $0.speakerID == speakerID }
         missed[speakerID] = nil
+        callsChanged()
         endCall(with: speakerID)
     }
 
@@ -248,6 +268,7 @@ public final class Narrator {
         guard let index = calls.firstIndex(where: { $0.speakerID == speakerID }) else { return }
         let call = calls.remove(at: index)
         markHeard(call.lastMessageID, from: speakerID)
+        callsChanged()
     }
 
     /// Whether `speakerID` still has something for you: a call, lines kept
@@ -266,6 +287,7 @@ public final class Narrator {
         guard let index = calls.firstIndex(where: { $0.speakerID == speakerID && $0.isMissed }) else { return }
         let call = calls.remove(at: index)
         markHeard(call.lastMessageID, from: speakerID)
+        callsChanged()
     }
 
     /// Whether `speakerID` is calling you now. A missed call doesn't ring.
@@ -276,6 +298,31 @@ public final class Narrator {
     /// Whether `speakerID` left you a missed call.
     public func hasMissedCall(_ speakerID: String) -> Bool {
         calls.contains { $0.speakerID == speakerID && $0.isMissed }
+    }
+
+    /// `speakerID`'s call, ringing or missed, observed on its own: a view
+    /// that reads it is only drawn again when that character's call changes.
+    public func callState(for speakerID: String) -> CallState {
+        // Every character with a call has one already, so a new one has no
+        // call; `calls` isn't read, so the view asking doesn't follow it.
+        if let state = callStates[speakerID] { return state }
+        let state = CallState()
+        callStates[speakerID] = state
+        return state
+    }
+
+    /// Brings each character's `CallState` up to date with `calls`, setting
+    /// only what changed, and makes one for each character calling.
+    private func callsChanged() {
+        for call in calls where callStates[call.speakerID] == nil {
+            callStates[call.speakerID] = CallState()
+        }
+        for (speakerID, state) in callStates {
+            let isCalling = calls.contains { $0.speakerID == speakerID && !$0.isMissed }
+            let hasMissedCall = calls.contains { $0.speakerID == speakerID && $0.isMissed }
+            if state.isCalling != isCalling { state.isCalling = isCalling }
+            if state.hasMissedCall != hasMissedCall { state.hasMissedCall = hasMissedCall }
+        }
     }
 
     /// The calls ringing now, in the order they rang.

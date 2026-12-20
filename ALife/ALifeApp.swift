@@ -8,7 +8,10 @@ struct ALifeApp: App {
     /// per character. The sessions themselves live on the server.
     @State private var server: ServerConnection
     /// The characters' voices, which speak on this device.
-    @State private var voices = Voices()
+    @State private var voices: Voices
+    /// Who you're talking to, what's open, and the narrator, which says the
+    /// characters' lines and keeps their calls.
+    @State private var model: AppModel
     #if os(iOS)
     /// Push notifications when a character finishes, and where tapping one
     /// leads. The iPhone and iPad app only.
@@ -29,6 +32,20 @@ struct ALifeApp: App {
             accessTokenStore: KeychainAccessTokenStore(accessGroup: IntentServices.keychainAccessGroup)
         )
         _server = State(initialValue: server)
+        let voices = Voices()
+        _voices = State(initialValue: voices)
+        #if os(iOS)
+        let notifications: any NotificationClearing = DeliveredNotifications()
+        #else
+        let notifications: any NotificationClearing = NoNotifications()
+        #endif
+        // Which replies you have heard is kept between launches, for missed calls.
+        _model = State(initialValue: AppModel(
+            server: server,
+            speechEngine: voices,
+            heardStore: UserDefaultsHeardRepliesStore(),
+            notifications: notifications
+        ))
         #if os(iOS)
         _registration = State(initialValue: PushRegistration(
             server: server,
@@ -83,7 +100,9 @@ struct ALifeApp: App {
     var body: some SwiftUI.Scene {
         WindowGroup {
             WorldView()
+                .followingRouter()
                 .environment(server)
+                .environment(model)
                 .environment(voices)
                 .environment(AppRouter.shared)
                 // Siri hears the characters' names as they are on the lot.

@@ -1,0 +1,100 @@
+import ALifeFakes
+import Foundation
+import Observation
+import XCTest
+@testable import ALifeClient
+
+/// Who you're talking to, and what opening a character's conversation
+/// clears.
+@MainActor
+final class AppModelTests: XCTestCase {
+    /// Writes down whose notifications it was asked to clear.
+    private final class Notifications: NotificationClearing {
+        var cleared: [String] = []
+        func clearNotifications(about sessionID: String) { cleared.append(sessionID) }
+    }
+
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var raised = false
+
+        func raise() { lock.withLock { raised = true } }
+        var isRaised: Bool { lock.withLock { raised } }
+    }
+
+    private func notifies(_ read: () -> Void, when change: () -> Void) -> Bool {
+        let flag = Flag()
+        withObservationTracking(read, onChange: { flag.raise() })
+        change()
+        return flag.isRaised
+    }
+
+    private func makeModel(_ server: ServerConnection = FakeServer.connection()) -> (AppModel, Notifications) {
+        let notifications = Notifications()
+        let model = AppModel(server: server, speechEngine: RecordingSpeechEngine(), notifications: notifications)
+        return (model, notifications)
+    }
+
+    /// Leaves each of `ids` a missed call, as a character that finished a
+    /// job while you were away does.
+    private func leaveMissedCalls(from ids: [String], on narrator: Narrator) {
+        narrator.listen(to: ids.map { id in
+            let reply = Message(id: "\(id)-reply", kind: .agent, speaker: id, text: "All done.")
+            return Narrator.Speaker(id: id, messages: [], finishedWhileAway: [reply])
+        }, inEarshot: [])
+    }
+
+    func testNobodyIsPickedAtFirst() {
+        let (model, _) = makeModel()
+        XCTAssertNil(model.selectedID)
+    }
+
+    func testSelectingClearsThatCharactersMissedCallAndNotificationsAndNobodyElses() {
+        let (model, notifications) = makeModel()
+        leaveMissedCalls(from: ["builder", "gardener"], on: model.narrator)
+        XCTAssertTrue(model.narrator.hasMissedCall("builder"))
+        model.select("builder")
+        XCTAssertEqual(model.selectedID, "builder")
+        XCTAssertFalse(model.narrator.hasMissedCall("builder"))
+        XCTAssertTrue(model.narrator.hasMissedCall("gardener"))
+        XCTAssertEqual(notifications.cleared, ["builder"])
+    }
+
+    func testNilStaysNobody() {
+        let (model, notifications) = makeModel()
+        model.select("builder")
+        model.select(nil)
+        XCTAssertNil(model.selectedID)
+        XCTAssertEqual(notifications.cleared, ["builder"])
+    }
+
+    func testWaitsForACharacterThatTurnsUp() async {
+        let server = FakeServer.connection(with: [SampleCharacters.idle])
+        let (model, notifications) = makeModel(server)
+        Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            FakeServer.show([SampleCharacters.idle, SampleCharacters.running], on: server)
+        }
+        let found = await model.select(waitingFor: "engineer", within: .seconds(5))
+        XCTAssertTrue(found)
+        XCTAssertEqual(model.selectedID, "engineer")
+        XCTAssertEqual(notifications.cleared, ["engineer"])
+    }
+
+    func testGivesUpOnACharacterThatDoesntTurnUp() async {
+        let (model, notifications) = makeModel()
+        model.select("builder")
+        let found = await model.select(waitingFor: "nobody", within: .milliseconds(300))
+        XCTAssertFalse(found)
+        XCTAssertEqual(model.selectedID, "builder")
+        XCTAssertEqual(notifications.cleared, ["builder"])
+    }
+
+    func testSelectingAndWhatIsOpenDontTellEachOther() {
+        let (model, _) = makeModel()
+        XCTAssertFalse(notifies({ _ = model.showsSettings; _ = model.showsLog }, when: { model.select("builder") }))
+        XCTAssertFalse(notifies({ _ = model.selectedID }, when: { model.showsLog = true }))
+        XCTAssertFalse(notifies({ _ = model.selectedID }, when: { model.select("builder") })) // the same again
+        XCTAssertTrue(notifies({ _ = model.selectedID }, when: { model.select("gardener") }))
+    }
+}

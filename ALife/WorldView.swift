@@ -1,5 +1,4 @@
 import ALifeClient
-import AppIntents
 import RealityKit
 import SwiftUI
 #if os(macOS)
@@ -8,6 +7,8 @@ import AppKit
 
 struct WorldView: View {
     @Environment(ServerConnection.self) private var server
+    /// Who you're talking to, what's open, and the narrator.
+    @Environment(AppModel.self) private var model
     @Environment(Voices.self) private var voices
     /// How big the words are, which the names over the characters and the
     /// buildings follow too.
@@ -15,17 +16,7 @@ struct WorldView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
-    /// Where a tapped notification leads, and this device's registration
-    /// for them. Only the iPhone and iPad app has them.
-    @Environment(AppRouter.self) private var router: AppRouter?
-    @Environment(PushRegistration.self) private var registration: PushRegistration?
     @State private var world: World?
-    /// Says the characters' lines out loud while you stand near them.
-    @State private var narrator: Narrator?
-    /// The character you are talking to. `nil` means the first one.
-    @State private var selectedID: String?
-    @State private var showsSettings = false
-    @State private var showsLog = false
     /// How wide the panels at the top left are, the usage and the context,
     /// so the status pill keeps clear of them. 0 while neither shows.
     @State private var topLeftWidth: CGFloat = 0
@@ -54,23 +45,23 @@ struct WorldView: View {
 
     var body: some View {
         lotWithPanels
-            .sheet(isPresented: $showsSettings) {
+            .sheet(isPresented: Bindable(model).showsSettings) {
                 SettingsView()
             }
-            .sheet(isPresented: $showsLog) {
+            .sheet(isPresented: Bindable(model).showsLog) {
                 EventLogView { id in
-                    selectedID = id
+                    model.select(id)
                     panelIsExpanded = true
                 }
                 .environment(\.shirts, shirts)
             }
             .task {
                 server.connect()
-                showsSettings = server.phase == .needsServer
+                model.showsSettings = server.phase == .needsServer
             }
             .onChange(of: server.phase) { _, phase in
                 // Settings is where the access token goes, as the address does.
-                if phase == .needsToken { showsSettings = true }
+                if phase == .needsToken { model.showsSettings = true }
             }
             #if os(macOS)
             .onAppear(perform: startScrollZoom)
@@ -97,8 +88,8 @@ struct WorldView: View {
         .simultaneousGesture(zoom)
     }
 
-    /// The lot, following the characters, the lot's news, the time of day
-    /// and the notifications you tap.
+    /// The lot, following the characters, the lot's news and the time of
+    /// day.
     private var followingLot: some View {
         lot
             .onChange(of: residents) { _, residents in
@@ -111,30 +102,8 @@ struct WorldView: View {
             .onChange(of: textScale) { _, scale in
                 world?.setTextScale(scale)
             }
-            .onChange(of: selectedID) { _, id in
-                // Opening a character's conversation shows what it said, so its
-                // missed call can go.
-                if let id { narrator?.clearMissedCall(from: id) }
-                #if os(iOS)
-                // Nor its notifications.
-                if let id { PushPermission.removeDelivered(about: id) }
-                #endif
-            }
-            .task(id: router?.pending) {
-                await followTappedNotification()
-            }
-            .task(id: router?.opening) {
-                await followOpening()
-            }
-            // Siri, Shortcuts and Spotlight opening a character's conversation.
-            // Not on macOS, where the intent's own `perform()` opens it.
-            #if !os(macOS)
-            .onAppIntentExecution(OpenAgentIntent.self) { intent in
-                router?.open(session: intent.target.id)
-            }
-            #endif
-            .onChange(of: speakers) { _, speakers in
-                narrator?.listen(to: speakers, inEarshot: world?.residentsInEarshot() ?? [])
+            .onChange(of: model.speakers) { _, speakers in
+                model.narrator.listen(to: speakers, inEarshot: world?.residentsInEarshot() ?? [])
             }
             // Again for another server, or once its access token is in.
             .task(id: [server.serverURL?.absoluteString, server.accessToken]) {
@@ -224,7 +193,7 @@ struct WorldView: View {
     private var lotWithPanels: some View {
         placingOnLot
             .overlay(alignment: .top) {
-                SessionStatusBar(showsSettings: $showsSettings, showsLog: $showsLog)
+                SessionStatusBar(showsSettings: Bindable(model).showsSettings, showsLog: Bindable(model).showsLog)
                     // Kept clear of the panels at the top left on both sides, so
                     // it stays centred; on a narrow screen, only on the left, so
                     // it has the room to the right of them.
@@ -249,10 +218,10 @@ struct WorldView: View {
                 .padding()
             }
             .overlay(alignment: .bottom) {
-                AgentPanel(selectedID: $selectedID)
+                AgentPanel(selectedID: selectedID)
                     .environment(placing)
                     .environment(\.shirts, shirts)
-                    .environment(\.narrator, narrator)
+                    .environment(\.narrator, model.narrator)
                     .padding()
             }
     }
@@ -266,46 +235,14 @@ struct WorldView: View {
         #endif
     }
 
-    /// Opens the conversation a tapped notification is about, at its reply,
-    /// as picking an entry in the log does, once the server has listed that
-    /// character: on a cold launch that waits for the connection, for ten
-    /// seconds at most. A notification from another server than this one
-    /// opens the app as it is, since that character may not be here.
-    private func followTappedNotification() async {
-        guard let router, let route = router.pending else { return }
-        guard registration?.isFromThisServer(route) == true else {
-            router.pending = nil
-            return
-        }
-        for _ in 0..<100 where server.session(route.session) == nil {
-            try? await Task.sleep(for: .milliseconds(100))
-            if Task.isCancelled { return }
-        }
-        router.pending = nil
-        guard server.session(route.session) != nil else { return }
-        selectedID = route.session
-        panelIsExpanded = true
-        router.reply = route.message.map { AppRouter.Reply(session: route.session, message: $0) }
-    }
-
-    /// Opens the conversation an intent asked for, once the server has listed
-    /// that character: on a cold launch that waits for the connection, for ten
-    /// seconds at most.
-    private func followOpening() async {
-        guard let router, let opening = router.opening else { return }
-        for _ in 0..<100 where server.session(opening.session) == nil {
-            try? await Task.sleep(for: .milliseconds(100))
-            if Task.isCancelled { return }
-        }
-        router.opening = nil
-        guard server.session(opening.session) != nil else { return }
-        selectedID = opening.session
-        panelIsExpanded = true
-    }
-
-    /// The character you are talking to.
+    /// The character you are talking to. Nobody picked means the first one.
     private var selected: AgentSession? {
-        server.session(selectedBy: selectedID)
+        server.session(selectedBy: model.selectedID)
+    }
+
+    /// Who you're talking to, for the agent panel to show and change.
+    private var selectedID: Binding<String?> {
+        Binding(get: { model.selectedID }, set: { model.select($0) })
     }
 
     /// What the lot shows of each session.
@@ -316,9 +253,9 @@ struct WorldView: View {
                 name: session.name,
                 color: session.color,
                 // It stays at its desk until you've heard it out.
-                isAtWork: session.isOnTheJob || narrator?.hasSomethingToSay(session.id) == true,
+                isAtWork: session.isOnTheJob || model.narrator.hasSomethingToSay(session.id),
                 isWaitingForYou: session.isWaitingForYou,
-                isCalling: narrator?.isCalling(session.id) == true,
+                isCalling: model.narrator.isCalling(session.id),
                 subagents: session.subagents.map(\.id),
                 lastSaid: session.transcript.last(where: { $0.kind == .agent }).map { OfficePlan.whiteboardText($0.text) },
                 // Only while it works; otherwise the screen just glows.
@@ -329,28 +266,11 @@ struct WorldView: View {
 
     // MARK: Voices
 
-    /// What each character has said lately, and whether it's still on the
-    /// job, for the narrator. Only what it said since you came: what it did
-    /// while you were away, or while finishing a job it had before, is left
-    /// out of `newMessages`, and only goes to the log. A job it finished
-    /// while you were away is a missed call.
-    private var speakers: [Narrator.Speaker] {
-        server.sessions.map {
-            Narrator.Speaker(
-                id: $0.id, name: $0.name, messages: $0.newMessages, isWorking: $0.isOnTheJob,
-                finishedWhileAway: $0.finishedWhileAway
-            )
-        }
-    }
-
     /// Keeps an ear on who is close enough to hear, as you and the
     /// characters walk about, so a character you walk away from stops
-    /// talking, and calls you with the rest once its job is done. Its calls
-    /// go in the log too, and which replies you have heard is kept between
-    /// launches, for missed calls.
+    /// talking, and calls you with the rest once its job is done.
     private func keepEarshot() async {
-        let narrator = Narrator(engine: voices, log: server.log, heardStore: UserDefaultsHeardRepliesStore())
-        self.narrator = narrator
+        let narrator = model.narrator
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(250))
             narrator.listenerMoved(inEarshot: world?.residentsInEarshot() ?? [])
@@ -368,7 +288,7 @@ struct WorldView: View {
             .targetedToAnyEntity()
             .onEnded { value in
                 if let id = world?.residentID(of: value.entity) {
-                    selectedID = id
+                    model.select(id)
                 } else if let blueprint = world?.blueprint(of: value.entity) {
                     tappedBlueprint = blueprint
                 } else if placing.placement != nil, let tile = world?.tile(of: value.entity) {
@@ -490,7 +410,10 @@ extension NSEvent {
 #endif
 
 #Preview {
+    let server = ServerConnection(serverURLStore: InMemoryServerURLStore())
+    let voices = Voices()
     WorldView()
-        .environment(ServerConnection(serverURLStore: InMemoryServerURLStore()))
-        .environment(Voices())
+        .environment(server)
+        .environment(AppModel(server: server, speechEngine: voices))
+        .environment(voices)
 }

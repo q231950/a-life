@@ -1,0 +1,31 @@
+import ALifeAPI
+@_spi(Fakes) import ALifeClient
+import Foundation
+
+/// A `ServerConnection` with characters in it and no server behind it, for
+/// tests and previews only. Nothing it is asked to do reaches a network:
+/// sending a message, say, only sets the session's `lastError`.
+@MainActor
+public enum FakeServer {
+    /// A live connection to no server, with `sessions` in it, each as its
+    /// own `AgentSession`.
+    public static func connection(
+        with sessions: [SessionState] = SampleCharacters.all,
+        usage: Usage = Usage()
+    ) -> ServerConnection {
+        let server = ServerConnection(
+            serverURLStore: InMemoryServerURLStore(),
+            accessTokenStore: InMemoryAccessTokenStore(),
+            logSeenStore: InMemoryLogSeenStore()
+        )
+        server.show(sessions, usage: usage)
+        return server
+    }
+
+    /// Puts `sessions` on `server` as if it had reconnected and found them:
+    /// characters still there keep their `AgentSession`, and are brought up
+    /// to date.
+    public static func show(_ sessions: [SessionState], on server: ServerConnection, usage: Usage = Usage()) {
+        server.show(sessions, usage: usage)
+    }
+}

@@ -9,7 +9,7 @@ import UserNotifications
 /// launches, so a tap that launched the app isn't missed.
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    /// Where a tapped notification leads, for `WorldView` to follow.
+    /// Where a tapped notification leads, for `RouterFollowing` to follow.
     let router = AppRouter.shared
     private weak var server: ServerConnection?
     private var registration: PushRegistration?
@@ -246,6 +246,14 @@ enum PushPermission {
                 center.removeDeliveredNotifications(withIdentifiers: ids)
             }
         }
+    }
+}
+
+/// Takes a character's notifications out of Notification Centre once you
+/// open its conversation, for `AppModel`.
+struct DeliveredNotifications: NotificationClearing {
+    func clearNotifications(about sessionID: String) {
+        PushPermission.removeDelivered(about: sessionID)
     }
 }
 #endif

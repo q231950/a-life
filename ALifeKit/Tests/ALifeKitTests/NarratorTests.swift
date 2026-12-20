@@ -1,3 +1,4 @@
+import ALifeFakes
 import XCTest
 @testable import ALifeClient
 
@@ -7,28 +8,7 @@ import XCTest
 final class NarratorTests: XCTestCase {
     /// Says nothing: writes each line down, and finishes it when told to,
     /// or when stopped.
-    private final class Notebook: SpeechEngine {
-        var said: [(text: String, voice: Int)] = []
-        var stops = 0
-        private var saying: CheckedContinuation<Void, Never>?
-
-        var isSaying: Bool { saying != nil }
-
-        func say(_ text: String, voice: Int) async {
-            said.append((text, voice))
-            await withCheckedContinuation { saying = $0 }
-        }
-
-        func stop() {
-            stops += 1
-            finishLine()
-        }
-
-        func finishLine() {
-            saying?.resume()
-            saying = nil
-        }
-    }
+    private typealias Notebook = RecordingSpeechEngine
 
     private func wait(
         for description: String,

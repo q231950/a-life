@@ -6,8 +6,8 @@ import Observation
 /// and an "open" intent from Siri, Shortcuts or Spotlight (a character's
 /// conversation). The app delegate and the intents hand it the request,
 /// whether the app was open, in the background or launched by it, and
-/// `WorldView` follows it once that character is on the lot. Only the iPhone
-/// and iPad app gets notifications.
+/// `RouterFollowing` follows it once the server has listed that character.
+/// Only the iPhone and iPad app gets notifications.
 @MainActor
 @Observable
 final class AppRouter {

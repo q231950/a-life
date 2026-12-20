@@ -47,7 +47,7 @@ struct SessionStatusBar: View {
     }
 
     /// How many of the log's entries you haven't seen.
-    private var unseen: Int { server.log.unseenWhileAway.count }
+    private var unseen: Int { server.log.unseenWhileAwayCount }
     private var waiting: [String] { server.sessions.filter { $0.isWaitingForYou }.map { $0.name } }
     private var working: [String] { server.sessions.filter { $0.status == .running }.map { $0.name } }
     /// Who is waiting for the usage limit to reset, and when the first is back.
@@ -155,13 +155,15 @@ struct AgentPanel: View {
     /// Answers a character's call, or calls it back: shows its conversation
     /// and plays what you missed in its voice.
     private func take(callFrom id: String) {
+        // Taken before its conversation opens, which would clear a missed
+        // call before it could be called back.
+        narrator?.take(callFrom: id)
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             selectedID = id
             isExpanded = true
         }
-        narrator?.take(callFrom: id)
     }
 
     @Environment(\.narrator) private var narrator
@@ -521,7 +523,7 @@ private struct CharacterButtons: View {
                             .fill(session.statusColor)
                             .frame(width: 8, height: 8)
                         Text(session.name)
-                        if narrator?.hasMissedCall(session.id) == true {
+                        if narrator?.callState(for: session.id).hasMissedCall == true {
                             Image(systemName: "phone.arrow.down.left.fill")
                                 .foregroundStyle(.red)
                                 .accessibilityLabel("Missed call")
@@ -1231,47 +1233,11 @@ extension ApprovalOutcome {
     }
 }
 
-extension ServerConnection {
-    /// The session with `id`, or the first one if there's no such session.
-    func session(selectedBy id: String?) -> AgentSession? {
-        sessions.first { $0.id == id } ?? sessions.first
-    }
-
-    /// Everyone you can talk to, in alphabetical order of their names, each
-    /// with its slot, its place in the server's order, which its room and
-    /// shirt still go by.
-    var sessionsByName: [(slot: Int, session: AgentSession)] {
-        sessions.enumerated()
-            .map { (slot: $0.offset, session: $0.element) }
-            .sorted { $0.session.name.localizedStandardCompare($1.session.name) == .orderedAscending }
-    }
-}
-
 extension AgentSession {
-    /// Working, or waiting for you in the middle of its work.
-    var isOnTheJob: Bool { status == .running || isWaitingForYou }
-
-    var statusText: String {
-        if isWaitingForYou { return "Waiting for you" }
-        switch status {
-        case .running: return activity.map { "Working: \($0)" } ?? "Working"
-        case .terminated: return "Session ended"
-        default:
-            if let resumesAt { return "Back at \(resumesAt.formatted(date: .omitted, time: .shortened))" }
-            return stopReason == .interrupted ? "Stopped" : "Idle"
-        }
-    }
-
+    /// The status's colour: orange while it waits for you, green while it
+    /// works, and plain otherwise, paused by the usage limit too.
     var statusColor: Color {
         if isWaitingForYou { return .orange }
         return status == .running ? .green : .secondary
-    }
-
-    /// A symbol for the status, for menus, where the symbol is drawn in the
-    /// character's shirt colour rather than the status's.
-    var statusSymbol: String {
-        if isWaitingForYou { return "exclamationmark.circle.fill" }
-        if resumesAt != nil { return "hourglass.circle" }
-        return status == .running ? "circle.fill" : "circle"
     }
 }
