@@ -27,7 +27,7 @@ final class HelperRosterTests: XCTestCase {
 
     // MARK: Order
 
-    func testHelpersAreListedInTheOrderTheyWentAndANewOneAtTheEnd() {
+    func testHelpersAreListedInTheOrderTheyWentAndANewOneAtTheEnd() async {
         let builder = AgentSession.character(
             "builder", "Builder", started, running,
             call("h1", "Measure the north corner"), sendOff("h1", "Measure the north corner"),
@@ -40,7 +40,7 @@ final class HelperRosterTests: XCTestCase {
         XCTAssertEqual(builder.helpers.ids, ["h1", "h2", "h3"])
     }
 
-    func testOneComingBackKeepsItsPlaceAndTurnsBack() {
+    func testOneComingBackKeepsItsPlaceAndTurnsBack() async {
         let builder = AgentSession.character(
             "builder", "Builder", started, running,
             call("h1", "Measure"), sendOff("h1", "Measure"),
@@ -53,7 +53,7 @@ final class HelperRosterTests: XCTestCase {
         XCTAssertEqual(builder.helpers.helper("h2")?.isOut, false)
     }
 
-    func testAnAgentAndAnOlderTaskCallBothCount() {
+    func testAnAgentAndAnOlderTaskCallBothCount() async {
         let builder = AgentSession.character(
             "builder", "Builder", started, running,
             call("h1", "Measure"), call("h2", "Search", tool: "Task"), call("t1", "swift test", tool: "Bash")
@@ -62,7 +62,7 @@ final class HelperRosterTests: XCTestCase {
         XCTAssertTrue(builder.helpers.all.allSatisfy(\.isInConversation))
     }
 
-    func testACallThatBecameARequestCountsByItsToolUse() {
+    func testACallThatBecameARequestCountsByItsToolUse() async {
         let request = Approval(id: "p1", toolName: "Agent", input: "Measure the north corner", toolUseID: "h1")
         let builder = AgentSession.character("builder", "Builder", started, running, call("h1", "Measure the north corner"), .approvalRequested(request))
         XCTAssertEqual(builder.helpers.ids, ["h1"])
@@ -72,7 +72,7 @@ final class HelperRosterTests: XCTestCase {
         XCTAssertEqual(asking.helpers.helper("h1")?.isOut, false)
     }
 
-    func testAHelperWithNoCallInTheConversationIsListedOnceAndKeptOnceBack() {
+    func testAHelperWithNoCallInTheConversationIsListedOnceAndKeptOnceBack() async {
         // A helper's own helper, or the dummy backend's.
         let builder = AgentSession.character("builder", "Builder", started, running, sendOff("d1", "Measure the north corner"))
         XCTAssertEqual(builder.helpers.ids, ["d1"])
@@ -83,14 +83,14 @@ final class HelperRosterTests: XCTestCase {
         XCTAssertEqual(builder.helpers.helper("d1")?.isOut, false)
     }
 
-    func testTheCallAndTheHelperGoingAreOneHelper() {
+    func testTheCallAndTheHelperGoingAreOneHelper() async {
         let builder = AgentSession.character("builder", "Builder", started, running, call("h1", "Measure"), sendOff("h1", "Measure the north corner"))
         XCTAssertEqual(builder.helpers.ids, ["h1"])
         XCTAssertEqual(builder.helpers.helper("h1")?.task, "Measure the north corner")
         XCTAssertEqual(builder.helpers.helper("h1")?.isInConversation, true)
     }
 
-    func testTheCountOutIsAlwaysTheHelpersOut() {
+    func testTheCountOutIsAlwaysTheHelpersOut() async {
         let builder = AgentSession.character("builder", "Builder", started, running)
         let steps = [
             call("h1", "Measure"), sendOff("h1", "Measure"), sendOff("d1", "Look"), call("h2", "Search"),
@@ -105,7 +105,7 @@ final class HelperRosterTests: XCTestCase {
 
     // MARK: Times
 
-    func testTimesComeFromTheEvents() {
+    func testTimesComeFromTheEvents() async {
         let sent = Date(timeIntervalSince1970: 1_800_000_000)
         let returned = sent.addingTimeInterval(420)
         let builder = AgentSession.character("builder", "Builder", started, running)
@@ -117,7 +117,7 @@ final class HelperRosterTests: XCTestCase {
         XCTAssertEqual(helper?.cameBackAt, returned)
     }
 
-    func testASnapshotHasNoTimesButKeepsThoseSeen() {
+    func testASnapshotHasNoTimesButKeepsThoseSeen() async {
         let sent = Date(timeIntervalSince1970: 1_800_000_000)
         let builder = AgentSession.character("builder", "Builder", started, running)
         builder.happen(call("h1", "Measure"), at: sent)
@@ -134,7 +134,7 @@ final class HelperRosterTests: XCTestCase {
         XCTAssertNil(builder.helpers.helper("h2")?.cameBackAt)
     }
 
-    func testASnapshotListsTheConversationsHelpersThenThoseOut() {
+    func testASnapshotListsTheConversationsHelpersThenThoseOut() async {
         var snapshot = SessionState(id: "builder", name: "Builder")
         let events = [started, running, sendOff("d1", "Look about"), call("h1", "Measure"), sendOff("h1", "Measure"), call("h2", "Search")]
         for (index, event) in events.enumerated() {
@@ -147,7 +147,7 @@ final class HelperRosterTests: XCTestCase {
         XCTAssertEqual(builder.helpers.outCount, 2)
     }
 
-    func testStartingOverEmptiesIt() {
+    func testStartingOverEmptiesIt() async {
         let builder = AgentSession.character("builder", "Builder", started, running, call("h1", "Measure"), sendOff("h1", "Measure"))
         builder.happen(.conversationStarted(conversationID: "c2"))
         XCTAssertEqual(builder.helpers.ids, [])
@@ -157,11 +157,11 @@ final class HelperRosterTests: XCTestCase {
 
     // MARK: What opens
 
-    func testNothingOpensWithNoHelpers() {
+    func testNothingOpensWithNoHelpers() async {
         XCTAssertNil(AgentSession.character("builder", "Builder", started, running).helpers.start)
     }
 
-    func testExactlyOneOutOpensStraightToIt() {
+    func testExactlyOneOutOpensStraightToIt() async {
         let alone = AgentSession.character("builder", "Builder", started, running, call("h1", "Measure"), sendOff("h1", "Measure"))
         XCTAssertEqual(alone.helpers.start, .helper(id: "h1", overPicker: false))
         // Over the list, with a way back to those back.
@@ -173,12 +173,12 @@ final class HelperRosterTests: XCTestCase {
         XCTAssertEqual(withOthers.helpers.start, .helper(id: "h2", overPicker: true))
     }
 
-    func testNoneOutAndOneBackOpensStraightToIt() {
+    func testNoneOutAndOneBackOpensStraightToIt() async {
         let builder = AgentSession.character("builder", "Builder", started, running, call("h1", "Measure"), sendOff("h1", "Measure"), back("h1"))
         XCTAssertEqual(builder.helpers.start, .helper(id: "h1", overPicker: false))
     }
 
-    func testSeveralOutOrSeveralBackOpensTheList() {
+    func testSeveralOutOrSeveralBackOpensTheList() async {
         let twoOut = AgentSession.character(
             "builder", "Builder", started, running,
             call("h1", "Measure"), sendOff("h1", "Measure"), call("h2", "Search"), sendOff("h2", "Search")

@@ -46,12 +46,12 @@ final class AppModelTests: XCTestCase {
         }, inEarshot: [])
     }
 
-    func testNobodyIsPickedAtFirst() {
+    func testNobodyIsPickedAtFirst() async {
         let (model, _) = makeModel()
         XCTAssertNil(model.selectedID)
     }
 
-    func testSelectingClearsThatCharactersMissedCallAndNotificationsAndNobodyElses() {
+    func testSelectingClearsThatCharactersMissedCallAndNotificationsAndNobodyElses() async {
         let (model, notifications) = makeModel()
         leaveMissedCalls(from: ["builder", "gardener"], on: model.narrator)
         XCTAssertTrue(model.narrator.hasMissedCall("builder"))
@@ -62,7 +62,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(notifications.cleared, ["builder"])
     }
 
-    func testNilStaysNobody() {
+    func testNilStaysNobody() async {
         let (model, notifications) = makeModel()
         model.select("builder")
         model.select(nil)
@@ -92,7 +92,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(notifications.cleared, ["builder"])
     }
 
-    func testSelectingAndWhatIsOpenDontTellEachOther() {
+    func testSelectingAndWhatIsOpenDontTellEachOther() async {
         let (model, _) = makeModel()
         XCTAssertFalse(notifies({ _ = model.showsSettings; _ = model.showsLog }, when: { model.select("builder") }))
         XCTAssertFalse(notifies({ _ = model.selectedID }, when: { model.showsLog = true }))

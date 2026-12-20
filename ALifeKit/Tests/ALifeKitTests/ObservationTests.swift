@@ -44,7 +44,7 @@ final class ObservationTests: XCTestCase {
 
     // MARK: A session
 
-    func testAContextChangeOnlyTellsThoseReadingTheContext() {
+    func testAContextChangeOnlyTellsThoseReadingTheContext() async {
         let ada = AgentSession.character("ada", "Ada", started, running)
         let context = SessionEvent.contextChanged(SessionContext(usedTokens: 84_000))
         XCTAssertFalse(notifies({ _ = ada.status }, when: { ada.happen(context) }))
@@ -53,20 +53,20 @@ final class ObservationTests: XCTestCase {
         XCTAssertTrue(notifies({ _ = ada.context }, when: { ada.happen(.contextChanged(SessionContext(usedTokens: 87_000))) }))
     }
 
-    func testAnActivityChangeDoesntTellThoseReadingTheConversation() {
+    func testAnActivityChangeDoesntTellThoseReadingTheConversation() async {
         let ada = AgentSession.character("ada", "Ada", started, running)
         XCTAssertFalse(notifies({ _ = ada.conversation }, when: { ada.happen(.activityChanged("Bash")) }))
         XCTAssertTrue(notifies({ _ = ada.activity }, when: { ada.happen(.activityChanged("Edit")) }))
     }
 
-    func testAMessageDoesntTellThoseReadingTheStatus() {
+    func testAMessageDoesntTellThoseReadingTheStatus() async {
         let ada = AgentSession.character("ada", "Ada", started, running)
         let message = SessionEvent.message(Message(kind: .agent, speaker: "Ada", text: "Halfway there."))
         XCTAssertFalse(notifies({ _ = ada.status; _ = ada.statusText }, when: { ada.happen(message) }))
         XCTAssertTrue(notifies({ _ = ada.conversation }, when: { ada.happen(.message(Message(kind: .agent, speaker: "Ada", text: "Done."))) }))
     }
 
-    func testTheSameStatusAgainTellsNobody() {
+    func testTheSameStatusAgainTellsNobody() async {
         let ada = AgentSession.character("ada", "Ada", started, running)
         XCTAssertFalse(notifies({
             _ = ada.status
@@ -77,7 +77,7 @@ final class ObservationTests: XCTestCase {
         }, when: { ada.happen(running) }))
     }
 
-    func testASnapshotLikeWhatIsThereTellsNobody() {
+    func testASnapshotLikeWhatIsThereTellsNobody() async {
         let ada = AgentSession.character("ada", "Ada", started, running, .statusChanged(.idle, stopReason: .endTurn))
         ada.catchUp(to: ada.state)
         XCTAssertFalse(notifies({
@@ -89,7 +89,7 @@ final class ObservationTests: XCTestCase {
         }, when: { ada.catchUp(to: ada.state) }))
     }
 
-    func testOnlyTheHelperComingBackIsTold() {
+    func testOnlyTheHelperComingBackIsTold() async {
         let ada = AgentSession.character(
             "ada", "Ada", started, running,
             .subagentStarted(Subagent(id: "h1", task: "Measure")), .subagentStarted(Subagent(id: "h2", task: "Search"))
@@ -150,7 +150,7 @@ final class ObservationTests: XCTestCase {
         XCTAssertEqual(server.cast.waitingCount, 2)
     }
 
-    func testReconnectingToTheSameCharactersDoesntTellThoseReadingTheSessions() {
+    func testReconnectingToTheSameCharactersDoesntTellThoseReadingTheSessions() async {
         let server = FakeServer.connection()
         XCTAssertFalse(notifies({ _ = server.sessions; _ = server.sessionsByName }, when: {
             FakeServer.show(SampleCharacters.all, on: server)
@@ -162,7 +162,7 @@ final class ObservationTests: XCTestCase {
 
     // MARK: Calls and the log
 
-    func testOneCharactersCallDoesntTellThoseReadingAnothers() {
+    func testOneCharactersCallDoesntTellThoseReadingAnothers() async {
         let narrator = Narrator(engine: RecordingSpeechEngine())
         let builder = narrator.callState(for: "builder")
         let gardener = narrator.callState(for: "gardener")
@@ -177,7 +177,7 @@ final class ObservationTests: XCTestCase {
         XCTAssertFalse(builder.hasMissedCall)
     }
 
-    func testTheLogsBadgeIsOnlyToldWhenItsCountChanges() {
+    func testTheLogsBadgeIsOnlyToldWhenItsCountChanges() async {
         let log = EventLog(seenStore: InMemoryLogSeenStore())
         XCTAssertFalse(notifies({ _ = log.unseenWhileAwayCount }, when: {
             log.record(.reply, "Halfway there.", sessionID: "ada", name: "Ada")

@@ -414,7 +414,7 @@ final class ServerConnectionTests: XCTestCase {
         server.disconnect()
     }
 
-    func testOffersTheVoiceModelAtTheServersAddress() {
+    func testOffersTheVoiceModelAtTheServersAddress() async {
         let (server, _) = makeConnection(url: URL(string: "https://my-mac.example.ts.net"))
         XCTAssertEqual(server.voiceModelURL?.absoluteString, "https://my-mac.example.ts.net/v1/voice/")
         XCTAssertEqual(server.voiceModelURL?.appending(path: "voices/Sir Bramwell.safetensors").path, "/v1/voice/voices/Sir Bramwell.safetensors")

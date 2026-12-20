@@ -28,7 +28,7 @@ final class NarratorTests: XCTestCase {
 
     // MARK: Earshot
 
-    func testYouHearACharacterAFewTilesAway() {
+    func testYouHearACharacterAFewTilesAway() async {
         XCTAssertTrue(Earshot.contains(listener: (x: 0, z: 0), speaker: (x: 0, z: 0)))
         XCTAssertTrue(Earshot.contains(listener: (x: 0, z: 0), speaker: (x: 2, z: 2))) // about 2.8 tiles
         XCTAssertTrue(Earshot.contains(listener: (x: 10, z: 10), speaker: (x: 10, z: 7)))
@@ -107,7 +107,7 @@ final class NarratorTests: XCTestCase {
 
     // MARK: Calls
 
-    func testLinesYouMissedTurnIntoACallWhenTheJobEnds() {
+    func testLinesYouMissedTurnIntoACallWhenTheJobEnds() async {
         let narrator = Narrator(engine: Notebook())
         let said = [agent("1", "Planting."), agent("2", "**Done**.")]
         narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: Array(said.prefix(1)), isWorking: true)], inEarshot: [])
@@ -150,7 +150,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertFalse(narrator.hasSomethingToSay("gardener"))
     }
 
-    func testEachCallIsWrittenDownInTheLog() {
+    func testEachCallIsWrittenDownInTheLog() async {
         let log = EventLog(seenStore: InMemoryLogSeenStore())
         let narrator = Narrator(engine: Notebook(), log: log)
         let working = Narrator.Speaker(id: "gardener", name: "Gardener", messages: [agent("1", "Planting.")], isWorking: true)
@@ -300,7 +300,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertEqual(narrator.callInProgress, "builder")
     }
 
-    func testSeveralCallsQueueOneForEachCharacter() {
+    func testSeveralCallsQueueOneForEachCharacter() async {
         let narrator = Narrator(engine: Notebook())
         let builder = Narrator.Speaker(id: "builder", messages: [agent("b1", "Bricks.")], isWorking: true)
         let gardener = Narrator.Speaker(id: "gardener", messages: [agent("g1", "Roses.")])
@@ -344,7 +344,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertEqual(log.entries.first?.isWhileAway, true)
     }
 
-    func testOneMissedCallForEachCharacterThatFinished() {
+    func testOneMissedCallForEachCharacterThatFinished() async {
         let narrator = Narrator(engine: Notebook())
         let builder = Narrator.Speaker(id: "builder", messages: [], finishedWhileAway: [agent("b1", "Bricks."), agent("b2", "Mortar.")])
         let gardener = Narrator.Speaker(id: "gardener", messages: [], finishedWhileAway: [agent("g1", "Roses.")])
@@ -376,7 +376,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertTrue(narrator.calls.isEmpty)
     }
 
-    func testOpeningTheConversationClearsTheMissedCallForGood() {
+    func testOpeningTheConversationClearsTheMissedCallForGood() async {
         let store = InMemoryHeardRepliesStore()
         let narrator = Narrator(engine: Notebook(), heardStore: store)
         let gardener = Narrator.Speaker(id: "gardener", messages: [], finishedWhileAway: [agent("1", "Roses.")])
@@ -393,7 +393,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertTrue(nextLaunch.calls.isEmpty)
     }
 
-    func testClearingAMissedCallLeavesOneRinging() {
+    func testClearingAMissedCallLeavesOneRinging() async {
         let narrator = Narrator(engine: Notebook())
         narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("1", "Roses.")])], inEarshot: [])
         narrator.clearMissedCall(from: "gardener")
@@ -415,7 +415,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertTrue(nextLaunch.calls.isEmpty)
     }
 
-    func testACallLeftRingingIsAMissedCallNextTime() {
+    func testACallLeftRingingIsAMissedCallNextTime() async {
         let store = InMemoryHeardRepliesStore()
         let narrator = Narrator(engine: Notebook(), heardStore: store)
         let done = agent("1", "Roses.")
@@ -455,7 +455,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertTrue(nextLaunch.calls.isEmpty)
     }
 
-    func testDecliningACallKeepsWhatYouMissOfTheNextJob() {
+    func testDecliningACallKeepsWhatYouMissOfTheNextJob() async {
         let narrator = Narrator(engine: Notebook())
         let first = [agent("1", "Roses.")]
         narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: first)], inEarshot: [])
@@ -469,7 +469,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertTrue(narrator.isCalling("gardener"))
     }
 
-    func testDecliningAMissedCallShowsTheNextOne() {
+    func testDecliningAMissedCallShowsTheNextOne() async {
         let store = InMemoryHeardRepliesStore()
         let narrator = Narrator(engine: Notebook(), heardStore: store)
         let builder = Narrator.Speaker(id: "builder", messages: [], finishedWhileAway: [agent("b1", "Bricks.")])
@@ -485,7 +485,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertEqual(nextLaunch.missedCalls.map(\.speakerID), ["gardener"])
     }
 
-    func testDecliningWhenNoOneCallsDoesNothing() {
+    func testDecliningWhenNoOneCallsDoesNothing() async {
         let store = InMemoryHeardRepliesStore()
         let narrator = Narrator(engine: Notebook(), heardStore: store)
         narrator.decline(callFrom: "gardener")
@@ -495,7 +495,7 @@ final class NarratorTests: XCTestCase {
 
     // MARK: How it sounds
 
-    func testMarkdownIsReadAsProse() {
+    func testMarkdownIsReadAsProse() async {
         let markdown = """
         ## Done
 
@@ -521,7 +521,7 @@ final class NarratorTests: XCTestCase {
         )
     }
 
-    func testAMessageThatIsAllCodeSaysNothing() {
+    func testAMessageThatIsAllCodeSaysNothing() async {
         XCTAssertEqual(SpokenText.from("```swift\nlet x = 1\n```"), "")
     }
 }

@@ -81,7 +81,7 @@ final class AccessTokenTests: XCTestCase {
         XCTAssertNil(StubServer.requests.last?.authorization)
     }
 
-    func testTheVoiceModelIsFetchedWithTheTokenToo() {
+    func testTheVoiceModelIsFetchedWithTheTokenToo() async {
         let client = ALifeServerClient(baseURL: stub, token: "s3cret")
         let request = client.voiceModelRequest("voices/Sir Bramwell.safetensors")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer s3cret")

@@ -24,7 +24,7 @@ final class CastTests: XCTestCase {
 
     // MARK: Which section
 
-    func testRunningWaitingForYouAndPausedByTheUsageLimitAreWorking() {
+    func testRunningWaitingForYouAndPausedByTheUsageLimitAreWorking() async {
         let sessions = [
             AgentSession.character("ada", "Ada", started, running),
             .character("builder", "Builder", started, running, asking, stoppedToAsk),
@@ -36,7 +36,7 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(cast.idle, [])
     }
 
-    func testDoneStoppedNeverStartedUnknownAndEndedAreIdle() {
+    func testDoneStoppedNeverStartedUnknownAndEndedAreIdle() async {
         let sessions = [
             AgentSession.character("ada", "Ada", started, running, done),
             .character("builder", "Builder", started, running, .statusChanged(.idle, stopReason: .interrupted)),
@@ -52,7 +52,7 @@ final class CastTests: XCTestCase {
 
     // MARK: The usage limit
 
-    func testRunningIntoTheUsageLimitAndItResettingDontMoveAnyone() {
+    func testRunningIntoTheUsageLimitAndItResettingDontMoveAnyone() async {
         let ada = AgentSession.character("ada", "Ada", started, running)
         let sessions = [ada, .character("builder", "Builder", started, running), .character("cat", "Cat", started, running)]
         let cast = cast(sessions)
@@ -65,7 +65,7 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(cast.working, before)
     }
 
-    func testAPausedCharacterIsNeverWaitingForYou() {
+    func testAPausedCharacterIsNeverWaitingForYou() async {
         let ada = AgentSession.character("ada", "Ada", started, running, paused)
         XCTAssertFalse(ada.autoApprove)
         let cast = cast([ada])
@@ -74,7 +74,7 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(cast.waitingCount, 0)
     }
 
-    func testStoppingStartingOverOrFinishingMovesAPausedCharacterToIdleInItsPlace() {
+    func testStoppingStartingOverOrFinishingMovesAPausedCharacterToIdleInItsPlace() async {
         for ending in [SessionEvent.statusChanged(.idle, stopReason: .interrupted), .conversationStarted(conversationID: "c2"), done] {
             let ada = AgentSession.character("ada", "Ada", started, running)
             let builder = AgentSession.character("builder", "Builder", started, running, paused)
@@ -88,7 +88,7 @@ final class CastTests: XCTestCase {
         }
     }
 
-    func testAPausedCharacterSentAMessageStaysPut() {
+    func testAPausedCharacterSentAMessageStaysPut() async {
         let ada = AgentSession.character("ada", "Ada", started, running, paused)
         let sessions = [ada, .character("builder", "Builder", started, running)]
         let cast = cast(sessions)
@@ -100,7 +100,7 @@ final class CastTests: XCTestCase {
 
     // MARK: Order
 
-    func testEachSectionIsAlphabeticalWithTheSlotBreakingATie() {
+    func testEachSectionIsAlphabeticalWithTheSlotBreakingATie() async {
         let sessions = [
             AgentSession.character("engineer-2", "Engineer II", started, running),
             .character("engineer", "Engineer", started, running),
@@ -116,7 +116,7 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(cast.idle, ["ada", "cat", "zoe"])
     }
 
-    func testWaitingForYouDoesntChangeTheOrder() {
+    func testWaitingForYouDoesntChangeTheOrder() async {
         let builder = AgentSession.character("builder", "Builder", started, running)
         let sessions = [AgentSession.character("ada", "Ada", started, running), builder, .character("cat", "Cat", started, running)]
         let cast = cast(sessions)
@@ -133,7 +133,7 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(cast.waiting, [])
     }
 
-    func testTurningAutoApproveOnWhileWaitingKeepsItWorkingAndTakesItOutOfWaiting() {
+    func testTurningAutoApproveOnWhileWaitingKeepsItWorkingAndTakesItOutOfWaiting() async {
         let builder = AgentSession.character("builder", "Builder", started, running, asking, stoppedToAsk)
         let cast = cast([builder])
         XCTAssertEqual(cast.waiting, ["builder"])
@@ -145,7 +145,7 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(cast.waitingCount, 0)
     }
 
-    func testMessagesActivityAndHelpersDontChangeEitherSection() {
+    func testMessagesActivityAndHelpersDontChangeEitherSection() async {
         let ada = AgentSession.character("ada", "Ada", started, running)
         let cat = AgentSession.character("cat", "Cat", started, running, done)
         let sessions = [ada, AgentSession.character("builder", "Builder"), cat]
@@ -161,7 +161,7 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(cast.idle, idle)
     }
 
-    func testStartingAndFinishingWorkMoveACharacterToItsAlphabeticalPlace() {
+    func testStartingAndFinishingWorkMoveACharacterToItsAlphabeticalPlace() async {
         let builder = AgentSession.character("builder", "Builder", started, done)
         let sessions = [AgentSession.character("ada", "Ada", started, running), builder, .character("cat", "Cat", started, running), .character("dot", "Dot")]
         let cast = cast(sessions)
@@ -177,7 +177,7 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(cast.idle, ["builder", "dot"])
     }
 
-    func testWaitingIsInTheSameOrderAsTheSections() {
+    func testWaitingIsInTheSameOrderAsTheSections() async {
         let sessions = [
             AgentSession.character("zoe", "Zoe", started, running, asking, stoppedToAsk),
             .character("ada", "Ada", started, running, asking, stoppedToAsk),
@@ -201,7 +201,7 @@ final class CastTests: XCTestCase {
 
     // MARK: Status
 
-    func testWhatTheStatusSays() {
+    func testWhatTheStatusSays() async {
         XCTAssertEqual(AgentSession.character("a", "A", started, running).statusText, "Working")
         XCTAssertEqual(AgentSession.character("a", "A", started, running, .activityChanged("Bash")).statusText, "Working: Bash")
         XCTAssertEqual(AgentSession.character("a", "A", started, running, asking, stoppedToAsk).statusText, "Waiting for you")
@@ -218,7 +218,7 @@ final class CastTests: XCTestCase {
         )
     }
 
-    func testPausedByTheUsageLimitGoesByTheStopReason() {
+    func testPausedByTheUsageLimitGoesByTheStopReason() async {
         XCTAssertTrue(AgentSession.character("a", "A", started, running, paused).isPausedByUsageLimit)
         let withoutTime = AgentSession.character("a", "A", started, running, .statusChanged(.idle, stopReason: .usageLimit))
         XCTAssertTrue(withoutTime.isPausedByUsageLimit)
@@ -228,7 +228,7 @@ final class CastTests: XCTestCase {
         XCTAssertFalse(AgentSession.character("a", "A", started, running, done).isPausedByUsageLimit)
     }
 
-    func testTheStatusSymbol() {
+    func testTheStatusSymbol() async {
         XCTAssertEqual(AgentSession.character("a", "A", started, running).statusSymbol, "circle.fill")
         XCTAssertEqual(AgentSession.character("a", "A", started, running, done).statusSymbol, "circle")
         XCTAssertEqual(AgentSession.character("a", "A", started, running, asking, stoppedToAsk).statusSymbol, "exclamationmark.circle.fill")
@@ -236,7 +236,7 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(AgentSession.character("a", "A", started, running, .statusChanged(.idle, stopReason: .usageLimit)).statusSymbol, "hourglass.circle")
     }
 
-    func testOnTheJobIsRunningOrWaitingForYou() {
+    func testOnTheJobIsRunningOrWaitingForYou() async {
         XCTAssertTrue(AgentSession.character("a", "A", started, running).isOnTheJob)
         XCTAssertTrue(AgentSession.character("a", "A", started, running, asking, stoppedToAsk).isOnTheJob)
         XCTAssertFalse(AgentSession.character("a", "A", started, running, paused).isOnTheJob)
@@ -245,7 +245,7 @@ final class CastTests: XCTestCase {
 
     // MARK: Picking and sorting on the connection
 
-    func testNobodyPickedOnTheLotIsTheFirstCharacter() {
+    func testNobodyPickedOnTheLotIsTheFirstCharacter() async {
         let server = FakeServer.connection()
         XCTAssertEqual(server.session(selectedBy: nil)?.id, "engineer")
         XCTAssertEqual(server.session(selectedBy: "gardener")?.id, "gardener")
@@ -253,7 +253,7 @@ final class CastTests: XCTestCase {
         XCTAssertNil(FakeServer.connection(with: []).session(selectedBy: nil))
     }
 
-    func testSessionsByNameAreAlphabeticalWithTheirSlots() {
+    func testSessionsByNameAreAlphabeticalWithTheirSlots() async {
         let server = FakeServer.connection()
         XCTAssertEqual(server.sessionsByName.map(\.session.id), ["builder", "conservationist", "engineer", "gardener", "scout"])
         XCTAssertEqual(server.sessionsByName.map(\.slot), [1, 2, 0, 3, 4])
