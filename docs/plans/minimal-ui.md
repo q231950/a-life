@@ -44,6 +44,10 @@ This plan was written against `7fd2ca7` on `main`.
 - **Shared parts are shared**: the conversation, its rows and its sheets are
   pulled out of `AgentPanel.swift` once and used by both, so the two can't
   drift apart.
+- **Light to run**: only what has really changed, and is on screen, is
+  drawn again. A character's new message redraws its conversation, not the
+  list; a change of activity redraws its row, not its neighbours (see
+  [Drawing only what changed](#drawing-only-what-changed)).
 
 ## Non-goals
 
@@ -951,10 +955,12 @@ much as on the lot, just without the ringing handset:
 
 Go with **3**, which gives **2** for free:
 
-- A new `@AppStorage("interface")` value, `Interface`: `.world` (the
-  default, so nothing changes for anyone until they choose) or `.minimal`.
+- A new `@AppStorage("interface")` value, `Interface`: `.minimal` (the
+  default) or `.world`. See [Which one opens](#which-one-opens).
 - `ALifeApp`'s `WindowGroup` shows a small `RootView` that picks
-  `WorldView()` or `MinimalView()` by it. Everything both need
+  `WorldView()` or `MinimalView()` by it, with an `if`, so only the one
+  showing exists: the other isn't kept hidden behind it, and `WorldView`,
+  its `RealityView` and `World` are never made while the list shows. Everything both need
   (`ServerConnection`, `AppRouter`, the push registration, Siri's names, the
   text size) stays where it is, on the `WindowGroup`, above the switch.
 - Settings gets a section, **Interface**, with a `Picker` ("The lot" /
@@ -962,16 +968,48 @@ Go with **3**, which gives **2** for free:
 - On a Mac, the View menu gets **Show as a List** / **Show the Lot**
   (⌘⇧L), next to the text size commands, through a `CommandGroup`.
 - Because `@AppStorage` reads the standard defaults, which include the
-  argument domain, launching with `-interface minimal` (an Xcode scheme
-  argument) opens the minimal interface without touching the setting. That
-  is the launch mode, at no cost.
+  argument domain, launching with `-interface world` or `-interface
+  minimal` (an Xcode scheme argument) opens that interface without touching
+  the setting. That is the launch mode, at no cost.
+
+### Which one opens
+
+The person asked: "Open in minimal and remember the choice across
+launches." So:
+
+- **A new install opens in the minimal interface.** `Interface`'s default
+  in `@AppStorage("interface")` is `.minimal`. `@AppStorage` doesn't write
+  its default down, so with nothing stored the app simply opens the list.
+- **Whatever you pick is remembered.** Choosing in Settings or the Mac's
+  View menu writes `"world"` or `"minimal"` to the standard defaults, which
+  last across launches and updates, so the app opens where you left it
+  until you choose again.
+- **Someone updating from a version without the setting opens in the
+  minimal interface too.** They have never picked, so nothing is stored,
+  and they are treated like a new install. That is what the person asked
+  for, and telling an updater apart from a new install would need a marker
+  written by the old version, which doesn't exist. The world is one tap
+  away (Settings, or ⌘⇧L on a Mac), and from then on it is remembered. So
+  that an updater can see where the lot went, the detail column's empty
+  state ("Pick a character"), on a Mac and an iPad, has a **Show the Lot**
+  button under it; on an iPhone, Settings is where to look. Nothing pops
+  up or nags.
+- **Each device remembers its own choice.** The standard defaults are kept
+  on each device and aren't synced, so an iPhone can open the list while
+  the Mac opens the world. Syncing through iCloud's key-value store wasn't
+  asked for, and would mean a Mac's choice changing the phone's under you;
+  it can come later if it's missed.
+- **A launch argument wins without being saved**: `-interface world` opens
+  the world for that launch only, through the argument domain, and the
+  stored choice is untouched.
 
 Why this one:
 
 - It is the smallest change: one app, one target, one connection, nothing
   new to sign or register.
 - The world costs nothing while it isn't shown. `World` is only made in
-  `WorldView`'s `RealityView`, so the minimal interface never builds the lot.
+  `WorldView`'s `RealityView`, and `RootView` only makes `WorldView` while
+  the world is chosen, so the minimal interface never builds the lot.
   Registering the components and systems in `ALifeApp.init` is a handful of
   cheap calls and can stay.
 - Switching keeps the connection, so the conversations don't load again.
@@ -1032,6 +1070,193 @@ anything it already does. The world-only planning types in `ALifeClient`
 (`OfficePlan`, `HangoutPlan`, `Commute`, `Visit`, `DayClock`, `HorizonPlan`,
 `Clouds`, `ShootingStars`) simply aren't used by the minimal interface.
 
+## Drawing only what changed
+
+The person asked: "Ui should be efficient, only rerender parts which have
+effectively changed and are on screen." So this is a rule for every view in
+the minimal interface, and phase 1 gets the shared model ready for it.
+
+### How the state behaves today
+
+Checked against `b222eec`:
+
+- **The Observation framework already, one object per character.**
+  `ServerConnection`, `AgentSession`, `EventLog` and `Narrator` are
+  `@Observable` classes, not `ObservableObject`s with `@Published`. Each
+  character is its own `AgentSession`, and the connection keeps the same
+  object for it across reconnects (`adopt(_:)`). So a view that reads only
+  one character's session already isn't touched by another's events. That
+  is a good start, and nothing here goes back on it.
+- **But each session is one observed value.** `AgentSession` keeps
+  everything in a single stored `state: SessionState`, and `name`,
+  `status`, `activity`, `conversation`, `pendingApprovals`, `subagents`,
+  `context` and the rest are computed from it. Observation tracks stored
+  properties, so reading *any* of them is reading `state`, and every event
+  (`state.apply(envelope)`, which also moves `lastSeq` on every event, so
+  the value always differs) invalidates every view that reads *anything* of
+  that character. A `contextChanged` after each step of Claude Code would
+  redraw its row; a status change would redraw its whole conversation.
+- **Whatever sorts the characters reads all of them.** `sessionsByName`
+  (and `Cast`, as planned so far) reads each session's `name`, that is, its
+  `state`, so the view that computes it, the sidebar's list, would run its
+  body again on every event of every character: the whole list for one
+  character's tool call.
+- **The conversation redraws as a whole.** `ConversationHistory` does use a
+  `LazyVStack` with ids (`entry.id`), so only rows on screen are made. But
+  its body reads `session.conversation` (so `state`), and its
+  `requestedRow` searches the whole conversation in the body, so it runs on
+  every event of its character, status and context included. `ApprovalRow`
+  and `UploadRow` are handed the `AgentSession` and read it, so each of them
+  is invalidated by every event too, not only by a change to their own
+  entry.
+- **Some values are set when nothing changed.** The `@Observable` macro's
+  setters notify on every assignment, equal or not. The connection already
+  guards most of its own (`if usage != initial.usage`, `models`, `lot`,
+  `catchUp(to:)`'s `if state != snapshot`), but not all: `adopt(_:)` sets
+  `sessions` on every reconnect even when it's the same characters;
+  `perform` sets `lastError = nil` after every successful call; and
+  `send` and `respond` set `isCatchingUp = false` and `finishedWhileAway =
+  []` each time.
+- **Derived values are computed from whole arrays.** The log button's
+  badge reads `log.unseenWhileAway`, which filters every entry, so every
+  logged event redraws the toolbar. `Narrator.calls` is one array, so a call
+  from one character redraws every row that shows call badges.
+- **No text streams in.** There are no partial messages on the wire: a
+  reply arrives whole in one `message` event. The busiest events are
+  `activityChanged`, `toolUsed` and `contextChanged` while a character
+  works, a few a second at most per character. The really busy things are
+  new and in the app: the talk bar's level meter and the words heard as you
+  speak (phase 7b).
+
+### What it means for the minimal interface
+
+Left as it is, the minimal interface would redraw the whole sidebar on
+every event of every character, and the whole open conversation on every
+event of its character. Each measure below takes one of those away.
+
+**In the model (`ALifeClient`), in phase 1:**
+
+- **One observed property per thing a view shows.** `AgentSession` keeps
+  `state` as the truth, but `@ObservationIgnored`, and copies each part
+  views read into a stored property of its own (`name`, `color`, `status`,
+  `stopReason`, `resumesAt`, `activity`, `conversation`, `approvals`,
+  `autoApprove`, `subagents`, `context`, `model`, `fileModel`, and the
+  derived `isWaitingForYou`, `hasJobUnderWay` and `isPausedByUsageLimit`)
+  after each `apply` and `catchUp`, **only when it differs** (`if new !=
+  old`). The public names stay as they are, so the world doesn't change.
+  A `contextChanged` then touches only `context`, a `toolUsed` only
+  `conversation`, and a status change only the status and what is derived
+  from it.
+- **Set only when it changes**, everywhere the minimal interface reads:
+  `sessions` in `adopt(_:)` only when the ids or objects differ;
+  `lastError`, `isCatchingUp` and `finishedWhileAway` only when different.
+  A small `setIfChanged` helper keeps that tidy.
+- **`Cast` kept, not computed in a view.** The connection keeps an
+  `@Observable` `Cast` with stored `working`, `idle` and `waiting`, each a
+  list of session ids, and `waitingCount`. It is worked out again after
+  each `apply` (cheap: a handful of characters), and each list is only
+  assigned when it differs. It sorts by `name` and slot, and sections by
+  `hasJobUnderWay`, all of which change rarely, so the sections are
+  invalidated only when someone starts or finishes work, starts or stops
+  waiting, or joins or leaves: exactly when the list has something new to
+  show. `sessionsByName` is kept the same way, for the world's picker.
+- **`HelperRoster` observable on its own**, owned by `AgentSession`: its
+  list of helper ids only grows, and each helper's out or back is its own
+  small observed value, so a helper coming back redraws its row in the
+  Helpers sheet and nothing else.
+- **Counts kept, not filtered in the body**: the log keeps
+  `unseenWhileAwayCount`, set when an entry is added or seen; the `Narrator`
+  keeps a call state per character (`callState(for:)` backed by an
+  `@Observable` entry per id) so one character's call redraws its row only.
+
+**In the views (the app), from phase 3:**
+
+- **Lazy, stable lists.** The sidebar is a `List` with `ForEach(cast.working,
+  id: \.self)` and `ForEach(cast.idle, id: \.self)`, identified by the
+  session's id from the server, never by its position or index, so a row
+  keeps its identity (and its selection and swipe state) when it moves
+  between sections. No `AnyView`, and no `.id(_:)` that changes, both of
+  which make SwiftUI throw a row away and make it again. `List` only makes
+  the rows on screen.
+- **A row looks up its own session and reads only what it shows.** A
+  `CharacterRow(id:)` view finds its `AgentSession` and reads its `name`,
+  `color`, `statusText` (from `status`, `activity`, `stopReason` and
+  `resumesAt`), `isWaitingForYou`, `isPausedByUsageLimit`, the helpers
+  out and its call state; never `conversation` or `context`. The list's own
+  body reads only `cast`, so it runs again only when a section changes.
+- **The conversation reads its entries, and each row its own.**
+  `ConversationHistory` keeps its `LazyVStack`, but takes the ids of the
+  entries from `conversation`, and each row is handed its entry as a
+  value (and only the session's id and actions, not the `AgentSession`
+  to read from), with the rows `Equatable` (`.equatable()`), so a new entry
+  at the bottom makes one new row and leaves the others as they are. An
+  approval being answered changes only its own entry, so only its row
+  redraws. `requestedRow` moves out of the body into an `onChange` of the
+  router's reply. The toolbar and subtitle read `status`, `activity`,
+  `context` and `model` in views of their own, so a context change redraws
+  the subtitle, not the history.
+- **The newest message on its own.** Messages arrive whole today, so there
+  is nothing to stream. If partial replies ever come over the wire, the
+  one being written goes in a small observed value of its own, read only
+  by the last row, and is brought up to date at most ten times a second,
+  so the earlier messages never redraw while it grows.
+- **Busy things kept small and slowed down.** The talk bar's level meter
+  reads its own little `@Observable` level, at most 20 times a second, and
+  nothing else reads it; the words heard as you speak are passed on at most
+  ten times a second. `VoiceConversation`'s state (listening, speaking…)
+  changes only a few times a turn.
+- **Time only where it's shown.** "Back at 15:01" is a fixed time, so it
+  is plain text and needs no timer. "Out for 4 min" in the Helpers sheet,
+  and the usage row's "resets in 2h 14m", each sit in a
+  `TimelineView(.everyMinute)` around that one label, as `UsagePanel`
+  already does, never around a list or a whole sheet.
+- **Sheets watch their own data.** Waiting for you reads `cast.waiting` and,
+  per row, that character's `approvals`; Helpers reads that character's
+  `HelperRoster`; neither reads the list or the conversation. Their
+  presentation state lives in `AppModel` as small values (the id whose
+  helpers are open, whether Waiting for you is open), so opening one
+  doesn't redraw the list behind it.
+- **Animations scoped.** The list animates only a change of section, with
+  `.animation(_:value: cast.working)` and `cast.idle`, not with an
+  animation on everything, so a status line changing doesn't animate the
+  list.
+- **The world isn't there.** With the minimal interface chosen, `RootView`
+  doesn't make `WorldView`, so no `RealityView`, no `World`, no systems
+  running and no `server.lot` read; the components and systems registered
+  in `ALifeApp.init` do nothing until there is a scene.
+- **`AppModel` split by what changes.** Selection, presentation and the
+  voice conversation are separate stored properties, so selecting a
+  character redraws the old and new rows and the detail, not the toolbar or
+  the sheets.
+
+### How it's checked
+
+- **Tests in `ALifeKit`** (`ObservationTests`, phase 1), which run on macOS
+  and Linux: a small helper runs `withObservationTracking` around reading
+  one property, applies an event, and says whether it was told of a
+  change. They pin that a `contextChanged` doesn't notify readers of
+  `status`, `name` or `conversation`; an `activityChanged` doesn't notify
+  `conversation`; a `message` doesn't notify `status`; the same
+  `statusChanged` again, or a snapshot equal to what's there, notifies
+  nothing; `cast.working` isn't notified by a tool call, a context change,
+  starting to wait or the usage limit, and is by starting and finishing
+  work; `cast.waitingCount` only when it changes; `sessions` isn't notified
+  by a reconnect with the same characters; `lastError` isn't notified by a
+  second successful call; and a helper coming back notifies only its own
+  out or back.
+- **In a debug build**, `let _ = Self._printChanges()` at the top of the
+  row, list, conversation and sheet bodies, behind a launch argument
+  (`-printViewChanges YES`), says in the console why each one ran. With
+  the dummy backend and several characters working, a row should only print
+  when its own character changes, and the list only when someone starts or
+  finishes.
+- **With Instruments' SwiftUI template** on a device and on a Mac, by hand:
+  view body counts and the "cause and effect" graph while two characters
+  work, while a voice conversation listens, and with the Helpers sheet open,
+  looking for bodies run once per event across all rows, and for long
+  frames. Done in phase 3 for the list, phase 4 for the conversation and
+  phase 7b for the talk bar, and written down in the pull request.
+
 ## Platforms
 
 - **iPhone**: the split view collapses into a stack: the list, then the
@@ -1068,22 +1293,35 @@ tests in CI, and on the person trying it on a device.
    `isPausedByUsageLimit` and `Cast` with its Working, Idle and waiting,
    `hasJobUnderWay` (paused by the usage limit included) and the stable
    alphabetical order, with tests. Add `HelperRoster`, fed by
-   `AgentSession`, with its order and its `start`, with tests. `WorldView`
-   reads all of it from the environment. No visible change.
+   `AgentSession`, with its order and its `start`, with tests. Make the
+   model [draw only what changed](#drawing-only-what-changed):
+   `AgentSession`'s state copied into one observed property each, set only
+   when it differs; `Cast` and `sessionsByName` kept by the connection
+   rather than computed in views; `sessions`, `lastError`, `isCatchingUp`
+   and `finishedWhileAway` set only when they change; the log's
+   `unseenWhileAwayCount` and the `Narrator`'s call state per character;
+   with `ObservationTests`. `WorldView` reads all of it from the
+   environment. No visible change, though the world redraws less too.
 2. **Pull the conversation out of `AgentPanel.swift`** into
    `Conversation.swift`, with the height limit and the world's extras as
    parameters or optional environment values. No visible change.
-3. **The switch and an empty minimal interface.** `Interface`, `RootView`,
-   the Settings section, the Mac menu item, and `MinimalView`: the split
-   view with the Working and Idle list in its stable order, the orange
-   marker in place on a waiting row, the `.secondary` hourglass and "Back at
-   15:01" in place on a paused row, the move between sections animated and
-   nothing else, its empty states, and a detail that only says who you
-   picked. Following notifications and intents selects in the list.
+3. **The switch and an empty minimal interface.** `Interface`, with
+   `.minimal` as its default, `RootView` making only the interface chosen,
+   the Settings section, the Mac menu item, Show the Lot in the empty
+   detail, and `MinimalView`: the split view with the Working and Idle list
+   in its stable order, the orange marker in place on a waiting row, the
+   `.secondary` hourglass and "Back at 15:01" in place on a paused row, the
+   move between sections animated and nothing else, its empty states, and a
+   detail that only says who you picked. The list is built from `cast`'s
+   ids, its rows read only what they show, and it is checked with
+   `_printChanges()` and Instruments. Following notifications and intents
+   selects in the list.
 4. **The conversation in the detail column**: the shared conversation at
    full height, the toolbar with Stop and More (model, auto approve, start
    over), the subtitle and files. Nothing extra for the Builder and the
-   Conservationist.
+   Conservationist. The history's rows handed their entry as a value and
+   `Equatable`, the subtitle and toolbar in views of their own, and checked
+   the same way as the list.
 5. **Around it**: the usage row, the log button with its badge, the
    connection's state, row swipe actions and context menus, ⌘. on a Mac,
    and Settings as its own window there. **Waiting for you**: the toolbar
@@ -1094,7 +1332,9 @@ tests in CI, and on the person trying it on a device.
    More on an iPhone), the row's context menu item, ⌘⇧H and its View menu
    item, the picker and the helper's page in a `NavigationStack`, straight
    to the one helper by `HelperRoster.start`, Show in the conversation, and
-   the popover and sheet.
+   the popover and sheet. Each sheet reads only its own data, and "Out for
+   4 min" and the usage row's countdown each have a `TimelineView` of their
+   own.
 6. **Replies spoken, and calls, in the minimal interface.** `Voices.load`
    moves to `RootView`; `AppModel` feeds the `Narrator` its earshot in the
    minimal interface; Read the open conversation aloud in Settings; the call
@@ -1113,9 +1353,12 @@ tests in CI, and on the person trying it on a device.
      audio session in `Voices`, the talk bar and Talk buttons, requests and
      calls by voice, barge-in, the usage descriptions, the audio background
      mode and Audio Input on the Mac, the Listening section in Settings,
-     and `TalkToAgentIntent` with its phrases.
+     and `TalkToAgentIntent` with its phrases. The level meter and the
+     words heard each in a small observed value of their own, slowed to 20
+     and 10 updates a second, and the talk bar checked in Instruments.
 8. **Documentation**: the app's files table in `docs/architecture.md`, a
-   section in `docs/using-the-app.md` on the two interfaces, how to switch,
+   section in `docs/using-the-app.md` on the two interfaces, which one opens
+   and how to switch,
    Waiting for you, Helpers and how to talk to a character, `TalkToAgentIntent` in `docs/siri.md`,
    and a line in the README.
 
@@ -1171,6 +1414,11 @@ the server and `ALifeClient` together, with tests on both sides.
   more out, and for none out and two or more back. Also "what are your
   helpers doing?" in `VoiceCommandTests` (phase 7a), with none, one and
   several, out and back.
+- **ALifeKit, for drawing only what changed** (phase 1), as
+  `ObservationTests`: that an event, a snapshot or a call that leaves a
+  value as it was tells nobody reading it, and one that changes it tells
+  only those reading that value; the full list is in [How it's
+  checked](#how-its-checked).
 - **ALifeKit, for voice** (phase 7a), none of which needs a microphone or
   Apple's frameworks, so all of it runs on Linux too:
   - `VoiceCommandTests`: each command only when it is all that was said
@@ -1232,7 +1480,12 @@ the server and `ALifeClient` together, with tests on both sides.
   open, Stop turning them all back, Start over emptying the sheet, ⌘⇧H and
   the popover on a Mac, and the detents on an iPhone. The dummy's helpers
   have no `Agent` call in the conversation, so Show in the conversation is
-  tried against a real character.
+  tried against a real character. For drawing: `_printChanges()` and
+  Instruments' SwiftUI template as in [How it's checked](#how-its-checked).
+  For which one opens: a fresh install opens the list; picking the world
+  and relaunching opens the world; `-interface world` opens the world once
+  without changing the setting; and an install updated from `main` without
+  ever picking opens the list.
 - **Previews**: `MinimalView` gets a `#Preview` with a
   `ServerConnection(serverURLStore: InMemoryServerURLStore())`, as
   `WorldView`'s has.
@@ -1244,6 +1497,20 @@ the server and `ALifeClient` together, with tests on both sides.
   list?". Sharing the conversation and the status code (phases 1 and 2)
   keeps that small; the README's tables should say which interface a file
   belongs to.
+- **The lot gone after an update.** Someone who has only ever used the
+  world opens the list after updating, since they never picked. That is
+  what was asked for; Show the Lot in the empty detail, Settings and ⌘⇧L
+  bring it back in one step, and it is remembered from then on.
+- **Splitting `AgentSession`'s state** into one observed property each
+  means each must be copied after every `apply` and `catchUp`, and one
+  forgotten would leave a view showing an old value. The copies are made
+  in one place, from `state`, and `ObservationTests` and the existing
+  `SessionStateTests` and `ServerConnectionTests` cover them. Keep the
+  public names, so the world reads them as before.
+- **Speed bought with cleverness.** Equality checks, kept counts and
+  per-id call state are more code to keep right than a computed property.
+  Only add each where a body count shows it's needed; the measures above
+  are the ones the code as it is calls for, not a licence for more.
 - **Moving state out of `WorldView`** is the riskiest step, because the
   narrator, missed calls and notification following are subtle and the app
   has no tests. Keep phase 1 a pure move, and try calls, missed calls and a
@@ -1395,13 +1662,25 @@ the server and `ALifeClient` together, with tests on both sides.
    format change. See [Helpers](#helpers); built in phases 1 and 5, and
    "what are your helpers doing?" in 7a.
 
+6. **Opens in the minimal interface, and remembers.** Asked whether a new
+   install should start in the world or the list, and whether each device
+   should remember its own choice, the person said: "Open in minimal and
+   remember the choice across launches. Ui should be efficient, only
+   rerender parts which have effectively changed and are on screen." So
+   `Interface` defaults to `.minimal`; what you pick is kept in the
+   standard defaults and opens next time; an install updated without ever
+   picking opens the list too, as asked, with Show the Lot close at hand;
+   each device remembers its own choice, with no iCloud syncing; and
+   `-interface` still opens one for a launch without saving. See [Which one
+   opens](#which-one-opens). And the minimal interface draws only what has
+   changed and is on screen, with phase 1 splitting `AgentSession`'s state
+   so it can; see [Drawing only what changed](#drawing-only-what-changed).
+   Built in phases 1 and 3, and checked in each phase after.
+
 ## Open questions
 
-1. **The default**: should a new install start in the world (as planned) or
-   in the list? And should the iPhone and the Mac remember their choice
-   separately (they do, being separate defaults) or not?
-2. **Naming**: "Simple list", "Minimal", "Focus"? The plan says "minimal
+1. **Naming**: "Simple list", "Minimal", "Focus"? The plan says "minimal
    interface" for now.
-3. **A lighter target later**: is a separate build without RealityKit and
+2. **A lighter target later**: is a separate build without RealityKit and
    Phonon worth having, such as for an older device, once the shared parts
    are pulled out?
