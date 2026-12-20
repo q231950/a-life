@@ -115,7 +115,7 @@ final class ObservationTests: XCTestCase {
 
     // MARK: The cast
 
-    func testWorkingIsOnlyToldWhenSomeoneStartsOrFinishesWork() throws {
+    func testWorkingIsOnlyToldWhenSomeoneStartsOrFinishesWork() async throws {
         let server = FakeServer.connection()
         let engineer = try XCTUnwrap(server.session("engineer"))
         let gardener = try XCTUnwrap(server.session("gardener"))
@@ -137,7 +137,7 @@ final class ObservationTests: XCTestCase {
         XCTAssertTrue(notifies(read, when: { gardener.happen(.statusChanged(.idle, stopReason: .endTurn)) }))
     }
 
-    func testTheWaitingCountIsOnlyToldWhenItChanges() throws {
+    func testTheWaitingCountIsOnlyToldWhenItChanges() async throws {
         let server = FakeServer.connection()
         let builder = try XCTUnwrap(server.session("builder"))
         let engineer = try XCTUnwrap(server.session("engineer"))

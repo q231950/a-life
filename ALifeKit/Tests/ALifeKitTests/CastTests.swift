@@ -189,7 +189,7 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(cast.waitingCount, 2)
     }
 
-    func testTheConnectionKeepsItsCastUpToDate() throws {
+    func testTheConnectionKeepsItsCastUpToDate() async throws {
         let server = FakeServer.connection()
         XCTAssertEqual(server.cast.working, ["builder", "conservationist", "engineer", "scout"])
         XCTAssertEqual(server.cast.idle, ["gardener"])
