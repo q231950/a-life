@@ -69,14 +69,15 @@ This plan was written against `7fd2ca7` on `main`.
 A `NavigationSplitView`. Its sidebar is a `List` of every character on the
 server, in sections:
 
-- **Working**: everyone with a job under way: running, or stopped in the
-  middle of its work to ask you something (`Cast.hasJobUnderWay`, below).
-  A character waiting for your answer stays exactly where it is in this
-  section; it is marked in place, not moved (see
-  [Rows stay put](#rows-stay-put)).
-- **Idle**: everyone else: done, stopped, never started, or waiting for the
-  usage limit to reset ("Back at 15:01", with an `hourglass`), or whose
-  session has ended.
+- **Working**: everyone with a job under way (`Cast.hasJobUnderWay`,
+  below): running; stopped in the middle of its work to ask you something;
+  or paused by the usage limit, waiting for it to reset so it can carry on
+  by itself. A character waiting for your answer or for the usage limit
+  stays exactly where it is in this section; it is marked in place, not
+  moved (see [Rows stay put](#rows-stay-put) and
+  [Paused by the usage limit](#paused-by-the-usage-limit)).
+- **Idle**: everyone else: done, stopped, never started, or whose session
+  has ended.
 
 Each row is a plain `Label`:
 
@@ -89,11 +90,16 @@ Each row is a plain `Label`:
   That is only a marker: the row doesn't move, and the
   [Waiting for you](#waiting-for-you) button is where you find everyone
   waiting at a glance;
+- while it is paused by the usage limit, an `hourglass.circle` in
+  `.secondary` on the row and "Back at 15:01" as its status line, in
+  `.secondary` too. Never orange: orange means it needs *you*, and a paused
+  character doesn't;
 - on the trailing side, a count of helpers out (`subagents.count`) as a
   plain `person.2` symbol with a number, where there are any, in place of
   the sheep;
-- swipe actions (iOS) and a context menu (both): Stop, while it works or
-  waits; Auto approve on or off.
+- swipe actions (iOS) and a context menu (both): Stop, while it works,
+  waits or is paused (stopping a paused character calls off its carrying
+  on, as the server's `interrupt()` does now); Auto approve on or off.
 
 An empty list is a `ContentUnavailableView`: "Set a server to meet the
 characters", "This server needs its access token", "Connecting…" or
@@ -108,17 +114,17 @@ it's not about starting/finishing something." So the list follows one rule:
 > it goes from Idle to Working or from Working to Idle. Nothing else ever
 > moves a row.
 
-- **What moves a row**: a job starting (you send a message, a task arrives
-  through Siri, or the character carries on by itself after the usage limit
-  resets) and a job ending (it finishes, you stop it, its session ends, or
-  it runs into the usage limit, which stops its work until the reset).
-  Moving from one section to the other is animated, so the eye can follow.
+- **What moves a row**: a job starting (you send a message, or a task
+  arrives through Siri) and a job ending (it finishes, you stop it, you
+  start it over, or its session ends). Moving from one section to the other
+  is animated, so the eye can follow.
 - **What never moves a row**: waiting for your answer and being answered,
   turning auto approve on or off, new messages or tool calls, its activity
   changing ("Working: Bash" to "Working: Edit"), helpers going out and
   coming back, a call or a missed call, how full its session is, the model,
-  and the usage limit's countdown. These change what the row *shows* (its
-  status line, markers and badges), never where it *is*.
+  and the usage limit: running into it, its countdown, and the limit
+  resetting so the character carries on. These change what the row *shows*
+  (its status line, markers and badges), never where it *is*.
 - **Order within a section: alphabetical by name**, the same order as
   `sessionsByName`, which the world's agent picker has used since #93
   (`localizedStandardCompare`, so "Engineer II" comes after "Engineer"),
@@ -140,9 +146,96 @@ it's not about starting/finishing something." So the list follows one rule:
   .running || isWaitingForYou`, and `isWaitingForYou` is false while auto
   approve is on. Turning auto approve on while a character waits would make
   it flash into Idle and back for the moment before the server answers.
-  `Cast.hasJobUnderWay` is `status == .running`, or stopped to ask
-  (`stopReason == .requiresAction`, or any `pendingApprovals`), whatever
-  auto approve says. The world keeps its `isOnTheJob` as it is.
+  `Cast.hasJobUnderWay` is true when the session isn't `.terminated` and
+  any of these holds:
+  - running: `status == .running`;
+  - stopped to ask: `stopReason == .requiresAction`, or any
+    `pendingApprovals`, whatever auto approve says;
+  - paused by the usage limit: `stopReason == .usageLimit`
+    (`isPausedByUsageLimit`, below).
+
+  Everything else (`stopReason` of `.endTurn`, `.interrupted`, none, or one
+  this version doesn't know) is Idle. The world keeps its `isOnTheJob` as it
+  is.
+
+### Paused by the usage limit
+
+The person asked for it: "They should stay in their working section, marked
+as waiting for usage limits." A character that runs into Claude's 5-hour
+usage limit in the middle of a job hasn't finished it; it carries on by
+itself once the limit resets. So it stays in Working, in its alphabetical
+place, marked in place, and goes on as before when the limit resets.
+
+**How the server and the app tell it apart today**, with no change to
+either:
+
+- When a turn ends on the 5-hour limit, `ClaudeCharacter` (in
+  `handleResult`) arranges to carry on (`wait(until:for:)`, kept in
+  `PendingContinues` so it outlasts a restart) and emits
+  `statusChanged(.idle, stopReason: .usageLimit, resumesAt:)`, with
+  `resumesAt` a minute after the reset. Its documentation says so plainly:
+  "A turn that ends on Claude's 5-hour usage limit isn't the end of the
+  job." After a restart, `carryOn(after:)` emits the same again.
+- A minute after the reset it says "please continue" as a*life
+  (`continueAfterLimit()`), which emits `.running`: the same job carrying
+  on, not a new one.
+- `stopReason == .usageLimit` is therefore a state of its own on the wire,
+  distinct from finishing (`.endTurn`), being stopped (`.interrupted`) and
+  never having started (none), and it lasts exactly as long as the server
+  means to carry on: you sending something, stopping it or starting over
+  calls the waiting off (`stopWaitingForLimit()`) and replaces the stop
+  reason. `AgentSession.resumesAt` already reads it, and is only set while
+  the stop reason is `.usageLimit`.
+- So `isPausedByUsageLimit`, moved into `ALifeClient` with the other status
+  helpers, is just `status != .terminated && stopReason == .usageLimit`.
+  It goes by the stop reason, not by `resumesAt`, so a paused character
+  whose time is missing still counts as paused; its status line is then
+  "Paused for the usage limit" rather than "Back at 15:01".
+- If the server can't arrange to carry on (it couldn't read when the limit
+  resets, or the character has no Claude Code session yet), it reports the
+  limit as an error message and ends with `.endTurn`: the job is over, and
+  the character goes to Idle as for any other job that ends.
+- If carrying on fails after the reset ("Couldn't carry on after the usage
+  limit"), the server ends with `.endTurn` too, and the character goes to
+  Idle then.
+
+**What changes the row, and what doesn't:**
+
+| What happens | Section | What the row shows |
+|---|---|---|
+| A running character runs into the limit | Stays in Working | `hourglass.circle` and "Back at 15:01", in `.secondary` |
+| The limit resets and it carries on | Stays in Working | "Working: …" again |
+| You send it a message while it is paused | Stays in Working (the server calls off the waiting and it runs at once) | "Working: …" |
+| You stop it while it is paused | To Idle | "Stopped" |
+| You start it over while it is paused | To Idle | "Idle" |
+| The server couldn't arrange to carry on, or carrying on failed | To Idle | "Idle", with the error in the conversation |
+
+**An idle character that can't start because of the limit**: the app
+doesn't guess from the usage gauge. A character moves into Working only
+when the server says its job started, which it does as soon as you send
+it something (`say(_:)` emits `.running` before Claude Code has answered).
+If Claude Code then answers at once that the limit is in force, the server
+waits and will carry on by itself, so the job you gave it is genuinely
+under way: it stays in Working, paused, and doesn't move again when the
+limit resets. If the server can't carry on (above), the job ends and it
+goes back to Idle. Either way the row moves only when work starts or ends.
+The message field doesn't warn or hold the message back when the gauge is
+full; the gauge at the foot of the sidebar already says so, and the
+character remembers what you asked for when the limit resets.
+
+**Not waiting for you.** A paused character needs nothing from you, so it
+is *not* in `Cast.waiting`: not in the [Waiting for you](#waiting-for-you)
+sheet or popover, not in the button's count, and not in "who's waiting?".
+Its marker is never orange.
+
+**By voice**: "who's working?" reads Working in its order, saying of a
+paused character "Ada is paused until 15:01" (or "Ada is paused for the
+usage limit" without a time); "what are you doing?" to a paused character
+answers "Paused for the usage limit until 15:01". When the character you're
+talking to runs into the limit, the voice conversation says so once, at
+the next pause: "Ada has run into the usage limit and carries on at 15:01."
+A paused character doesn't count as working for the voice conversation's
+two-minute end, so the microphone isn't kept on until the limit resets.
 
 ### Waiting for you
 
@@ -163,7 +256,9 @@ button and what it opens.
   more" if it has several. The order is the same alphabetical one as the
   sidebar; characters appear and leave as they start and stop waiting, and
   the rest don't move. The data is `Cast.waiting`, so the button, the sheet
-  and the voice command read the same list.
+  and the voice command read the same list. Characters paused by the usage
+  limit aren't in it, nor in the count: they don't need you (see
+  [Paused by the usage limit](#paused-by-the-usage-limit)).
 - **Tapping a row** dismisses it and selects that character
   (`AppModel.select(_:)`), and the conversation scrolls to the waiting
   request, as the world's "Answer the Builder" button does now. On an
@@ -217,7 +312,8 @@ allows:
   sheets, exactly as today;
 - the message field at the bottom with the paperclip, attachment chips and
   Send, in a `safeAreaInset(edge: .bottom)`;
-- a toolbar with Stop (while it works or waits), and a More menu with the
+- a toolbar with Stop (while it works, waits or is paused by the usage
+  limit), and a More menu with the
   model choice (`ModelMenu`), Auto approve as a toggle, and Start over;
 - the navigation title is the character's name, and the subtitle (macOS
   `navigationSubtitle`, and a second line in the principal toolbar item on
@@ -684,8 +780,8 @@ back to the first.
 | What | Where it goes |
 |---|---|
 | `ConversationView`, `ConversationHistory`, `MessageRow`, `ToolUseRow`, `ApprovalRow`, `ApprovalButtons`, `ShownStep`, `StepDetailView`, `StepInput`, `ModelMenu`, `AutoApproveToggle`, and the call bars (`IncomingCallBar`, `OngoingCallBar`, `DeclineButton`) | A new `ALife/Conversation.swift`, no longer `private`. `ConversationHistory` takes how tall it may grow (300 in the panel, unlimited in the detail column). What only the world adds (the suggestion pictures, Choose where to build, hanging up a call on send) comes in as optional pieces: `Placing` is already an optional environment value, and the narrator becomes one too. |
-| `AgentSession.isOnTheJob`, `statusText`, `statusSymbol`; `ServerConnection.session(selectedBy:)`, `sessionsByName` | Moved into `ALifeClient` (`AgentSession+Status.swift`, `ServerConnection` itself), so they can be tested. Only `statusColor`, which is a SwiftUI `Color`, stays in the app. |
-| Working, Idle and who's waiting | A new, plain `Cast` (or `CastSections`) in `ALifeClient`: the sessions split into `working` and `idle` by `hasJobUnderWay` (running, or stopped to ask, whatever auto approve says), each in the `sessionsByName` order (alphabetical, then slot), and `waiting`, those of either waiting for your answer, in the same order. Its order depends only on names and slots, never on status, so [rows stay put](#rows-stay-put). The minimal list, the Waiting for you button and sheet, "who's waiting?" and, if wanted, the world's status pill read it. |
+| `AgentSession.isOnTheJob`, `statusText`, `statusSymbol`; `ServerConnection.session(selectedBy:)`, `sessionsByName` | Moved into `ALifeClient` (`AgentSession+Status.swift`, `ServerConnection` itself), so they can be tested, with a new `isPausedByUsageLimit` (`stopReason == .usageLimit`, not terminated) beside them, and "Paused for the usage limit" in `statusText` for a paused character without a `resumesAt`. Only `statusColor`, which is a SwiftUI `Color`, stays in the app; it stays `.secondary` for a paused character. |
+| Working, Idle and who's waiting | A new, plain `Cast` (or `CastSections`) in `ALifeClient`: the sessions split into `working` and `idle` by `hasJobUnderWay` (running, stopped to ask whatever auto approve says, or paused by the usage limit), each in the `sessionsByName` order (alphabetical, then slot), and `waiting`, those of either waiting for your answer, in the same order, never those only paused by the usage limit. Its order depends only on names and slots, never on status, so [rows stay put](#rows-stay-put). The minimal list, the Waiting for you button and sheet, "who's waiting?", "who's working?" and, if wanted, the world's status pill read it. |
 
 ### In `World.swift`, needed by both
 
@@ -734,8 +830,9 @@ tests in CI, and on the person trying it on a device.
    calls), made in `ALifeApp`. Move `PlatformColor` and the shirts to
    `Shirts.swift`. Move `isOnTheJob`, `statusText`, `statusSymbol`,
    `session(selectedBy:)` and `sessionsByName` into `ALifeClient`, and add
-   `Cast` with its Working, Idle and waiting, `hasJobUnderWay` and the
-   stable alphabetical order, with tests. `WorldView` reads all of it from
+   `isPausedByUsageLimit` and `Cast` with its Working, Idle and waiting,
+   `hasJobUnderWay` (paused by the usage limit included) and the stable
+   alphabetical order, with tests. `WorldView` reads all of it from
    the environment. No visible change.
 2. **Pull the conversation out of `AgentPanel.swift`** into
    `Conversation.swift`, with the height limit and the world's extras as
@@ -743,7 +840,8 @@ tests in CI, and on the person trying it on a device.
 3. **The switch and an empty minimal interface.** `Interface`, `RootView`,
    the Settings section, the Mac menu item, and `MinimalView`: the split
    view with the Working and Idle list in its stable order, the orange
-   marker in place on a waiting row, the move between sections animated and
+   marker in place on a waiting row, the `.secondary` hourglass and "Back at
+   15:01" in place on a paused row, the move between sections animated and
    nothing else, its empty states, and a detail that only says who you
    picked. Following notifications and intents selects in the list.
 4. **The conversation in the detail column**: the shared conversation at
@@ -765,7 +863,8 @@ tests in CI, and on the person trying it on a device.
    enough to try on a device before the listening.
 7. **Talking to the characters.** In two pull requests:
    - **7a, in `ALifeClient`, with tests**: `VoiceCommand` (with "who's
-     waiting?" reading `Cast.waiting`),
+     waiting?" reading `Cast.waiting`, and "who's working?" reading
+     `Cast.working`, paused characters as "paused until 15:01"),
      `EndOfUtterance`, `SpeechListening`, `VoiceConversation`,
      `Narrator.cutOff(_:)`, `SpokenText.request(_:)` and the `AgentMatcher`
      overload. Nothing in the app uses them yet.
@@ -784,9 +883,19 @@ own step.
 
 ## Testing
 
-- **ALifeKit**: tests for `Cast`: who lands in Working and Idle (running
-  and waiting for you are Working; done, stopped, never started, the usage
-  limit and a terminated session are Idle); alphabetical order within each
+- **ALifeKit**: tests for `Cast`: who lands in Working and Idle (running,
+  waiting for you and paused by the usage limit are Working, the last with
+  and without a `resumesAt`; done, stopped, never started, a stop reason
+  this version doesn't know and a terminated session are Idle); that
+  **running into the usage limit and the limit resetting don't change the
+  section or the order** (a running character going to `.idle` with
+  `.usageLimit`, and back to `.running`, keeps the same `working` in the
+  same order), and that a paused character is never in `waiting`, also with
+  auto approve off; that stopping or starting over a paused character, or
+  its job ending with `.endTurn`, moves it to Idle in its alphabetical
+  place; that a paused character sent a message stays put; and that
+  `isPausedByUsageLimit` and `statusText` ("Back at 15:01", "Paused for the
+  usage limit") read the state as above; alphabetical order within each
   section, with "Engineer" before "Engineer II" and the slot breaking a tie
   between equal names; that **a change in waiting state doesn't change the
   order** (the same sessions before and after one starts waiting, and after
@@ -806,7 +915,9 @@ own step.
   Apple's frameworks, so all of it runs on Linux too:
   - `VoiceCommandTests`: each command only when it is all that was said
     ("stop" is a command, "stop the tests failing" a message); "who's
-    waiting?" reading `Cast.waiting` in its order, and nobody; yes and no
+    waiting?" reading `Cast.waiting` in its order, and nobody; "who's
+    working?" saying "Ada is paused until 15:01" of a paused character;
+    yes and no
     from the closed set only, and anything else asked again; "talk to",
     "switch to" and names; "over" and "send it" at the end sending and
     being left off; "cancel" and "scratch that".
@@ -821,7 +932,9 @@ own step.
     `respond(to:allow:)`; barge-in cuts off and counts the rest as heard;
     "stop the Builder" asks first; moving to another character keeps what
     the first was saying for a call; a call is announced only at a pause,
-    and taking and declining it reach the `Narrator`; the two-minute end.
+    and taking and declining it reach the `Narrator`; running into the
+    usage limit is said once, at a pause; the two-minute end, with a paused
+    character not counting as working.
   - `AgentMatcherTests`: the new overload, and "the Builder agent", "talk to
     the engineer", and two close matches.
   - `NarratorTests`: `cutOff(_:)` stops the line and lets the speaker's
@@ -843,8 +956,11 @@ own step.
   reply read in the minimal interface doesn't ring as a missed call back in
   the world; and try it on an iPhone, an iPad and a Mac. For the list: with
   several characters at work, watch that rows only move when one starts or
-  finishes, not when one asks, is answered, has auto approve turned on or
-  gets a call. For Waiting for you: the badge's count, the button disabled
+  finishes, not when one asks, is answered, has auto approve turned on,
+  gets a call, or runs into the usage limit and carries on after it (the
+  dummy backend can't hit the limit, so that one is tried against a real
+  character near the end of its window, or in `CastTests` only). For
+  Waiting for you: the badge's count, the button disabled
   with nobody waiting, a tap opening the request, the popover and ⌘⇧A on a
   Mac, the sheet's detents on an iPhone, and answering from another device
   while it's open until it empties and closes.
@@ -873,9 +989,19 @@ own step.
 - **Rows moving after all.** The stable order rests on `Cast` sorting only
   by name and slot, and on its sections coming from `hasJobUnderWay`, not
   `isWaitingForYou`. Reusing `isOnTheJob` would bring back the flash into
-  Idle when auto approve is turned on mid-request; `CastTests` pin both.
+  Idle when auto approve is turned on mid-request, and would send a
+  character to Idle and back when it runs into the usage limit and when
+  the limit resets; `CastTests` pin all three.
   A `List` that animates every change of its data would also look like
   movement, so only a change of section is animated.
+- **Paused for hours in Working.** A character paused by the usage limit
+  can sit in Working for up to five hours while doing nothing, which could
+  read as "busy". The hourglass and "Back at 15:01" say otherwise at a
+  glance, and Stop is there if you'd rather it didn't carry on. The rule
+  rests on the server's `.usageLimit` stop reason meaning "will carry on":
+  if the server ever reported `.usageLimit` without arranging to carry on,
+  the character would be stuck in Working until stopped, so that stays
+  true in `ClaudeCharacter` (it ends with `.endTurn` whenever it can't).
 - **The sheet closing under you.** Closing itself once empty could
   surprise someone about to tap a row that has just gone; it closes only
   after showing "Nobody's waiting for you", never while anyone is listed.
@@ -942,23 +1068,32 @@ own step.
    popover on a Mac) of everyone waiting. See [Rows stay
    put](#rows-stay-put) and [Waiting for you](#waiting-for-you); built in
    phases 1, 3 and 5, and "who's waiting?" in 7a.
+3. **Paused by the usage limit: in Working, marked in place.** Asked
+   whether a character waiting for the usage limit to reset should be Idle
+   or in a Paused section of its own, the person said: "They should stay in
+   their working section, marked as waiting for usage limits." So a
+   character that runs into the limit mid-job stays in Working, in its
+   alphabetical place, with a `.secondary` hourglass and "Back at 15:01";
+   running into the limit and the limit resetting never move its row; it
+   isn't in Waiting for you or its count; and by voice it is "paused until
+   15:01". The server's `.usageLimit` stop reason already says the job
+   carries on, so no wire format change is needed. See [Paused by the usage
+   limit](#paused-by-the-usage-limit); built in phases 1 and 3, and by
+   voice in 7a.
 
 ## Open questions
 
-1. **Paused**: should a character waiting for the usage limit be Idle, as
-   planned, or a section of its own, **Paused**? (Either way, its countdown
-   never moves it.)
-2. **The lot as a list**: would a plain, read-only section of what's built
+1. **The lot as a list**: would a plain, read-only section of what's built
    and planted ("The Lot: Restaurant, 12 roses, 3 unicorns…") be welcome,
    or is it exactly the kind of thing to leave out?
-3. **Helpers**: is a count of helpers on the row enough, or would you like
+2. **Helpers**: is a count of helpers on the row enough, or would you like
    them listed under their character, as disclosure rows, with what each
    was sent to do?
-4. **The default**: should a new install start in the world (as planned) or
+3. **The default**: should a new install start in the world (as planned) or
    in the list? And should the iPhone and the Mac remember their choice
    separately (they do, being separate defaults) or not?
-5. **Naming**: "Simple list", "Minimal", "Focus"? The plan says "minimal
+4. **Naming**: "Simple list", "Minimal", "Focus"? The plan says "minimal
    interface" for now.
-6. **A lighter target later**: is a separate build without RealityKit and
+5. **A lighter target later**: is a separate build without RealityKit and
    Phonon worth having, such as for an older device, once the shared parts
    are pulled out?
