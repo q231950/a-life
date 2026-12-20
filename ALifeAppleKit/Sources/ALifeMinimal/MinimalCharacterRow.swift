@@ -23,7 +23,8 @@ struct MinimalCharacterRow: View {
     }
 }
 
-/// What a row shows of its character.
+/// What a row shows of its character, with Stop and Auto approve on a swipe
+/// and in its context menu, and Helpers in its context menu too.
 struct MinimalCharacterRowContent: View {
     let session: AgentSession
     /// Its place in the server's order, which its spare shirt goes by.
@@ -32,33 +33,38 @@ struct MinimalCharacterRowContent: View {
     var body: some View {
         let _ = Self.printChangesIfAsked()
         HStack(spacing: 8) {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(session.name)
-                        .scaledFont(.body)
-                    Text(session.statusText)
-                        .scaledFont(.subheadline)
-                        .foregroundStyle(statusStyle)
-                        .lineLimit(1)
+            HStack(spacing: 8) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(session.name)
+                            .scaledFont(.body)
+                        Text(session.statusText)
+                            .scaledFont(.subheadline)
+                            .foregroundStyle(statusStyle)
+                            .lineLimit(1)
+                    }
+                } icon: {
+                    ShirtDot(hex: session.color, slot: slot)
                 }
-            } icon: {
-                Circle()
-                    .fill(shirt)
-                    .frame(width: 10, height: 10)
+                Spacer(minLength: 0)
+                marker
             }
-            Spacer(minLength: 0)
-            marker
-            if !session.subagents.isEmpty {
-                // In place of the sheep: how many helpers are out.
-                Label("\(session.subagents.count)", systemImage: "person.2")
-                    .scaledFont(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(session.name)
+            .accessibilityValue(session.statusText)
+            // In place of the sheep: how many helpers are out, which opens
+            // them without picking the character.
+            HelpersButton(session: session, place: .list)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(session.name)
-        .accessibilityValue(accessibilityValue)
+        // The helpers open from the whole row, so they have somewhere to
+        // point at whether they were opened from the count or the menu.
+        .modifier(HelpersPopover(sessionID: session.id, place: .list))
+        .contextMenu {
+            MinimalRowActions(session: session, inMenu: true)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            MinimalRowActions(session: session, inMenu: false)
+        }
     }
 
     /// Orange while it waits for your answer; an hourglass, never orange,
@@ -69,32 +75,57 @@ struct MinimalCharacterRowContent: View {
         if session.isWaitingForYou {
             Image(systemName: "exclamationmark.circle.fill")
                 .foregroundStyle(.orange)
-                .accessibilityHidden(true)
         } else if session.isPausedByUsageLimit {
             Image(systemName: "hourglass.circle")
                 .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
         }
     }
 
     private var statusStyle: Color {
         session.isWaitingForYou ? .orange : .secondary
     }
+}
 
-    /// The character's shirt, as on the lot: its own colour, or the spare
-    /// one for its slot.
-    private var shirt: Color {
-        let shirt = PlatformColor.shirt(hex: session.color, slot: slot)
-        #if os(macOS)
-        return Color(nsColor: shirt)
-        #else
-        return Color(uiColor: shirt)
-        #endif
-    }
+/// What can be done to a character from its row: Stop, while it has a job
+/// under way (which, while it is paused by the usage limit, calls off its
+/// carrying on), Auto approve on or off, and in the context menu, Helpers,
+/// while it has sent any off in this conversation. A view of its own, so the
+/// row doesn't read what only these need.
+struct MinimalRowActions: View {
+    @Environment(ServerConnection.self) private var server
+    @Environment(AppModel.self) private var model
+    let session: AgentSession
+    /// Whether it is the context menu, rather than a swipe.
+    let inMenu: Bool
 
-    private var accessibilityValue: String {
-        let helpers = session.subagents.count
-        guard helpers > 0 else { return session.statusText }
-        return "\(session.statusText), \(helpers == 1 ? "1 helper" : "\(helpers) helpers") out"
+    var body: some View {
+        let isLive = server.phase == .live
+        if session.hasJobUnderWay {
+            // Not destructive on a swipe, which would take the row away
+            // as if it had been deleted.
+            Button("Stop", systemImage: "stop.fill", role: inMenu ? .destructive : nil) {
+                Task { await session.interrupt() }
+            }
+            .tint(.red)
+            .disabled(!isLive)
+        }
+        if inMenu {
+            Toggle("Auto approve", systemImage: "checkmark.shield", isOn: session.autoApproveIsOn)
+                .disabled(!isLive)
+            if !session.helpers.ids.isEmpty {
+                Divider()
+                Button("Helpers", systemImage: "person.2") {
+                    _ = model.showHelpers(of: session.id, from: .list)
+                }
+            }
+        } else {
+            let title: String = session.autoApprove ? "Ask First" : "Auto Approve"
+            Button(title, systemImage: session.autoApprove ? "hand.raised" : "checkmark.shield") {
+                let enabled = !session.autoApprove
+                Task { await session.setAutoApprove(enabled) }
+            }
+            .tint(.mint)
+            .disabled(!isLive)
+        }
     }
 }

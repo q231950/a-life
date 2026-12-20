@@ -139,7 +139,19 @@ struct ALifeApp: App {
         .defaultSize(width: 1100, height: 800)
         .commands {
             InterfaceCommands(interface: $interface)
+            MinimalCommands(server: server, model: model, isShowing: interface == .minimal)
             TextSizeCommands(scale: $textScale)
+        }
+        #endif
+
+        #if os(macOS)
+        // Settings as a window of its own (⌘,), which Minimal opens too.
+        SwiftUI.Settings {
+            SettingsView()
+                .environment(server)
+                .environment(model)
+                .environment(voices)
+                .environment(\.textScale, TextScale.clamped(textScale))
         }
         #endif
     }

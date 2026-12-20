@@ -326,12 +326,13 @@ struct ConversationHistory: View {
         )
     }
 
-    /// Scrolls to the reply a tapped notification asked to show, from its
+    /// Scrolls to what the conversation was asked to show, a tapped
+    /// notification's reply, say, or a request waiting for you, from its
     /// start, if it is in this conversation by now, and then lets it go.
     /// Whether it was.
     private func showRequestedReply(with proxy: ScrollViewProxy) -> Bool {
         guard let reply = requestedReply.wrappedValue, reply.session == session.id else { return false }
-        let row = ConversationEntry.message(Message(id: reply.message, kind: .agent, speaker: "", text: "")).id
+        let row = reply.entry
         guard session.conversation.contains(where: { $0.id == row }) else { return false }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300)) // let the rows settle

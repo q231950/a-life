@@ -8,23 +8,32 @@ extension EnvironmentValues {
     @Entry public var shirts: [String: PlatformColor] = [:]
     /// Says the characters' lines out loud, and keeps their calls.
     @Entry public var narrator: Narrator? = nil
-    /// The reply a tapped notification asked to show, which the
-    /// conversation it is in scrolls to, from its start, once it has it from
-    /// the server, and then sets back to `nil`. The app hands it in from
-    /// where it follows notifications.
+    /// What a character's conversation was asked to show: the reply a
+    /// tapped notification is about, a request waiting for your answer, or
+    /// the call that sent a helper off. The conversation it is in scrolls to
+    /// it, from its start, once it has it from the server, and then sets it
+    /// back to `nil`. The app hands it in from where it follows
+    /// notifications.
     @Entry public var requestedReply: Binding<RequestedReply?> = .constant(nil)
 }
 
-/// A reply to show in a character's conversation, as a tapped notification
-/// asks for it.
+/// Something to show in a character's conversation: a reply, as a tapped
+/// notification asks for it, or any other entry in it, such as a request
+/// waiting for your answer.
 public struct RequestedReply: Equatable, Sendable {
     /// The character's session id.
     public let session: String
-    /// The reply's message id.
-    public let message: String
+    /// The entry's id in the conversation (`ConversationEntry.id`).
+    public let entry: String
 
+    /// The reply with the message id `message`.
     public init(session: String, message: String) {
+        self.init(session: session, entry: ConversationEntry.message(Message(id: message, kind: .agent, speaker: "", text: "")).id)
+    }
+
+    /// The entry with the id `entry` (`ConversationEntry.id`).
+    public init(session: String, entry: String) {
         self.session = session
-        self.message = message
+        self.entry = entry
     }
 }

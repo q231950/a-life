@@ -414,3 +414,15 @@ public final class AgentSession: SetsIfChanged {
         log.record(kind, text, sessionID: id, name: state.name, time: envelope.time ?? Date(), isWhileAway: isWhileAway)
     }
 }
+
+// MARK: For previews and tests
+
+extension AgentSession {
+    /// Takes in `event` as the next one the server sends, at `time`, with no
+    /// server and no network. For `ALifeFakes`, whose previews show helpers
+    /// that went out a while ago.
+    @_spi(Fakes)
+    public func takeIn(_ event: SessionEvent, at time: Date?) {
+        apply(EventEnvelope(seq: state.lastSeq + 1, event: event, time: time))
+    }
+}
