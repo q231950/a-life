@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import CoreGraphics
 import RealityKit
 
@@ -282,19 +283,5 @@ private struct Jitter {
         state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
         let unit = Float(state >> 40) / Float(1 << 24)
         return (unit * 2 - 1) * amount
-    }
-}
-
-extension PlatformColor {
-    /// A colour written as `#RRGGBB`, or `nil` if it isn't one.
-    convenience init?(hex: String) {
-        let digits = hex.hasPrefix("#") ? hex.dropFirst() : Substring(hex)
-        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
-        self.init(
-            red: CGFloat((value >> 16) & 0xFF) / 255,
-            green: CGFloat((value >> 8) & 0xFF) / 255,
-            blue: CGFloat(value & 0xFF) / 255,
-            alpha: 1
-        )
     }
 }

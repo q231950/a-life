@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A1FE00000000000000000010 /* ALifeClient in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE00000000000000000011 /* ALifeClient */; };
 		A1FE00000000000000000015 /* ptts in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE00000000000000000014 /* ptts */; };
+		A1FE0000000000000000001A /* ALifeSharedUI in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE0000000000000000001B /* ALifeSharedUI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -33,6 +34,7 @@
 			files = (
 				A1FE00000000000000000010 /* ALifeClient in Frameworks */,
 				A1FE00000000000000000015 /* ptts in Frameworks */,
+				A1FE0000000000000000001A /* ALifeSharedUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -88,6 +90,7 @@
 			packageProductDependencies = (
 				A1FE00000000000000000011 /* ALifeClient */,
 				A1FE00000000000000000014 /* ptts */,
+				A1FE0000000000000000001B /* ALifeSharedUI */,
 			);
 			productName = ALife;
 			productReference = A1FE00000000000000000001 /* ALife.app */;
@@ -119,6 +122,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A1FE00000000000000000012 /* XCLocalSwiftPackageReference "ALifeKit" */,
+				A1FE0000000000000000001C /* XCLocalSwiftPackageReference "ALifeAppleKit" */,
 				A1FE00000000000000000013 /* XCRemoteSwiftPackageReference "xn-ptts" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -392,6 +396,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ALifeKit;
 		};
+		A1FE0000000000000000001C /* XCLocalSwiftPackageReference "ALifeAppleKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ALifeAppleKit;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -414,6 +422,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A1FE00000000000000000013 /* XCRemoteSwiftPackageReference "xn-ptts" */;
 			productName = ptts;
+		};
+		A1FE0000000000000000001B /* ALifeSharedUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ALifeSharedUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

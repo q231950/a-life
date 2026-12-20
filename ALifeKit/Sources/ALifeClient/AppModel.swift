@@ -67,6 +67,15 @@ public final class AppModel {
         notifications.clearNotifications(about: id)
     }
 
+    /// Ends the call from the character with `id`, ringing or missed,
+    /// without hearing it or opening its conversation, so the next one
+    /// shows. Its notifications go too: you've dealt with what they were
+    /// about.
+    public func decline(callFrom id: String) {
+        narrator.decline(callFrom: id)
+        notifications.clearNotifications(about: id)
+    }
+
     /// Talks to the character with `id` once the server has listed it, as
     /// for a tapped notification or Siri: on a cold launch that waits for
     /// the connection, for `timeout` at most. Returns whether it did.

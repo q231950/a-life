@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import RealityKit
 
 /// The Builder's barn, which comes with its farmyard: a red barn with big

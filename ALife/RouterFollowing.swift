@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import AppIntents
 import SwiftUI
 
@@ -49,7 +50,7 @@ struct RouterFollowing: ViewModifier {
         router.pending = nil
         guard found else { return }
         panelIsExpanded = true
-        router.reply = route.message.map { AppRouter.Reply(session: route.session, message: $0) }
+        router.reply = route.message.map { RequestedReply(session: route.session, message: $0) }
     }
 
     /// Opens the conversation an intent asked for.

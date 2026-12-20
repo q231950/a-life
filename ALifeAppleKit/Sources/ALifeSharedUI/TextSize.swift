@@ -7,7 +7,7 @@ import AppKit
 extension EnvironmentValues {
     /// How big the app's words are, as a share of their usual size
     /// (`TextScale`). Only the Mac app changes it; elsewhere it stays 1.
-    @Entry var textScale: Double = TextScale.normal
+    @Entry public var textScale: Double = TextScale.normal
 }
 
 extension Font {
@@ -16,7 +16,7 @@ extension Font {
     /// itself, so nothing changes there. On a Mac, text styles keep the
     /// same size whatever the system's settings, so a bigger or smaller
     /// size is a system font of the style's size times `scale`.
-    static func scaled(
+    public static func scaled(
         _ style: Font.TextStyle,
         by scale: Double,
         weight: Font.Weight? = nil,
@@ -40,7 +40,7 @@ extension View {
     /// Sets the font to `style`, at the size you picked with Command-Plus
     /// and Command-Minus on a Mac. Use it in place of `.font(_:)` for
     /// everything written in the app's panels and sheets.
-    func scaledFont(
+    public func scaledFont(
         _ style: Font.TextStyle,
         weight: Font.Weight? = nil,
         design: Font.Design? = nil
@@ -96,10 +96,14 @@ extension Font.TextStyle {
 /// (Command-Minus) and Make Text Normal Size (Command-0), which step the
 /// app's words through `TextScale.levels`. The a*life sign on top of the
 /// office doesn't change: it is part of the building.
-struct TextSizeCommands: Commands {
+public struct TextSizeCommands: Commands {
     @Binding var scale: Double
 
-    var body: some Commands {
+    public init(scale: Binding<Double>) {
+        _scale = scale
+    }
+
+    public var body: some Commands {
         CommandGroup(after: .toolbar) {
             Section {
                 Button("Make Text Bigger") { scale = TextScale.bigger(than: scale) }
@@ -119,10 +123,14 @@ struct TextSizeCommands: Commands {
 /// Lets Command-= make the words bigger too, as it does in other Mac apps:
 /// it is the key with + on it, without Shift. An invisible button in the
 /// window, since a menu item takes only one shortcut.
-struct BiggerTextShortcut: View {
+public struct BiggerTextShortcut: View {
     @Binding var scale: Double
 
-    var body: some View {
+    public init(scale: Binding<Double>) {
+        _scale = scale
+    }
+
+    public var body: some View {
         Button("Make Text Bigger") { scale = TextScale.bigger(than: scale) }
             .keyboardShortcut("=", modifiers: .command)
             .buttonStyle(.plain)

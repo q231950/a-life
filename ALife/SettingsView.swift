@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import SwiftUI
 
 /// Where the address of the a-life-server is set.

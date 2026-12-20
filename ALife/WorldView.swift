@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import RealityKit
 import SwiftUI
 #if os(macOS)
@@ -10,6 +11,9 @@ struct WorldView: View {
     /// Who you're talking to, what's open, and the narrator.
     @Environment(AppModel.self) private var model
     @Environment(Voices.self) private var voices
+    /// Where a tapped notification leads, for the conversation to scroll to
+    /// its reply.
+    @Environment(AppRouter.self) private var router: AppRouter?
     /// How big the words are, which the names over the characters and the
     /// buildings follow too.
     @Environment(\.textScale) private var textScale
@@ -222,6 +226,7 @@ struct WorldView: View {
                     .environment(placing)
                     .environment(\.shirts, shirts)
                     .environment(\.narrator, model.narrator)
+                    .environment(\.requestedReply, requestedReply)
                     .padding()
             }
     }
@@ -243,6 +248,13 @@ struct WorldView: View {
     /// Who you're talking to, for the agent panel to show and change.
     private var selectedID: Binding<String?> {
         Binding(get: { model.selectedID }, set: { model.select($0) })
+    }
+
+    /// The reply a tapped notification asked to show, for the
+    /// conversation to scroll to.
+    private var requestedReply: Binding<RequestedReply?> {
+        guard let router else { return .constant(nil) }
+        return Bindable(router).reply
     }
 
     /// What the lot shows of each session.

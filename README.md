@@ -71,7 +71,7 @@ Put your team's identifier, the ten characters under *Membership details* at [de
 - [Using the app](docs/using-the-app.md): the agents and who does what, the built-in and your own agents, usage limits, the access token, notifications, voices, the log, and Siri, Shortcuts and Spotlight.
 - [Siri: how to](docs/siri.md): setting up Siri, sending a character on a task, following it up, and Shortcuts, Spotlight and the Action button, step by step.
 - [The world and the characters](docs/the-world.md): the office, the lot, the helpers' sheep, the sky and the box it all sits in.
-- [How it's put together](docs/architecture.md): the app's files, the `ALifeKit` package, the server and the tests.
+- [How it's put together](docs/architecture.md): the app's files, the `ALifeKit` and `ALifeAppleKit` packages, the server and the tests.
 - [The server's README](a-life-server/README.md): running it, Tailscale, the API, the agents file, the lot, push notifications and voices.
 
 ## Tests
@@ -79,6 +79,8 @@ Put your team's identifier, the ten characters under *Membership details* at [de
 ```sh
 swift test --package-path ALifeKit        # the client against a stubbed server
 swift test --package-path a-life-server   # the client against the real server
+swift build --package-path ALifeAppleKit --explicit-target-dependency-import-check error
+scripts/check-module-boundaries.sh        # what the package graph can't see
 ```
 
 ## Ideas for next steps

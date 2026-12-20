@@ -70,6 +70,16 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(notifications.cleared, ["builder"])
     }
 
+    func testDecliningACallClearsItAndItsNotificationsWithoutPickingAnyone() async {
+        let (model, notifications) = makeModel()
+        leaveMissedCalls(from: ["builder", "gardener"], on: model.narrator)
+        model.decline(callFrom: "builder")
+        XCTAssertNil(model.selectedID)
+        XCTAssertFalse(model.narrator.hasMissedCall("builder"))
+        XCTAssertTrue(model.narrator.hasMissedCall("gardener"))
+        XCTAssertEqual(notifications.cleared, ["builder"])
+    }
+
     func testWaitsForACharacterThatTurnsUp() async {
         let server = FakeServer.connection(with: [SampleCharacters.idle])
         let (model, notifications) = makeModel(server)
