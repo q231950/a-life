@@ -56,8 +56,10 @@ This plan was written against `7fd2ca7` on `main`.
   own would be a wire format change, for later if it matters.
 - No buildings, beds, animals, office, rooms, whiteboards, screens, sheep,
   sky, day and night, walking, camera, holograms or blueprints in the
-  minimal interface, and no plain stand-ins for them (see
-  [Open questions](#open-questions) for a read-only list of the lot).
+  minimal interface, and no plain stand-ins for them: no list, summary or
+  count of what's on the lot, and no view of the lot of any kind (see
+  [Decisions](#decisions), 4, and [The lot, out of
+  sight](#the-lot-out-of-sight)).
 - No new app target or bundle in the first version (see
   [Switching between the two](#switching-between-the-two)).
 - No redesign of the world's own panels.
@@ -319,11 +321,11 @@ allows:
   `navigationSubtitle`, and a second line in the principal toolbar item on
   iOS) its status and how full its session is: "Working: Bash · 84k of 167k
   until compacting · Opus 5.5" (`SessionContext.tokensText`,
-  `modelName(among:)`);
-- for the Builder and the Conservationist, their suggestions as a plain
-  `Menu` titled "Suggestions" listing each `LotSuggestion.title` ("Build a
-  barn", "Plant some roses"), which starts the request in the field as the
-  pictures do now. No pictures.
+  `modelName(among:)`).
+
+The Builder and the Conservationist get the same conversation as everyone
+else, with nothing added: no suggestions, pictures or menu of what they
+could build or plant (see [The lot, out of sight](#the-lot-out-of-sight)).
 
 With nobody picked (on an iPad or a Mac at launch), the detail is a
 `ContentUnavailableView` saying to pick a character.
@@ -346,6 +348,36 @@ With nobody picked (on an iPad or a Mac at launch), the detail is a
   (below). On a Mac, the minimal interface can open it as the app's own
   Settings window (⌘,) rather than a sheet; see phase 5.
 
+### The lot, out of sight
+
+The person was clear: "Leave out the lot entirely." The minimal interface
+shows nothing of the lot: no list or summary of what's built, planted or
+put out, no counts, no section, no menu or picker of kinds, no "where" and
+no pictures. The lot itself is untouched, though, and the agents carry on
+working on it:
+
+- **You can still ask for it in words.** Tell the Builder "build a barn" or
+  the Conservationist "plant some roses", typed or spoken, and it does so as
+  now, writing its file in the lot's `buildings/` or `garden/` and picking
+  the spot itself. What it did shows only as it would for any character:
+  its replies and tool calls in its conversation. Nothing else in the
+  minimal interface changes because something was built.
+- **No suggestions.** The Builder's and the Conservationist's suggestions
+  (`LotSuggestion`, the pictures in `LotSuggestionRow`) aren't shown, not
+  even as a plain menu of titles: they are a picture of what the lot could
+  hold, so they go with it. The two are characters like any other here.
+- **No choosing where to build** and nothing about blueprints or
+  holograms (see the table below).
+- **Notifications** stay as they are: they are about a character's job
+  (done, waiting for you), not the lot, so a job that built something
+  notifies just as any other job does. The minimal interface adds no
+  notifications of its own about the lot.
+- **By voice** there is no command for the lot ("what's on the lot?" is not
+  one). Said to a character, it is just a message, and the character
+  answers in words like any other reply; the app itself never reads out
+  what's on the lot.
+- **The world** still shows all of it, as now, for whenever you switch.
+
 ## What is kept, dropped and replaced
 
 | Today, in the world | In the minimal interface |
@@ -362,11 +394,11 @@ With nobody picked (on an iPad or a Mac at launch), the detail is a
 | Settings (`SettingsView`), notifications | Kept, with the interface choice added. |
 | Siri, Shortcuts, Spotlight, `OpenAgentIntent`, tapped notifications | Kept: the router opens the character in the list instead of on the lot. |
 | Text size on a Mac (`TextSize.swift`) | Kept; the shared rows already use `scaledFont`. |
-| Builder and Conservationist suggestions (`LotSuggestionRow`, `KindPicture`) | Replaced by a plain menu of titles. `KindPictures.swift` draws from `Buildings.Style` and `Plants.Shape`, so it stays world-only. |
+| Builder and Conservationist suggestions (`LotSuggestionRow`, `KindPicture`) | Dropped, with no menu in their place: they're about the lot. `KindPictures.swift` draws from `Buildings.Style` and `Plants.Shape`, so it stays world-only. You can still ask in words. |
 | Choose where to build, holograms, blueprints (`Placement.swift`, `Hologram.swift`) | Dropped. You can still ask the Builder in words; it picks a spot itself. |
 | Voices, calls and missed calls (`Narrator`, `Voices`, `IncomingCallBar` and the call bars in `AgentPanel.swift`) | Kept, and grown into a voice conversation you can hold hands-free: see [Talking to the characters](#talking-to-the-characters). Earshot comes from who you're talking to rather than where you stand. |
 | The ringing handset over a head (`Phone.swift`, `RingSystem`) | Replaced by a `phone.fill` badge on the row, and by the character asking for you out loud while you're in a voice conversation. |
-| The lot and everything on it: `World`, `Office`, `RoomLights`, `Television`, `Whiteboard`, `Buildings`, `Barn`, `Hospital`, `Plants`, `Animals`, `Foals`, `Dinosaurs`, `BarnSystem`, `TurbineSystem`, `SheepSystem`, `Burst`, `CommuteSystem`, `VisitSystem`, `WalkSystem`, `TileGrid`, `CameraRig`, `SkyBox`, `Horizon`, `Skyline`, `BoxEdges`, `DaySystem`, `MergedParts`, `SharedMeshes` | Dropped. None of it is built while the minimal interface shows. |
+| The lot and everything on it: `World`, `Office`, `RoomLights`, `Television`, `Whiteboard`, `Buildings`, `Barn`, `Hospital`, `Plants`, `Animals`, `Foals`, `Dinosaurs`, `BarnSystem`, `TurbineSystem`, `SheepSystem`, `Burst`, `CommuteSystem`, `VisitSystem`, `WalkSystem`, `TileGrid`, `CameraRig`, `SkyBox`, `Horizon`, `Skyline`, `BoxEdges`, `DaySystem`, `MergedParts`, `SharedMeshes` | Dropped, with no list, summary or count in its place. None of it is built while the minimal interface shows. |
 
 ## Talking to the characters
 
@@ -846,8 +878,8 @@ tests in CI, and on the person trying it on a device.
    picked. Following notifications and intents selects in the list.
 4. **The conversation in the detail column**: the shared conversation at
    full height, the toolbar with Stop and More (model, auto approve, start
-   over), the subtitle, files, and the suggestions menu for the Builder and
-   the Conservationist.
+   over), the subtitle and files. Nothing extra for the Builder and the
+   Conservationist.
 5. **Around it**: the usage row, the log button with its badge, the
    connection's state, row swipe actions and context menus, ⌘. on a Mac,
    and Settings as its own window there. **Waiting for you**: the toolbar
@@ -878,8 +910,7 @@ tests in CI, and on the person trying it on a device.
    Waiting for you and how to talk to a character, `TalkToAgentIntent` in `docs/siri.md`,
    and a line in the README.
 
-A list of the lot, or a lighter target, if wanted, come after, each as its
-own step.
+A lighter target, if wanted, comes after, as its own step.
 
 ## Testing
 
@@ -1013,6 +1044,10 @@ own step.
 - **The Builder without Choose where to build**: blueprints drawn from
   another device still show up for the Builder, but you can't see or tear
   them up in the minimal interface.
+- **The lot out of sight.** What the Builder and the Conservationist do
+  shows only in their conversations, so you can't check at a glance what
+  was built or where. That is the point of leaving the lot out; switching
+  to the world shows it all.
 - **Hearing itself.** On the speaker, the microphone can pick up the
   character's voice, since Phonon plays through its own engine and echo
   cancellation may not reach it. Half duplex on the speaker, and barge-in
@@ -1080,20 +1115,26 @@ own step.
    carries on, so no wire format change is needed. See [Paused by the usage
    limit](#paused-by-the-usage-limit); built in phases 1 and 3, and by
    voice in 7a.
+4. **The lot: left out entirely.** Asked whether a plain, read-only list of
+   what's on the lot ("The Lot: Restaurant, 12 roses, 3 unicorns…") would
+   be welcome, the person said: "Leave out the lot entirely." So the
+   minimal interface has no lot list, summary or counts, and no
+   lot-related views of any kind: not even the Builder's and the
+   Conservationist's suggestions as a menu of titles. The agents still work
+   on the lot when you ask them in words, typed or spoken, and what they
+   did is only in their conversations; the world shows the lot as before.
+   See [The lot, out of sight](#the-lot-out-of-sight).
 
 ## Open questions
 
-1. **The lot as a list**: would a plain, read-only section of what's built
-   and planted ("The Lot: Restaurant, 12 roses, 3 unicorns…") be welcome,
-   or is it exactly the kind of thing to leave out?
-2. **Helpers**: is a count of helpers on the row enough, or would you like
+1. **Helpers**: is a count of helpers on the row enough, or would you like
    them listed under their character, as disclosure rows, with what each
    was sent to do?
-3. **The default**: should a new install start in the world (as planned) or
+2. **The default**: should a new install start in the world (as planned) or
    in the list? And should the iPhone and the Mac remember their choice
    separately (they do, being separate defaults) or not?
-4. **Naming**: "Simple list", "Minimal", "Focus"? The plan says "minimal
+3. **Naming**: "Simple list", "Minimal", "Focus"? The plan says "minimal
    interface" for now.
-5. **A lighter target later**: is a separate build without RealityKit and
+4. **A lighter target later**: is a separate build without RealityKit and
    Phonon worth having, such as for an older device, once the shared parts
    are pulled out?
