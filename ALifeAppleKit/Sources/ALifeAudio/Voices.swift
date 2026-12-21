@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeVoice
 #if os(iOS)
 import AVFoundation
 #endif
@@ -10,28 +11,25 @@ import PhononTTS
 /// The characters' voices: Phonon text to speech, on this device. The
 /// model comes from the server, which offers it for the app to download
 /// once (see Voices in a-life-server/README.md), and is kept in
-/// Application Support from then on.
+/// Application Support from then on. It is the `SpeechEngine` the
+/// `Narrator` speaks through, and tells a voice conversation whether the
+/// voices are ready (`VoiceModelStatus`).
 @MainActor
 @Observable
-final class Voices: SpeechEngine {
-    enum Status: Equatable {
-        /// Not looked for yet.
-        case off
-        /// Fetching the model from the server, this far along (0 to 1).
-        case downloading(Double)
-        /// Getting the model ready, which takes longer the first time.
-        case loading
-        /// Ready to speak.
-        case ready
-        /// No model to speak with, and why.
-        case unavailable(String)
-    }
-
-    private(set) var status = Status.off
+public final class Voices: SpeechEngine, VoiceModelStatus {
+    /// Where the voice model has got to.
+    public private(set) var status = VoiceModelState.off
     /// The last line said out loud, if any has been since the app started.
-    private(set) var lastSaid: String?
+    public private(set) var lastSaid: String?
     /// Why the last line wasn't said, if it wasn't.
-    private(set) var problem: String?
+    public private(set) var problem: String?
+    /// Whether the microphone is on for a voice conversation (`SpeechInput`
+    /// sets it), so each line is played in the listening audio session
+    /// rather than setting it back to playback only, which would cut the
+    /// microphone off.
+    @ObservationIgnored public var isListening = false
+
+    public init() {}
 
     /// Voices from the model's catalogue that sound like ordinary people, in
     /// the order they're handed out to the characters. Any others the model
@@ -48,7 +46,7 @@ final class Voices: SpeechEngine {
 
     /// Fetches the model from `server`, with its access token, unless this device has it already,
     /// and loads it. Once loaded, it stays loaded.
-    func load(from server: ALifeServerClient?) {
+    public func load(from server: ALifeServerClient?) {
         guard tts == nil, loading == nil else { return }
         loading = Task {
             await prepare(from: server)
@@ -107,9 +105,19 @@ final class Voices: SpeechEngine {
         (error as? PhononError)?.description ?? error.localizedDescription
     }
 
+    // MARK: VoiceModelStatus
+
+    public var voiceModelState: VoiceModelState {
+        status
+    }
+
+    public func fetchVoices(from server: ALifeServerClient?) {
+        load(from: server)
+    }
+
     // MARK: SpeechEngine
 
-    func say(_ text: String, voice: Int) async {
+    public func say(_ text: String, voice: Int) async {
         guard let tts, !voiceNames.isEmpty else { return }
         let name = voiceNames[voice % voiceNames.count]
         let playback = Task {
@@ -147,11 +155,12 @@ final class Voices: SpeechEngine {
     /// stopped one plays nothing without a word, so each line starts afresh.
     private func freshPlayer() throws -> PhononPlayer {
         #if os(iOS)
-        // Played alongside whatever else is playing, rather than stopping
-        // it, and heard with the silent switch on.
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .spokenAudio, options: .mixWithOthers)
-        try session.setActive(true)
+        if isListening {
+            // The microphone is on: the session stays as listening set it.
+            try AudioSessionMode.activate()
+        } else {
+            try AudioSessionMode.speaking()
+        }
         #endif
         player = nil // the old one's engine stops before the new one's starts
         let player = try PhononPlayer(configureSession: false)
@@ -159,7 +168,7 @@ final class Voices: SpeechEngine {
         return player
     }
 
-    func stop() {
+    public func stop() {
         playback?.cancel()
         playback = nil
         player?.stop()

@@ -6,8 +6,16 @@
 # - ALifeSharedUI and ALifeMinimal don't import RealityKit: neither knows
 #   the lot.
 # - ALifeMinimal doesn't touch the platform's sound (ALifeAudio, PhononTTS,
-#   AVFoundation, Speech): it is handed what it needs through protocols, so
-#   it previews with fakes and works where there's no microphone.
+#   AVFoundation, Speech, MediaPlayer): it is handed what it needs through
+#   protocols, so it previews with fakes and works where there's no
+#   microphone.
+# - ALifeAudio is the platform's sound with no views: no SwiftUI, UIKit,
+#   AppKit or RealityKit, and neither interface's module.
+# - ALifeVoice is talking as logic only: no SwiftUI, UIKit, AppKit,
+#   RealityKit, AVFoundation, Speech or PhononTTS. The platform hands in the
+#   microphone and the voices, so it is tested on Linux with fakes. (The
+#   Linux build would fail on most of these too, but not on all of them
+#   behind #if canImport.)
 # - In the app, only RootView.swift imports ALifeMinimal; none of the lot's
 #   files do.
 # - ALifeFakes is for tests and previews only: outside ALifeKit's tests,
@@ -53,9 +61,19 @@ fail_on() {
 fail_on "ALifeSharedUI and ALifeMinimal mustn't import RealityKit" \
     "$(imports_of RealityKit ALifeAppleKit/Sources/ALifeSharedUI ALifeAppleKit/Sources/ALifeMinimal)"
 
-for module in ALifeAudio PhononTTS AVFoundation Speech; do
+for module in ALifeAudio PhononTTS AVFoundation Speech MediaPlayer; do
     fail_on "ALifeMinimal mustn't import $module" \
         "$(imports_of "$module" ALifeAppleKit/Sources/ALifeMinimal)"
+done
+
+for module in SwiftUI UIKit AppKit RealityKit ALifeSharedUI ALifeMinimal; do
+    fail_on "ALifeAudio mustn't import $module" \
+        "$(imports_of "$module" ALifeAppleKit/Sources/ALifeAudio)"
+done
+
+for module in SwiftUI UIKit AppKit RealityKit AVFoundation Speech PhononTTS ALifeAudio; do
+    fail_on "ALifeVoice mustn't import $module" \
+        "$(imports_of "$module" ALifeKit/Sources/ALifeVoice)"
 done
 
 fail_on "Only ALife/RootView.swift may import ALifeMinimal in the app" \

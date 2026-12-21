@@ -2,7 +2,7 @@ import ALifeClient
 import ALifeSharedUI
 import SwiftUI
 
-/// The conversation's toolbar: Stop, Helpers on a Mac and an iPad, and More
+/// The conversation's toolbar: Talk (⌘T), Stop, Helpers on a Mac and an iPad, and More
 /// with the model, Auto approve, Start over and, on an iPhone, Helpers. All
 /// are always there, so the toolbar doesn't shift as the character starts
 /// and stops; each reads only what it needs, in a view of its own.
@@ -10,6 +10,9 @@ struct MinimalConversationToolbar: ToolbarContent {
     let session: AgentSession
 
     var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            TalkButton(session: session)
+        }
         ToolbarItem(placement: .primaryAction) {
             MinimalStopButton(session: session)
         }

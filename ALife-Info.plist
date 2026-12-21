@@ -26,6 +26,14 @@
 	</dict>
 	<key>ALifeKeychainAccessGroup</key>
 	<string>$(AppIdentifierPrefix)dev.neoneon.alife.shared</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>a*life listens while you talk to a character, so you can speak to it instead of typing.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>What you say to a character is turned into text on this device, and only sent as your message.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>a*life connects to the a-life-server you run on your own network.</string>
 </dict>

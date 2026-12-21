@@ -53,6 +53,23 @@ private func noServer(connected: Bool) -> ServerConnection {
     minimal(FakeServer.connection(), withActions: false)
 }
 
+#Preview("Calls") {
+    // The Gardener finished a job you didn't have open, and calls; the
+    // Scout finished one while you were away, and left a missed call.
+    let server = FakeServer.connection()
+    let model = AppModel(server: server, speechEngine: RecordingSpeechEngine())
+    model.select(SampleCharacters.running.id)
+    let reply = { (id: String) in Message(id: "\(id)-call", kind: .agent, speaker: id, text: "All done.") }
+    model.narrator.listen(to: [
+        Narrator.Speaker(id: SampleCharacters.idle.id, messages: [reply(SampleCharacters.idle.id)]),
+        Narrator.Speaker(id: SampleCharacters.withHelpers.id, messages: [], finishedWhileAway: [reply(SampleCharacters.withHelpers.id)]),
+    ], inEarshot: [])
+    return MinimalRootView()
+        .environment(server)
+        .environment(model)
+        .environment(\.narrator, model.narrator)
+}
+
 #Preview("There's no one here") {
     minimal(FakeServer.connection(with: []))
 }
