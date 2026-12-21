@@ -1,8 +1,75 @@
 # How a*life is put together
 
-The app's files, the ALifeKit and ALifeAppleKit packages, the server and the tests. Back to the [README](../README.md).
+The modules and the rules between them, the app's files, the ALifeKit and ALifeAppleKit packages, the server and the tests. Back to the [README](../README.md).
+
+## The modules
+
+a\*life is two Swift packages and the app, and every part of it has one job, in a module that imports only what that job needs and is handed what it works with rather than reaching for it. So the Minimal interface knows nothing of the lot, the voice conversation can be tested on Linux, and a widget or a command-line client could one day be put together from the same modules without taking anything apart first.
+
+- **`ALifeKit`** ([below](#the-alifekit-package)) is plain Swift, with no dependencies, for iOS 17 and macOS 14 in the Swift 5 language mode, and built and tested on Linux too. Its four modules are the wire format, the client and its state, talking out loud as logic only, and fakes for tests and previews.
+- **`ALifeAppleKit`** ([below](#the-alifeapplekit-package)) is what needs Apple's frameworks: the views both interfaces draw, the Minimal interface, and the platform's side of talking out loud. It is for iOS 26 and macOS 26, in the Swift 5 language mode, and depends on `ALifeKit` by path.
+- **The `ALife` app target** ([below](#the-apps-files)) puts them together: it makes the shared objects, chooses the interface, and holds the lot, the intents and Settings.
+- **[`a-life-server`](#the-server)** uses `ALifeAPI` alone.
+
+```
+                        ┌──────────────── ALife (app target) ────────────────┐
+                        │ composition root: ALifeApp, RootView, Interface,   │
+                        │ AppRouter, AppDelegate, intents, SettingsView,     │
+                        │ and the lot (RealityKit)                           │
+                        └───┬───────────────┬───────────────┬────────────────┘
+                            │               │               │
+ALifeAppleKit         ┌─────▼──────┐  ┌─────▼──────┐  ┌─────▼──────┐
+(iOS 26, macOS 26)    │ALifeMinimal│  │ALifeShared-│  │ ALifeAudio │
+                      │  SwiftUI   ├─►│     UI     │  │  Phonon,   │
+                      └─────┬──────┘  │  SwiftUI   │  │  Speech    │
+                            │         └─────┬──────┘  └─────┬──────┘
+                            │               │               │
+ALifeKit              ┌─────▼──────┐        │               │
+(Linux too)           │ ALifeVoice ◄────────┼───────────────┘
+                      └─────┬──────┘        │
+                      ┌─────▼───────────────▼┐
+                      │     ALifeClient      │◄── ALifeFakes (tests, previews)
+                      └──────────┬───────────┘
+                      ┌──────────▼───────────┐
+                      │       ALifeAPI       │◄── a-life-server
+                      └──────────────────────┘
+```
+
+An arrow is "imports". `ALifeMinimal` and `ALifeAudio` import `ALifeClient` too, besides the `ALifeVoice` they go through, and the app imports every module it uses.
+
+| Module | Package | Imports | What's in it |
+|---|---|---|---|
+| `ALifeAPI` | `ALifeKit` | Foundation | The wire format, which the server shares. |
+| `ALifeClient` | `ALifeKit` | `ALifeAPI`, Foundation, Observation | What a front end uses to talk to a server and what both interfaces read: `ServerConnection`, `AgentSession`, `Cast`, `HelperRoster`, `AppModel`, the `Narrator`, the log, what Siri and the extensions share, and the lot's plain-maths planning. |
+| `ALifeVoice` | `ALifeKit` | `ALifeClient`, Foundation, Observation | Talking to the characters out loud, as logic only: `VoiceConversation`, `VoiceCommand`, `EndOfUtterance`, and the protocols the platform fills (`SpeechListening`, `VoiceModelStatus`). |
+| `ALifeFakes` | `ALifeKit` | `ALifeClient`, `ALifeVoice` | Sample characters and stand-ins, for tests and previews only. |
+| `ALifeSharedUI` | `ALifeAppleKit` | `ALifeClient`, SwiftUI, AVKit, PDFKit, PhotosUI; `ALifeFakes` in previews | What both interfaces draw: the conversation, the call bars, the model choice and auto approve, the files handed over, the log, the usage ring, the shirts and the text size. |
+| `ALifeMinimal` | `ALifeAppleKit` | `ALifeSharedUI`, `ALifeVoice`, `ALifeClient`, SwiftUI; `ALifeFakes` in previews | The Minimal interface: `MinimalRootView` and the small views it is made of, the talk bar among them. |
+| `ALifeAudio` | `ALifeAppleKit` | `ALifeVoice`, `ALifeClient`, PhononTTS, AVFoundation, Speech, MediaPlayer | The platform's side of talking, with no views: the characters' `Voices`, `SpeechInput` (the microphone), the audio session and the conversation's sounds. |
+| `ALife` | the app | everything above, RealityKit, AppIntents, UserNotifications | The composition root and the lot: `ALifeApp`, `RootView`, `Interface`, `AppRouter`, `AppDelegate`, the intents and shortcuts, `SettingsView`, and every file of the lot. |
+
+### The rules
+
+1. **`ALifeKit` stays plain.** Its modules import Foundation, Observation and each other, and nothing for drawing or sound; its Linux build would fail otherwise.
+2. **Dependencies point down the diagram, never up.** `ALifeAppleKit` depends on `ALifeKit`, and `ALifeKit` on nothing, so it can't reach back. `ALifeVoice` depends on `ALifeClient`, not the other way round, so a front end that doesn't talk doesn't carry it.
+3. **The lot and `ALifeMinimal` never import each other.** `ALifeMinimal` can't, since a package can't depend on an app target and it doesn't import RealityKit; in the app, only `RootView.swift` imports `ALifeMinimal`, and none of the lot's files do.
+4. **`ALifeSharedUI` knows neither interface.** It imports neither `ALifeMinimal` nor anything of the lot; what one interface adds to a shared view comes in through a slot, such as `ConversationView`'s accessory, which the lot fills with its pictures of what the Builder and the Conservationist can make.
+5. **`ALifeMinimal` doesn't touch the platform's sound.** It talks to `ALifeVoice`'s protocols and never imports `ALifeAudio`, PhononTTS, AVFoundation, Speech or MediaPlayer, so its views preview with fakes and would work where there's no microphone.
+6. **`ALifeAudio` has no views.** It imports no SwiftUI, UIKit, AppKit or RealityKit, and neither interface's module.
+7. **`ALifeVoice` is talking as logic only**, with no SwiftUI, UIKit, AppKit, RealityKit, AVFoundation, Speech or PhononTTS: the platform hands it the microphone and the voices, so it is tested on Linux with fakes.
+8. **The app is the only place that knows every module.** It makes the shared objects (`ServerConnection`, `AppModel`, `Voices`, `SpeechInput`, `VoiceConversation`) and puts them in the environment above `RootView`, and chooses the interface. What only the platform can do comes in through protocols handed to initialisers (`SpeechEngine`, `SpeechListening`, `VoiceModelStatus`, `HeardRepliesStoring`, `NotificationClearing`), and what only the app can do through environment actions (`showSettings`, `showTheLot`), whose buttons aren't there where they aren't set. `AppRouter.shared` is its one shared object, for the intents and the app delegate, which run outside the view tree; no module reaches it.
+9. **`ALifeFakes` is for tests and previews.** Outside `ALifeKit`'s tests, only a `*Previews.swift` file in `ALifeAppleKit` imports it.
+
+How they're checked:
+
+- **By the package graph.** `swift build --package-path ALifeAppleKit --explicit-target-dependency-import-check error` fails when a module imports another it hasn't declared, say `ALifeMinimal` importing `ALifeAudio`. `ALifeKit`'s Linux tests keep it plain (rule 1).
+- **By [`scripts/check-module-boundaries.sh`](../scripts/check-module-boundaries.sh)**, a few `grep`s for what the package graph can't see, because the lot is in the app target and RealityKit, AVFoundation and the rest are system frameworks: rules 3, 5, 6, 7 and 9.
+
+The Build workflow doesn't run these two yet, so run them before a pull request (see [Tests](#tests)).
 
 ## The app's files
+
+Everything in `ALife/` is in the `ALife` app target.
 
 | File | What it does |
 |---|---|
@@ -60,9 +127,18 @@ The app's files, the ALifeKit and ALifeAppleKit packages, the server and the tes
 
 Every floor tile is its own entity with a `CollisionComponent` and an `InputTargetComponent`, and so is every tile of each room's floor in the office (with a `RoomTileComponent`); nothing else in the office takes taps, so a tap on its glass goes through to the floor behind. A tap therefore hits the tile directly, so the code never has to turn a screen point into a world position. The grass itself is drawn as two meshes, one for the light tiles and one for the dark, so the 4,096 tiles don't cost 4,096 draw calls.
 
-### The `ALifeKit` package
+## The `ALifeKit` package
 
-`ALifeKit/` is a local Swift package with no dependencies and four modules.
+`ALifeKit/` is a local Swift package with no dependencies and four modules, which are built and tested on macOS and on Linux. The files in each:
+
+| Module | Files, in `ALifeKit/Sources/` |
+|---|---|
+| `ALifeAPI` | `AgentSummary.swift`, `Blueprint.swift`, `InitialState.swift`, `Lot.swift`, `LotKinds.swift`, `MakeRoom.swift`, `Models.swift`, `Push.swift`, `Roster.swift`, `SessionEvent.swift`, `Usage.swift` |
+| `ALifeClient` | The connection and the characters: `ServerConnection.swift`, `ServerSentEvents.swift`, `ALifeServerClient.swift`, `AccessToken.swift`, `ServerURLStore.swift`, `SharedStores.swift`, `AgentSession.swift`, `AgentSession+Status.swift`, `SetIfChanged.swift`, `Cast.swift`, `HelperRoster.swift`, `AppModel.swift`, `SessionContextReading.swift`, `UsageReading.swift`, `PendingAttachment.swift`, `PushRegistration.swift`, `EventLog.swift`, `Narrator.swift`, `ShownText.swift`, `TextScale.swift`. What Siri and the extensions share: `AgentDirectory.swift`, `AgentMatcher.swift`, `Errand.swift`, `ErrandProgress.swift`, `ErrandSender.swift`, `ErrandStore.swift`, `ErrandWords.swift`, `TaskSummary.swift`. The lot's planning: `LotSuggestion.swift`, `OfficePlan.swift`, `HangoutPlan.swift`, `Commute.swift`, `Visit.swift`, `DayClock.swift`, `ShootingStars.swift`, `Clouds.swift`, `HorizonPlan.swift` |
+| `ALifeVoice` | `VoiceConversation.swift`, `VoiceCommand.swift`, `VoiceReplies.swift`, `EndOfUtterance.swift`, `SpeechListening.swift`, `CharacterActions.swift`, `VoiceClock.swift` |
+| `ALifeFakes` | `SampleCharacters.swift`, `FakeServer.swift`, `RecordingSpeechEngine.swift`, `ScriptedListener.swift`, `TestClock.swift`, `FakeVoices.swift` |
+
+What each module holds:
 
 | Module | What it holds |
 |---|---|
@@ -71,11 +147,11 @@ Every floor tile is its own entity with a `CollisionComponent` and an `InputTarg
 | `ALifeVoice` | Talking to the characters out loud, as logic only, so it is tested on Linux too; the app makes its `VoiceConversation` with `ALifeAudio`'s `SpeechInput`, and Minimal shows it. `VoiceConversation` goes round the loop: it listens, holds what you said for a moment (`holdFor`) in which "cancel" takes it back, then sends it through `CharacterActions` (`SessionActions`, which sends it as a message through Siri); the character you're talking to (`partnerID`) is the `AppModel`'s `voicePartnerID`, so the `Narrator` says its replies, and you can speak over them when the listener `hearsOverSpeech`. At a pause it asks the character's requests one at a time, says once that it ran into the usage limit, and offers calls and other characters waiting for you; with nobody picked it asks who you'd like to talk to (`AgentMatcher.closest(_:among:)`); it ticks every `tickEvery` while the character works and ends after `endsAfter` quiet. Its `phase` (`off`, `choosing`, `listening`, `holding`, `sending`, `asking` a `Question`) and `heard` (`HeardSoFar`, the settled words and the guess, observed on their own) are for the talk bar. `VoiceCommand` reads what was said: a message, or a command only when it is all you said (`reading(_:names:)`), a yes or no from a closed set (`answer(_:)`), taking it back (`takesBack(_:)`), and "over" or "send it" at the end (`ending(_:)`). `VoiceReplies` answers "who's waiting?" (from `Cast.waiting`), "who's working?" (from `Cast.working`, a paused character "paused until 15:01"), "what are you doing?" and "what are your helpers doing?" (from the `HelperRoster`). `EndOfUtterance` says when what you said is over, by its `Pause` (Short, Normal, Long): longer after "and" or a comma, held open by words still being guessed at. What the platform fills: `SpeechListening` (the microphone: `start(names:)` gives the `Heard` words, settled or a guess; `stop()`, `level`, `hearsOverSpeech`; `SpeechListeningError`), `VoiceModelStatus` (whether the voices are ready, `voiceModelState`, `fetchVoices(from:)`, `voicesNote`) and `VoiceClock` (`ContinuousVoiceClock`). |
 | `ALifeFakes` | For tests and previews only (`ALifeSharedUI`'s and `ALifeMinimal`'s previews), never the app's own code: `SampleCharacters`, a character in each state the list of characters tells apart (running, waiting for you, paused by the usage limit, idle, and with helpers out and back) as `SessionState`s; `FakeServer`, a live `ServerConnection` with them in it and no server behind it, and `happen(_:to:at:)`, which has events happen to one of them at a time, so a helper can be seen going out; `RecordingSpeechEngine`, a `SpeechEngine` that writes down what it was asked to say; `ScriptedListener`, a `SpeechListening` that "hears" what it is told to (`hear(_:)`, `guess(_:)`, `loseTheMicrophone()`) or refuses; `TestClock`, a `VoiceClock` that only moves when it is moved (`advance(by:)`); and `FakeVoices`, a `VoiceModelStatus` that is wherever it is told to be. |
 
-### The `ALifeAppleKit` package
+## The `ALifeAppleKit` package
 
-`ALifeAppleKit/` is a local Swift package beside `ALifeKit/` for what needs Apple's frameworks, which `ALifeKit` can't have, since it is built and tested on Linux too. It is for iOS 26 and macOS 26, in the Swift 5 language mode as the app is, and depends on `ALifeKit` by path. It has three modules. `ALifeSharedUI` holds the views both of the app's interfaces draw, and imports `ALifeClient`, SwiftUI and the frameworks those views use (AVKit, PDFKit, PhotosUI), and `ALifeFakes` for its previews only. It knows nothing of either interface: what the lot adds to a shared view comes in through a slot, such as `ConversationView`'s accessory. `ALifeMinimal` is the Minimal interface, and imports `ALifeSharedUI`, `ALifeClient`, `ALifeVoice` (its protocols, for talking out loud) and SwiftUI, and `ALifeFakes` for its previews only. `ALifeAudio` is the platform's side of talking, with no views, and imports `ALifeClient`, `ALifeVoice`, AVFoundation, Speech, MediaPlayer and Phonon's `ptts` package (PhononTTS), which is Apple silicon only, so the app isn't built for Intel.
+`ALifeAppleKit/` is a local Swift package beside `ALifeKit/` for what needs Apple's frameworks, which `ALifeKit` can't have, since it is built and tested on Linux too. It is for iOS 26 and macOS 26, in the Swift 5 language mode as the app is, and depends on `ALifeKit` by path and on Phonon's `ptts` package (PhononTTS) for the voices, which is Apple silicon only, so the app isn't built for Intel. Its three modules, and what each imports, are in [The modules](#the-modules). The files in each, in `ALifeAppleKit/Sources/`:
 
-`ALifeSharedUI`:
+### `ALifeSharedUI`
 
 | File | What it does |
 |---|---|
@@ -92,7 +168,7 @@ Every floor tile is its own entity with a `CollisionComponent` and an `InputTarg
 | `ViewChanges.swift` | `printChangesIfAsked()`, which Minimal's list, its rows, its detail, its conversation's toolbar and subtitle, and Waiting for you and the helpers, and the conversation's history and its rows, call at the top of their bodies: in a debug build launched with `-printViewChanges YES`, each says in the console why it was drawn again. |
 | `SharedUIPreviews.swift` | Previews of the shared views with `ALifeFakes`' sample characters, and no server, network or microphone behind them. Only a `*Previews.swift` file may import `ALifeFakes`. |
 
-`ALifeMinimal`:
+### `ALifeMinimal`
 
 | File | What it does |
 |---|---|
@@ -114,7 +190,7 @@ Every floor tile is its own entity with a `CollisionComponent` and an `InputTarg
 | `TalkBarPreviews.swift` | Previews of the talk bar with `ALifeFakes`' `ScriptedListener`, `TestClock` and `FakeVoices`: listening with words coming, asking who, held before sending, a request asked, the voices not ready, the microphone not allowed, dark with large text, the level meter and the Talk buttons. |
 | `HelpersPreviews.swift` | Previews of the helpers: several (with times seen), as a popover, one opening straight to it, all back, none, a helper's page out and back, and the buttons. |
 
-`ALifeAudio`:
+### `ALifeAudio`
 
 | File | What it does |
 |---|---|
@@ -123,13 +199,11 @@ Every floor tile is its own entity with a `CollisionComponent` and an `InputTarg
 | `AudioSession.swift` | iOS only. `AudioSessionMode`, the audio session's two modes: speaking (`.playback`, `.spokenAudio`, mixed with other apps) and listening (`.playAndRecord` with `.defaultToSpeaker`, Bluetooth and other apps ducked), and whether what is said goes to headphones. |
 | `ConversationSounds.swift` | `ConversationSounds`, what a voice conversation sounds like besides the words, made in code: a rising tone when it starts listening and after each reply, a short one when what you said is held, a quiet tick while the character works and a falling one when it ends; and, while one is on, the headphones' play/pause stopping what is said. |
 
-The rules between the modules: `ALifeKit` imports nothing for drawing or sound (its Linux build checks it); dependencies point from the app down to `ALifeAppleKit` and from there to `ALifeKit`, never back up; `ALifeSharedUI` and `ALifeMinimal` know nothing of the lot, so import no RealityKit, and only `RootView.swift` in the app imports `ALifeMinimal`, so none of the lot's files do; `ALifeMinimal` doesn't touch the platform's sound (no `ALifeAudio`, PhononTTS, AVFoundation, Speech or MediaPlayer); `ALifeAudio` has no views (no SwiftUI, UIKit, AppKit or RealityKit) and knows neither interface; `ALifeVoice` is talking as logic only, with no SwiftUI, AVFoundation, Speech or Phonon, so the platform hands it the microphone and the voices; and `ALifeFakes` is for tests and previews only. CI builds `ALifeAppleKit` with `--explicit-target-dependency-import-check error`, so a module that imports another it hasn't declared fails, and runs `scripts/check-module-boundaries.sh` for what the package graph can't see.
-
-### The server
+## The server
 
 [`a-life-server/`](../a-life-server) is a separate Swift package (Vapor), which builds and runs on macOS and Linux. Its README covers running it, on your Mac or a server of your own, Tailscale, the API, and how each character's Claude Code session and its helper are set up. Its [Architecture](../a-life-server/README.md#architecture) section has diagrams of how the apps reach Claude through the server, one message's round trip through the events, and the setups on a DigitalOcean droplet with Docker and on your own Mac, with your tailnet as the only way in.
 
-### Tests
+## Tests
 
 ```sh
 swift test --package-path ALifeKit        # the client against a stubbed server
@@ -137,3 +211,5 @@ swift test --package-path a-life-server   # the client against the real server
 swift build --package-path ALifeAppleKit --explicit-target-dependency-import-check error
 scripts/check-module-boundaries.sh        # what the package graph can't see
 ```
+
+The Build workflow builds the app for the iOS Simulator and for macOS, and runs the first two on macOS and on Linux; the last two, which check [the rules](#the-rules), aren't in it yet. The app and `ALifeAppleKit` have no tests of their own: `ALifeSharedUI`'s and `ALifeMinimal`'s views each have `#Preview`s built from `ALifeFakes`, with no server or microphone behind them.
