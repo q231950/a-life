@@ -610,6 +610,34 @@ final class NarratorTests: XCTestCase {
         XCTAssertEqual(SpokenText.from("```swift\nlet x = 1\n```"), "")
     }
 
+    func testAReplyThatIsMostlyCodeSaysThereIsACodeBlock() async {
+        XCTAssertEqual(SpokenText.reply("```swift\nlet x = 1\n```"), "There's a code block in the conversation.")
+        XCTAssertEqual(
+            SpokenText.reply("Here it is:\n\n```swift\nlet x = 1\nlet y = 2\n```"),
+            "Here it is: There's a code block in the conversation."
+        )
+        // As much prose as code isn't mostly code.
+        XCTAssertEqual(SpokenText.reply("Done\n```\nls\n```"), "Done")
+    }
+
+    func testAReplyWithALittleCodeIsSaidWithoutTheNote() async {
+        let markdown = "I ran the tests.\nThey all passed.\n```\nswift test\n```"
+        XCTAssertEqual(SpokenText.reply(markdown), SpokenText.from(markdown))
+    }
+
+    func testAReplyThatIsAllCodeSaysSoInEarshotButDoesntCall() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("1", "```\nls\n```")])], inEarshot: ["gardener"])
+        await wait(for: "the line") { notebook.isSaying }
+        XCTAssertEqual(notebook.said.map(\.text), [SpokenText.codeBlockNote])
+
+        let far = Narrator(engine: Notebook())
+        far.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("1", "```\nls\n```")], isWorking: true)], inEarshot: [])
+        far.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("1", "```\nls\n```")])], inEarshot: [])
+        XCTAssertTrue(far.calls.isEmpty)
+    }
+
     // MARK: Requests said out loud
 
     func testARequestIsAskedWithTheToolAndTheFirstLineOfItsInput() async {

@@ -311,6 +311,11 @@ public final class VoiceConversation {
         narrator.stopAnnouncements()
     }
 
+    /// Puts away what went wrong, once you've read it.
+    public func dismissProblem() {
+        if problem != nil { problem = nil }
+    }
+
     /// Takes back what you said, in the moment it is held before it is
     /// sent, and listens again.
     public func cancelHeld() {
@@ -732,7 +737,7 @@ public final class VoiceConversation {
         let reply = partner.flatMap { $0.transcript.last(where: { $0.kind == .agent }) }
         if let lastSaid, reply?.id == lastSaid.replyID {
             await narrator.announce(lastSaid.text, voice: lastSaid.voice)
-        } else if let partner, let reply, case let text = SpokenText.from(reply.text), !text.isEmpty {
+        } else if let partner, let reply, case let text = SpokenText.reply(reply.text), !text.isEmpty {
             await say(text, voice: voice(of: partner.id))
         } else {
             await say("There's nothing to say again.")

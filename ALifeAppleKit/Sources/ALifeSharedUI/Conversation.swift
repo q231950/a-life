@@ -21,6 +21,10 @@ public struct ConversationView<Accessory: View>: View {
     /// Whether it shows the character's status and the More menu above
     /// the history, and Stop beside the message field.
     let showsControls: Bool
+    /// Whether it has the message field, with the files to hand over. An
+    /// interface leaves it out while it has its own way to talk, as Minimal
+    /// does while you talk out loud.
+    let showsMessageField: Bool
     /// What one interface adds above the message field.
     let accessory: (_ startMessage: @escaping (String) -> Void) -> Accessory
     @State private var draft = ""
@@ -34,16 +38,19 @@ public struct ConversationView<Accessory: View>: View {
     /// `historyMaxHeight`, with `accessory` above the message field, and
     /// the status, the More menu and Stop unless `showsControls` is false.
     /// The accessory is handed `startMessage`, which puts words in the
-    /// field, ready to be added to and sent.
+    /// field, ready to be added to and sent. Without `showsMessageField`,
+    /// there's no field and no files to hand over.
     public init(
         session: AgentSession,
         historyMaxHeight: CGFloat? = nil,
         showsControls: Bool = true,
+        showsMessageField: Bool = true,
         @ViewBuilder accessory: @escaping (_ startMessage: @escaping (String) -> Void) -> Accessory
     ) {
         self.session = session
         self.historyMaxHeight = historyMaxHeight
         self.showsControls = showsControls
+        self.showsMessageField = showsMessageField
         self.accessory = accessory
     }
 
@@ -70,36 +77,45 @@ public struct ConversationView<Accessory: View>: View {
                 draftIsFocused = true
             }
 
-            // What you picked to hand over with your next message.
-            if !attachments.isEmpty {
-                AttachmentChips(attachments: $attachments)
-                    .disabled(isSending)
+            if showsMessageField {
+                messageField
             }
-
-            HStack {
-                // Works while the character is busy, too: it answers at its
-                // next step. Not while it waits for an answer, though.
-                Group {
-                    AttachButton(session: session, attachments: $attachments)
-                    TextField(prompt, text: $draft)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($draftIsFocused)
-                        .onSubmit(send)
-                    Button("Send", systemImage: "paperplane.fill", action: send)
-                        .labelStyle(.iconOnly)
-                        .disabled(!canSend)
-                }
-                .disabled(session.isWaitingForYou || isSending)
-                // Stopping while it waits withdraws the request, too.
-                if showsControls, session.status == .running || session.isWaitingForYou {
-                    Button("Stop", systemImage: "stop.fill") {
-                        Task { await session.interrupt() }
-                    }
-                    .labelStyle(.iconOnly)
-                }
-            }
-            .disabled(!isConnected)
         }
+    }
+
+    /// The field for what to say next, with the paperclip and Send, and
+    /// the files picked to hand over above it.
+    @ViewBuilder
+    private var messageField: some View {
+        // What you picked to hand over with your next message.
+        if !attachments.isEmpty {
+            AttachmentChips(attachments: $attachments)
+                .disabled(isSending)
+        }
+
+        HStack {
+            // Works while the character is busy, too: it answers at its
+            // next step. Not while it waits for an answer, though.
+            Group {
+                AttachButton(session: session, attachments: $attachments)
+                TextField(prompt, text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($draftIsFocused)
+                    .onSubmit(send)
+                Button("Send", systemImage: "paperplane.fill", action: send)
+                    .labelStyle(.iconOnly)
+                    .disabled(!canSend)
+            }
+            .disabled(session.isWaitingForYou || isSending)
+            // Stopping while it waits withdraws the request, too.
+            if showsControls, session.status == .running || session.isWaitingForYou {
+                Button("Stop", systemImage: "stop.fill") {
+                    Task { await session.interrupt() }
+                }
+                .labelStyle(.iconOnly)
+            }
+        }
+        .disabled(!isConnected)
     }
 
     /// The character's status, and the More menu with the model and Start
@@ -159,8 +175,11 @@ extension ConversationView where Accessory == EmptyView {
     /// The conversation with `session`, with nothing added, whose history
     /// grows up to `historyMaxHeight`, or as tall as there is room, with
     /// the status, the More menu and Stop unless `showsControls` is false.
-    public init(session: AgentSession, historyMaxHeight: CGFloat? = nil, showsControls: Bool = true) {
-        self.init(session: session, historyMaxHeight: historyMaxHeight, showsControls: showsControls) { _ in EmptyView() }
+    public init(session: AgentSession, historyMaxHeight: CGFloat? = nil, showsControls: Bool = true, showsMessageField: Bool = true) {
+        self.init(
+            session: session, historyMaxHeight: historyMaxHeight, showsControls: showsControls,
+            showsMessageField: showsMessageField
+        ) { _ in EmptyView() }
     }
 }
 

@@ -1,5 +1,7 @@
+import ALifeAudio
 import ALifeClient
 import ALifeSharedUI
+import ALifeVoice
 import RealityKit
 import SwiftUI
 
@@ -13,6 +15,14 @@ struct ALifeApp: App {
     /// Who you're talking to, what's open, and the narrator, which says the
     /// characters' lines and keeps their calls.
     @State private var model: AppModel
+    /// The microphone, and speech recognition on this device.
+    @State private var speechInput: SpeechInput
+    /// Talking to the characters out loud: one at a time, in the app as a
+    /// whole.
+    @State private var voice: VoiceConversation
+    /// The tones that go with talking out loud, and the headphones'
+    /// play/pause.
+    @State private var sounds: ConversationSounds
     #if os(iOS)
     /// Push notifications when a character finishes, and where tapping one
     /// leads. The iPhone and iPad app only.
@@ -43,12 +53,20 @@ struct ALifeApp: App {
         let notifications: any NotificationClearing = NoNotifications()
         #endif
         // Which replies you have heard is kept between launches, for missed calls.
-        _model = State(initialValue: AppModel(
+        let model = AppModel(
             server: server,
             speechEngine: voices,
             heardStore: UserDefaultsHeardRepliesStore(),
             notifications: notifications
-        ))
+        )
+        _model = State(initialValue: model)
+        let speechInput = SpeechInput(voices: voices)
+        _speechInput = State(initialValue: speechInput)
+        let voice = VoiceConversation(server: server, model: model, listener: speechInput)
+        _voice = State(initialValue: voice)
+        let sounds = ConversationSounds(following: voice)
+        sounds.start()
+        _sounds = State(initialValue: sounds)
         #if os(iOS)
         _registration = State(initialValue: PushRegistration(
             server: server,
@@ -108,6 +126,8 @@ struct ALifeApp: App {
                 .environment(server)
                 .environment(model)
                 .environment(voices)
+                .environment(speechInput)
+                .environment(voice)
                 .environment(AppRouter.shared)
                 // Siri hears the characters' names as they are on the lot.
                 .task(id: server.sessions.map(\.id)) {
@@ -151,6 +171,7 @@ struct ALifeApp: App {
                 .environment(server)
                 .environment(model)
                 .environment(voices)
+                .environment(speechInput)
                 .environment(\.textScale, TextScale.clamped(textScale))
         }
         #endif

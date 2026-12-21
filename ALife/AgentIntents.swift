@@ -126,6 +126,37 @@ struct OpenAgentIntent: OpenIntent {
     }
 }
 
+/// Talks to a character out loud in the app: from "Talk to the Builder in
+/// a*life", the Action button and Shortcuts. It opens the app in Minimal,
+/// picks the character and starts a voice conversation with it; with no
+/// character given, it starts one hands-free, which asks who you'd like to
+/// talk to. Not an `OpenIntent`, since the character may be left out.
+struct TalkToAgentIntent: AppIntent {
+    static let title: LocalizedStringResource = "Talk to an Agent"
+    static let description = IntentDescription("Opens a*life and talks to a character out loud: you speak, and its replies are said back in its voice.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    static let supportedModes: IntentModes = .foreground
+
+    @Parameter(title: "Agent")
+    var agent: AgentEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Talk to \(\.$agent)")
+    }
+
+    init() {}
+
+    init(agent: AgentEntity?) {
+        self.agent = agent
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppRouter.shared.talk(to: agent?.id)
+        return .result()
+    }
+}
+
 // TargetContentProvidingIntent, and with it `onAppIntentExecution`, is
 // unavailable on macOS: there `perform()` does the opening.
 #if !os(macOS)

@@ -205,6 +205,9 @@ final class VoiceConversationTests: XCTestCase {
         XCTAssertEqual(talk.conversation.phase, .off)
         XCTAssertEqual(talk.conversation.problem, SpeechListeningError.notAllowed.explanation)
         XCTAssertNil(talk.model.voicePartnerID)
+
+        talk.conversation.dismissProblem()
+        XCTAssertNil(talk.conversation.problem)
         stop(talk)
     }
 
