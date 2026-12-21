@@ -591,7 +591,8 @@ public enum SpokenText {
         let spoken = from(markdown)
         guard isMostlyCode(markdown) else { return spoken }
         guard let last = spoken.last else { return codeBlockNote }
-        return spoken + (".!?".contains(last) ? " " : ". ") + codeBlockNote
+        // Joined as from(_:) joins lines.
+        return spoken + (".!?:;,".contains(last) ? " " : ". ") + codeBlockNote
     }
 
     /// Whether more of `markdown`'s lines, blank ones aside, are in code
