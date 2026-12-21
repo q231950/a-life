@@ -33,6 +33,9 @@ protocol SessionBackend: Sendable {
     /// file's. Kept across starting over, and, for a Claude Code session,
     /// across a restart of the server.
     func setModel(_ model: ClaudeModel?) async throws
+    /// How the character is set up: what it is told, its helper, its
+    /// workspace and, once its session has started, its tools.
+    func configuration(origin: Cast.Origin) async -> AgentConfiguration
     /// Drops the conversation and begins an empty one.
     func reset() async
     /// The server is stopping: stops anything the session runs.

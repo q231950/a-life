@@ -51,6 +51,13 @@ public struct ALifeServerClient: Sendable {
         try JSONDecoder().decode([AgentSummary].self, from: await send("GET", "/v1/agents"))
     }
 
+    /// How one character is set up, as the server runs it: its instructions,
+    /// helper, workspace and tools. A 404 from servers from before they
+    /// offered it, and for a character that isn't on the lot.
+    public func configuration(of sessionID: String) async throws -> AgentConfiguration {
+        try JSONDecoder().decode(AgentConfiguration.self, from: await send("GET", "/v1/agents/\(sessionID)/configuration"))
+    }
+
     /// Every session on the server, one per character, as it is right now.
     public func sessions() async throws -> [SessionState] {
         try JSONDecoder().decode([SessionState].self, from: await send("GET", "/v1/sessions"))

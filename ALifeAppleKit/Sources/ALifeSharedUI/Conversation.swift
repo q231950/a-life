@@ -32,6 +32,8 @@ public struct ConversationView<Accessory: View>: View {
     @State private var attachments: [PendingAttachment] = []
     /// Whether the files are on their way, which takes a moment.
     @State private var isSending = false
+    /// Whether the character's configuration is showing.
+    @State private var showsConfiguration = false
     @FocusState private var draftIsFocused: Bool
 
     /// The conversation with `session`, whose history grows up to
@@ -118,8 +120,8 @@ public struct ConversationView<Accessory: View>: View {
         .disabled(!isConnected)
     }
 
-    /// The character's status, and the More menu with the model and Start
-    /// over.
+    /// The character's status, and the More menu with the model, its
+    /// configuration and Start over.
     private var controls: some View {
         HStack(spacing: 6) {
             CharacterStatus(session: session)
@@ -129,6 +131,9 @@ public struct ConversationView<Accessory: View>: View {
                 if !server.models.isEmpty {
                     ModelMenu(session: session, options: server.models)
                     Divider()
+                }
+                Button("Configuration", systemImage: "doc.text") {
+                    showsConfiguration = true
                 }
                 Button("Start over", systemImage: "arrow.counterclockwise", role: .destructive) {
                     Task { await session.startOver() }
@@ -142,6 +147,9 @@ public struct ConversationView<Accessory: View>: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .disabled(!isConnected)
+        }
+        .sheet(isPresented: $showsConfiguration) {
+            ConfigurationView(session: session)
         }
     }
 

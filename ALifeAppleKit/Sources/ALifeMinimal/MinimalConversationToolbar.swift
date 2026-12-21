@@ -58,12 +58,14 @@ struct MinimalStopButton: View {
     }
 }
 
-/// The More menu: the model the character runs on, Auto approve, and Start
-/// over, and on an iPhone, Helpers. The model and Auto approve work while
+/// The More menu: the model the character runs on, Auto approve, its
+/// Configuration, which opens as a sheet, and Start over, and on an iPhone, Helpers. The model and Auto approve work while
 /// it waits for you, or for the usage limit, too.
 struct MinimalMoreMenu: View {
     @Environment(ServerConnection.self) private var server
     let session: AgentSession
+    /// Whether the character's configuration is showing.
+    @State private var showsConfiguration = false
 
     var body: some View {
         let _ = Self.printChangesIfAsked()
@@ -74,6 +76,9 @@ struct MinimalMoreMenu: View {
             }
             Toggle("Auto approve", systemImage: "checkmark.shield", isOn: session.autoApproveIsOn)
             Divider()
+            Button("Configuration", systemImage: "doc.text") {
+                showsConfiguration = true
+            }
             Button("Start over", systemImage: "arrow.counterclockwise", role: .destructive) {
                 Task { await session.startOver() }
             }
@@ -81,6 +86,9 @@ struct MinimalMoreMenu: View {
             Label("More", systemImage: "ellipsis.circle")
         }
         .disabled(server.phase != .live)
+        .sheet(isPresented: $showsConfiguration) {
+            ConfigurationView(session: session)
+        }
     }
 }
 
