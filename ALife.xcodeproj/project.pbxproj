@@ -10,6 +10,7 @@
 		A1FE00000000000000000010 /* ALifeClient in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE00000000000000000011 /* ALifeClient */; };
 		A1FE00000000000000000015 /* ptts in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE00000000000000000014 /* ptts */; };
 		A1FE0000000000000000001A /* ALifeSharedUI in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE0000000000000000001B /* ALifeSharedUI */; };
+		A1FE0000000000000000001D /* ALifeMinimal in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE0000000000000000001E /* ALifeMinimal */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -35,6 +36,7 @@
 				A1FE00000000000000000010 /* ALifeClient in Frameworks */,
 				A1FE00000000000000000015 /* ptts in Frameworks */,
 				A1FE0000000000000000001A /* ALifeSharedUI in Frameworks */,
+				A1FE0000000000000000001D /* ALifeMinimal in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -91,6 +93,7 @@
 				A1FE00000000000000000011 /* ALifeClient */,
 				A1FE00000000000000000014 /* ptts */,
 				A1FE0000000000000000001B /* ALifeSharedUI */,
+				A1FE0000000000000000001E /* ALifeMinimal */,
 			);
 			productName = ALife;
 			productReference = A1FE00000000000000000001 /* ALife.app */;
@@ -426,6 +429,10 @@
 		A1FE0000000000000000001B /* ALifeSharedUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ALifeSharedUI;
+		};
+		A1FE0000000000000000001E /* ALifeMinimal */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ALifeMinimal;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

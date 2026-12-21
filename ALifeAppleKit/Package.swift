@@ -14,6 +14,9 @@ let package = Package(
         // What both of the app's interfaces draw: the conversation, the call
         // bars, the log, the usage ring, the shirts and the text size.
         .library(name: "ALifeSharedUI", targets: ["ALifeSharedUI"]),
+        // The Minimal interface: the characters in a plain list, and nothing
+        // of the lot.
+        .library(name: "ALifeMinimal", targets: ["ALifeMinimal"]),
     ],
     dependencies: [
         .package(path: "../ALifeKit"),
@@ -22,6 +25,15 @@ let package = Package(
         .target(
             name: "ALifeSharedUI",
             dependencies: [
+                .product(name: "ALifeClient", package: "ALifeKit"),
+                // For the previews only (the *Previews.swift files).
+                .product(name: "ALifeFakes", package: "ALifeKit"),
+            ]
+        ),
+        .target(
+            name: "ALifeMinimal",
+            dependencies: [
+                "ALifeSharedUI",
                 .product(name: "ALifeClient", package: "ALifeKit"),
                 // For the previews only (the *Previews.swift files).
                 .product(name: "ALifeFakes", package: "ALifeKit"),

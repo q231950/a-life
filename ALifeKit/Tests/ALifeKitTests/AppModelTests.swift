@@ -109,4 +109,26 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(notifies({ _ = model.selectedID }, when: { model.select("builder") })) // the same again
         XCTAssertTrue(notifies({ _ = model.selectedID }, when: { model.select("gardener") }))
     }
+
+    func testHelpersOpenOnlyForACharacterWithAny() async {
+        let (model, _) = makeModel()
+        XCTAssertFalse(model.showHelpers(of: SampleCharacters.idle.id, from: .list))
+        XCTAssertNil(model.shownHelpers)
+        XCTAssertFalse(model.showHelpers(of: "nobody", from: .conversation))
+        XCTAssertNil(model.shownHelpers)
+        XCTAssertTrue(model.showHelpers(of: SampleCharacters.withHelpers.id, from: .list))
+        XCTAssertEqual(model.shownHelpers, ShownHelpers(sessionID: SampleCharacters.withHelpers.id, place: .list))
+        // From the conversation, they open there instead.
+        XCTAssertTrue(model.showHelpers(of: SampleCharacters.withHelpers.id, from: .conversation))
+        XCTAssertEqual(model.shownHelpers?.place, .conversation)
+    }
+
+    func testOpeningWaitingForYouOrHelpersDoesntTellWhoIsPicked() async {
+        let (model, _) = makeModel()
+        XCTAssertFalse(notifies({ _ = model.selectedID }, when: { model.showsWaitingForYou = true }))
+        XCTAssertFalse(notifies({ _ = model.selectedID }, when: { _ = model.showHelpers(of: SampleCharacters.withHelpers.id, from: .list) }))
+        XCTAssertFalse(notifies({ _ = model.showsWaitingForYou; _ = model.shownHelpers }, when: { model.select("builder") }))
+        // Opening the same helpers again tells nobody.
+        XCTAssertFalse(notifies({ _ = model.shownHelpers }, when: { _ = model.showHelpers(of: SampleCharacters.withHelpers.id, from: .list) }))
+    }
 }
