@@ -32,8 +32,11 @@ struct StepDetailView: View {
                                 .scaledFont(.footnote, weight: .bold)
                                 .foregroundStyle(outcome.color)
                         } else {
-                            ApprovalButtons(session: session, approval: approval) { dismiss() }
-                                .disabled(!canAnswer)
+                            ApprovalButtons { allow in
+                                Task { await session.respond(to: approval, allow: allow) }
+                                dismiss()
+                            }
+                            .disabled(!canAnswer)
                         }
                     } else if case .upload(let upload)? = entry {
                         UploadDetail(session: session, upload: upload)

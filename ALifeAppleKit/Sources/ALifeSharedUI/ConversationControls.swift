@@ -62,10 +62,7 @@ public struct AutoApproveToggle: View {
 
     public var body: some View {
         Toggle("Auto approve", systemImage: session.autoApprove ? "checkmark.shield.fill" : "checkmark.shield",
-               isOn: Binding(
-                   get: { session.autoApprove },
-                   set: { enabled in Task { await session.setAutoApprove(enabled) } }
-               ))
+               isOn: session.autoApproveIsOn)
             .toggleStyle(.button)
             .buttonStyle(.bordered)
             .tint(session.autoApprove ? .mint : .gray)
@@ -74,5 +71,16 @@ public struct AutoApproveToggle: View {
             .fixedSize()
             .disabled(server.phase != .live)
             .accessibilityHint("Lets \(session.name) use its tools without asking you")
+    }
+}
+
+extension AgentSession {
+    /// Auto approve as a switch, for a toggle: on while the character has
+    /// it, and turning it changes it for every front end.
+    public var autoApproveIsOn: Binding<Bool> {
+        Binding(
+            get: { self.autoApprove },
+            set: { enabled in Task { await self.setAutoApprove(enabled) } }
+        )
     }
 }

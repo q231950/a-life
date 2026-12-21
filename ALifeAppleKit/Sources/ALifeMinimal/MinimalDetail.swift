@@ -1,36 +1,36 @@
 import ALifeClient
+import ALifeSharedUI
 import SwiftUI
 
-/// The column beside the list: who you picked, or, with nobody picked, a
-/// line saying to pick someone, with Show the Lot under it where the app
-/// offers it, so someone who has only known the lot can find it again.
+/// The column beside the list: the conversation with the character you
+/// picked, or, with nobody picked, a line saying to pick someone, with Show
+/// the Lot under it where the app offers it, so someone who has only known
+/// the lot can find it again.
 ///
-/// For now it only says who you picked; their conversation comes here next.
+/// Waiting for you is in its toolbar, whoever is picked, so it can be
+/// reached from any conversation, and on a Mac and an iPad from the list
+/// beside it.
 struct MinimalDetail: View {
     @Environment(ServerConnection.self) private var server
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let _ = Self.printChangesIfAsked()
-        if let id = model.selectedID, let session = server.session(id) {
-            MinimalPicked(session: session)
-        } else {
-            MinimalNobodyPicked()
+        Group {
+            if let id = model.selectedID, let session = server.session(id) {
+                // A fresh one for each character, so a half-typed message can't
+                // end up with someone it wasn't meant for.
+                MinimalConversationDetail(session: session)
+                    .id(session.id)
+            } else {
+                MinimalNobodyPicked()
+            }
         }
-    }
-}
-
-/// Who you picked, and what they're up to.
-struct MinimalPicked: View {
-    let session: AgentSession
-
-    var body: some View {
-        ContentUnavailableView {
-            Label(session.name, systemImage: "bubble.left.and.bubble.right")
-        } description: {
-            Text(session.statusText)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                WaitingForYouButton()
+            }
         }
-        .navigationTitle(session.name)
     }
 }
 

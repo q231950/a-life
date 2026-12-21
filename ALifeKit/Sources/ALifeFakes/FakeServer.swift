@@ -28,4 +28,13 @@ public enum FakeServer {
     public static func show(_ sessions: [SessionState], on server: ServerConnection, usage: Usage = Usage()) {
         server.show(sessions, usage: usage)
     }
+
+    /// Has `events` happen to `session`, in order, as the server would send
+    /// them at `time`, as if the front end had been following it then: a
+    /// helper sent off at `time` is out since then.
+    public static func happen(_ events: [SessionEvent], to session: AgentSession, at time: Date) {
+        for event in events {
+            session.takeIn(event, at: time)
+        }
+    }
 }
