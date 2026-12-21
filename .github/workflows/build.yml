@@ -36,6 +36,29 @@ jobs:
       - name: Test
         run: swift test --package-path ${{ matrix.package }}
 
+  apple-kit:
+    name: ALifeAppleKit
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        # A module that imports one of the package's it doesn't declare
+        # fails the build, so the modules keep to their lines.
+        run: |
+          swift --version
+          swift build --package-path ALifeAppleKit --explicit-target-dependency-import-check error
+
+  boundaries:
+    name: Module boundaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check
+        # What the package graph can't see: no RealityKit in the shared
+        # views, only RootView.swift importing ALifeMinimal, and ALifeFakes
+        # only in tests and previews.
+        run: scripts/check-module-boundaries.sh
+
   linux:
     name: ${{ matrix.package }} tests on Linux
     runs-on: ubuntu-latest
