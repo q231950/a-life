@@ -5,7 +5,7 @@ import SwiftUI
 /// did while you were away, and you haven't seen yet, is at the top, picked
 /// out; everything else follows. Tap an entry to talk to that character.
 /// Opening the log marks everything in it as seen.
-struct EventLogView: View {
+public struct EventLogView: View {
     @Environment(ServerConnection.self) private var server
     @Environment(\.shirts) private var shirts
     @Environment(\.dismiss) private var dismiss
@@ -15,7 +15,13 @@ struct EventLogView: View {
     /// until you close it.
     @State private var unseenWhenOpened: Set<Int> = []
 
-    var body: some View {
+    /// `select` talks to the character with the id it is given, as
+    /// tapping one of its entries does.
+    public init(select: @escaping (String) -> Void) {
+        self.select = select
+    }
+
+    public var body: some View {
         NavigationStack {
             Group {
                 if server.log.entries.isEmpty {
@@ -150,7 +156,8 @@ private struct EventLogRow: View {
 }
 
 extension EventLog.Entry.Kind {
-    var systemImage: String {
+    /// A symbol for what happened.
+    public var systemImage: String {
         switch self {
         case .reply: return "text.bubble.fill"
         case .error: return "exclamationmark.triangle.fill"

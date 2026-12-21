@@ -76,4 +76,42 @@ final class AgentMatcherTests: XCTestCase {
         XCTAssertEqual(ids("the"), lot.map(\.id))
         XCTAssertEqual(ids("a*life"), lot.map(\.id))
     }
+
+    func testTalkToSwitchToAndAgentAfterANameAreLeftOut() {
+        XCTAssertEqual(ids("the Builder agent"), ["builder"])
+        XCTAssertEqual(ids("talk to the engineer"), ["engineer"])
+        XCTAssertEqual(ids("Switch to Team Lead"), ["team-lead"])
+        XCTAssertEqual(ids("talk to the conservation agent"), ["conservationist"])
+        // "Agent" on its own is a name like any other.
+        XCTAssertEqual(ids("agent"), [])
+        XCTAssertEqual(ids("agent", in: [LotAgent(id: "agent", name: "Agent")]), ["agent"])
+    }
+
+    private let candidates = [
+        AgentMatcher.Candidate(id: "builder", name: "Builder"),
+        AgentMatcher.Candidate(id: "engineer", name: "Engineer"),
+        AgentMatcher.Candidate(id: "engineer-ii", name: "Engineer II"),
+    ]
+
+    private func closest(_ query: String) -> [String] {
+        AgentMatcher.closest(query, among: candidates).map(\.id)
+    }
+
+    func testAnyIdsAndNamesMatchAsAgentsDo() {
+        XCTAssertEqual(AgentMatcher.match("engineer", among: candidates).map(\.id), ["engineer", "engineer-ii"])
+        XCTAssertEqual(AgentMatcher.match("the Builder agent", among: candidates).map(\.id), ["builder"])
+        XCTAssertEqual(AgentMatcher.match("pancakes", among: candidates), [])
+        XCTAssertEqual(AgentMatcher.match("", among: candidates), candidates)
+    }
+
+    func testTheClosestIsOneForAClearMatchAndSeveralForCloseOnes() {
+        // Said in full, the Engineer is clearly the one.
+        XCTAssertEqual(closest("engineer"), ["engineer"])
+        XCTAssertEqual(closest("talk to the engineer"), ["engineer"])
+        XCTAssertEqual(closest("Engineer II"), ["engineer-ii"])
+        // The start of both fits both as well.
+        XCTAssertEqual(closest("engin"), ["engineer", "engineer-ii"])
+        XCTAssertEqual(closest("pancakes"), [])
+        XCTAssertEqual(closest(""), ["builder", "engineer", "engineer-ii"])
+    }
 }

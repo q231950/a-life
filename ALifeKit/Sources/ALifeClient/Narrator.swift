@@ -13,6 +13,20 @@ public protocol SpeechEngine: AnyObject {
     func stop()
 }
 
+/// Whether one character is calling you, kept by the `Narrator` for each
+/// character, so a view showing one character's call is drawn again when
+/// that character's call changes, not when anyone else's does.
+@MainActor
+@Observable
+public final class CallState {
+    /// Whether the character is calling you now. A missed call doesn't ring.
+    public internal(set) var isCalling = false
+    /// Whether the character left you a missed call.
+    public internal(set) var hasMissedCall = false
+
+    init() {}
+}
+
 /// How close you have to stand to a character to hear what it says.
 public enum Earshot {
     /// Across the grass, in tiles, whatever the height.
@@ -38,7 +52,9 @@ public enum Earshot {
 /// to hear the lot in its voice, wherever you are, decline it, or hang up,
 /// before you take it or while it talks.
 /// Each call is written down in the log too, so declining or hanging up
-/// loses nothing.
+/// loses nothing. A character whose conversation is open in front of you
+/// is in sight: what it says there is read, so it is never kept for a call,
+/// whether or not it is also said.
 ///
 /// What happened while you were away is never said and never rings: an
 /// `AgentSession`'s `newMessages` leave out what was replayed on connecting,
@@ -109,6 +125,14 @@ public final class Narrator {
         var isCall = false
         /// Part of a call you hung up on, still stopping.
         var isHungUp = false
+        /// Set for words of the voice conversation's own (`announce(_:voice:)`)
+        /// rather than a character's line, to tell whoever is waiting for
+        /// them once they're said. Nobody's, so earshot doesn't touch them.
+        var announcementID: Int?
+
+        /// A character's own line, as opposed to a call it makes or words
+        /// of the voice conversation's.
+        var isPlainLine: Bool { !isCall && announcementID == nil }
     }
 
     @ObservationIgnored private let engine: any SpeechEngine
@@ -127,6 +151,12 @@ public final class Narrator {
     /// The last replies of jobs finished while you were away that have been
     /// a missed call already, so each is one only once.
     @ObservationIgnored private var offered: Set<String> = []
+    /// Each character's call, for `callState(for:)`, made when first asked for.
+    @ObservationIgnored private var callStates: [String: CallState] = [:]
+    /// Whoever is waiting for each of the announcements not said yet, by id.
+    @ObservationIgnored private var announcements: [Int: CheckedContinuation<Void, Never>] = [:]
+    /// The id the next announcement gets.
+    @ObservationIgnored private var nextAnnouncement = 0
     /// The lines you missed from characters still on the job, by speaker.
     private(set) var missed: [String: [Line]] = [:]
     /// The characters calling you, in the order they rang, one call each.
@@ -146,48 +176,82 @@ public final class Narrator {
 
     /// Takes in what the characters have said lately. Each character's voice
     /// is its place in `speakers`. Its new lines are said if it is in
-    /// `inEarshot`, and kept for a call if not.
-    public func listen(to speakers: [Speaker], inEarshot: Set<String>) {
+    /// `inEarshot`, and kept for a call if not, unless it is in `inSight`:
+    /// its conversation is open in front of you, so what it says there is
+    /// read, and it doesn't call you about it.
+    public func listen(to speakers: [Speaker], inEarshot: Set<String>, inSight: Set<String> = []) {
         for (voice, speaker) in speakers.enumerated() {
             names[speaker.id] = speaker.name
             var heard = heard[speaker.id] ?? []
             for message in speaker.messages where !heard.contains(message.id) {
                 heard.insert(message.id)
                 guard message.kind == .agent else { continue }
-                let text = SpokenText.from(message.text)
+                // A reply that is mostly code says so, in earshot; one with
+                // nothing but code to say isn't worth a call.
+                let text = SpokenText.reply(message.text)
                 guard !text.isEmpty else { continue }
                 let line = Line(speakerID: speaker.id, voice: voice, text: text, messageID: message.id)
                 if inEarshot.contains(speaker.id) {
                     waiting.append(line)
-                } else {
-                    missed[speaker.id, default: []].append(line)
+                } else if !SpokenText.from(message.text).isEmpty {
+                    keep(line, inSight: inSight)
                 }
             }
             // Only the ones still listed can come round again.
             self.heard[speaker.id] = heard.intersection(speaker.messages.map(\.id))
-            leaveMissedCall(from: speaker, voice: voice)
+            leaveMissedCall(from: speaker, voice: voice, inSight: inSight)
         }
         working = Set(speakers.filter(\.isWorking).map(\.id))
+        read(inSight)
         ring()
+        callsChanged()
         sayNext()
     }
 
     /// You or the characters moved: lines from those now out of earshot are
     /// kept for a call, and one being said is cut off and kept too. A call
-    /// you took carries on wherever you go.
-    public func listenerMoved(inEarshot: Set<String>) {
-        let outOfEarshot = waiting.filter { !$0.isCall && !inEarshot.contains($0.speakerID) }
-        guard !outOfEarshot.isEmpty || speaking.map({ !$0.isCall && !inEarshot.contains($0.speakerID) }) == true else { return }
-        waiting.removeAll { !$0.isCall && !inEarshot.contains($0.speakerID) }
+    /// you took carries on wherever you go. Those in `inSight` have their
+    /// conversation open in front of you: what was kept for them is read
+    /// there, so it is let go rather than kept for a call, and so is what
+    /// they were saying when they went out of earshot.
+    public func listenerMoved(inEarshot: Set<String>, inSight: Set<String> = []) {
+        let outOfEarshot = waiting.filter { $0.isPlainLine && !inEarshot.contains($0.speakerID) }
+        let cutsOff = speaking.map { $0.isPlainLine && !inEarshot.contains($0.speakerID) } == true
+        let isRead = inSight.contains { missed[$0]?.isEmpty == false }
+        guard !outOfEarshot.isEmpty || cutsOff || isRead else { return }
+        waiting.removeAll { $0.isPlainLine && !inEarshot.contains($0.speakerID) }
         var kept = outOfEarshot
-        if let speaking, !speaking.isCall, !inEarshot.contains(speaking.speakerID) {
+        if cutsOff, let speaking {
             kept.insert(speaking, at: 0)
             engine.stop()
         }
         for line in kept {
+            keep(line, inSight: inSight)
+        }
+        read(inSight)
+        ring()
+        callsChanged()
+    }
+
+    /// Keeps `line`, from a character out of earshot, for a call, or lets
+    /// it go as read if the character is in `inSight`.
+    private func keep(_ line: Line, inSight: Set<String>) {
+        if inSight.contains(line.speakerID) {
+            markHeard(line.messageID, from: line.speakerID)
+        } else {
             missed[line.speakerID, default: []].append(line)
         }
-        ring()
+    }
+
+    /// Lets go of the lines kept for a call from each of `inSight`, as
+    /// read: their conversations are open in front of you. A call already
+    /// made stays.
+    private func read(_ inSight: Set<String>) {
+        for speakerID in inSight {
+            guard let last = missed[speakerID]?.last else { continue }
+            markHeard(last.messageID, from: speakerID)
+            missed[speakerID] = nil
+        }
     }
 
     /// Answers `speakerID`'s call: what you missed is said next, in its
@@ -200,6 +264,7 @@ public final class Narrator {
         // Ahead of anything else waiting, after any other call you took.
         let place = waiting.lastIndex(where: \.isCall).map { $0 + 1 } ?? 0
         waiting.insert(contentsOf: lines, at: place)
+        callsChanged()
         sayNext()
     }
 
@@ -214,6 +279,7 @@ public final class Narrator {
         }
         calls.removeAll { $0.speakerID == speakerID }
         missed[speakerID] = nil
+        callsChanged()
         endCall(with: speakerID)
     }
 
@@ -248,6 +314,7 @@ public final class Narrator {
         guard let index = calls.firstIndex(where: { $0.speakerID == speakerID }) else { return }
         let call = calls.remove(at: index)
         markHeard(call.lastMessageID, from: speakerID)
+        callsChanged()
     }
 
     /// Whether `speakerID` still has something for you: a call, lines kept
@@ -266,6 +333,7 @@ public final class Narrator {
         guard let index = calls.firstIndex(where: { $0.speakerID == speakerID && $0.isMissed }) else { return }
         let call = calls.remove(at: index)
         markHeard(call.lastMessageID, from: speakerID)
+        callsChanged()
     }
 
     /// Whether `speakerID` is calling you now. A missed call doesn't ring.
@@ -276,6 +344,31 @@ public final class Narrator {
     /// Whether `speakerID` left you a missed call.
     public func hasMissedCall(_ speakerID: String) -> Bool {
         calls.contains { $0.speakerID == speakerID && $0.isMissed }
+    }
+
+    /// `speakerID`'s call, ringing or missed, observed on its own: a view
+    /// that reads it is only drawn again when that character's call changes.
+    public func callState(for speakerID: String) -> CallState {
+        // Every character with a call has one already, so a new one has no
+        // call; `calls` isn't read, so the view asking doesn't follow it.
+        if let state = callStates[speakerID] { return state }
+        let state = CallState()
+        callStates[speakerID] = state
+        return state
+    }
+
+    /// Brings each character's `CallState` up to date with `calls`, setting
+    /// only what changed, and makes one for each character calling.
+    private func callsChanged() {
+        for call in calls where callStates[call.speakerID] == nil {
+            callStates[call.speakerID] = CallState()
+        }
+        for (speakerID, state) in callStates {
+            let isCalling = calls.contains { $0.speakerID == speakerID && !$0.isMissed }
+            let hasMissedCall = calls.contains { $0.speakerID == speakerID && $0.isMissed }
+            if state.isCalling != isCalling { state.isCalling = isCalling }
+            if state.hasMissedCall != hasMissedCall { state.hasMissedCall = hasMissedCall }
+        }
     }
 
     /// The calls ringing now, in the order they rang.
@@ -290,8 +383,65 @@ public final class Narrator {
 
     /// Stops talking and forgets what was waiting to be said.
     public func hush() {
+        let dropped = waiting
         waiting = []
+        for line in dropped { finishAnnouncement(line) }
         if speaking != nil { engine.stop() }
+    }
+
+    /// You started to speak over `speakerID`, or told it to be quiet: the
+    /// line it is saying stops, and the rest of what it was waiting to say
+    /// is let go, as heard. It is all still in its conversation. Its calls,
+    /// ringing, missed or kept for, and a call you took from it, are left as
+    /// they are: `endCall(with:)` is for that.
+    public func cutOff(_ speakerID: String) {
+        let dropped = waiting.filter { $0.isPlainLine && $0.speakerID == speakerID }
+        waiting.removeAll { $0.isPlainLine && $0.speakerID == speakerID }
+        if let last = dropped.last {
+            markHeard(last.messageID, from: speakerID)
+        }
+        if let speaking, speaking.isPlainLine, speaking.speakerID == speakerID {
+            engine.stop()
+        }
+    }
+
+    /// Whether anything is being said, or waiting to be: a character's
+    /// line, a call you took, or the voice conversation's own words. The
+    /// voice conversation waits for it to be over before it speaks up.
+    public var isSpeaking: Bool {
+        speaking != nil || !waiting.isEmpty
+    }
+
+    /// Says `text`, the voice conversation's own words, in the `voice`th
+    /// voice, once whatever is being said or waiting to be has been, so it
+    /// never talks over a character, and returns once it has been said, or
+    /// stopped. It is nobody's line: earshot and `cutOff(_:)` leave it,
+    /// `stopAnnouncements()` and `hush()` stop it, and it is never kept for
+    /// a call.
+    public func announce(_ text: String, voice: Int) async {
+        let id = nextAnnouncement
+        nextAnnouncement += 1
+        await withCheckedContinuation { continuation in
+            announcements[id] = continuation
+            waiting.append(Line(speakerID: "", voice: voice, text: text, messageID: "", announcementID: id))
+            sayNext()
+        }
+    }
+
+    /// Stops the voice conversation's own words, the one being said and
+    /// those waiting, as when you start to speak over them.
+    public func stopAnnouncements() {
+        let dropped = waiting.filter { $0.announcementID != nil }
+        waiting.removeAll { $0.announcementID != nil }
+        for line in dropped { finishAnnouncement(line) }
+        if speaking?.announcementID != nil { engine.stop() }
+    }
+
+    /// Tells whoever is waiting for `line`, if it is an announcement, that
+    /// it is over.
+    private func finishAnnouncement(_ line: Line) {
+        guard let id = line.announcementID, let continuation = announcements.removeValue(forKey: id) else { return }
+        continuation.resume()
     }
 
     /// Each character done with its job, with lines you missed, calls you,
@@ -317,8 +467,9 @@ public final class Narrator {
     /// Leaves a missed call from `speaker` if it finished a job while you
     /// were away and has something to say about it you haven't heard. It
     /// doesn't ring: it waits for you to call back. Written down in the log
-    /// as while you were away.
-    private func leaveMissedCall(from speaker: Speaker, voice: Int) {
+    /// as while you were away. With its conversation in front of you
+    /// (`inSight`), what it said is read there, and it leaves none.
+    private func leaveMissedCall(from speaker: Speaker, voice: Int, inSight: Set<String>) {
         let lines = speaker.finishedWhileAway.compactMap { message -> Line? in
             guard message.kind == .agent else { return nil }
             let text = SpokenText.from(message.text)
@@ -330,6 +481,10 @@ public final class Narrator {
               !calls.contains(where: { $0.speakerID == speaker.id })
         else { return }
         offered.insert(last.messageID)
+        guard !inSight.contains(speaker.id) else {
+            markHeard(last.messageID, from: speaker.id)
+            return
+        }
         calls.append(Call(speakerID: speaker.id, lines: lines.map(\.text), isMissed: true, voice: voice, lastMessageID: last.messageID))
         log?.record(
             .missedCall, "Missed call: " + lines.map(\.text).joined(separator: " "),
@@ -349,11 +504,14 @@ public final class Narrator {
         guard speaking == nil, !waiting.isEmpty else { return }
         let line = waiting.removeFirst()
         speaking = line
-        markHeard(line.messageID, from: line.speakerID)
+        if line.announcementID == nil {
+            markHeard(line.messageID, from: line.speakerID)
+        }
         let engine = engine
         Task { [weak self] in
             await engine.say(line.text, voice: line.voice)
             self?.speaking = nil
+            self?.finishAnnouncement(line)
             self?.sayNext()
         }
     }
@@ -421,6 +579,80 @@ public enum SpokenText {
             spoken += line
         }
         return spoken
+    }
+
+    /// What is said when a reply is mostly code, which isn't read out.
+    public static let codeBlockNote = "There's a code block in the conversation."
+
+    /// A character's reply as it is said to you: `from(_:)`, and, if most
+    /// of its lines are code, `codeBlockNote` after it, so a reply that is
+    /// all code still says where to look rather than nothing.
+    public static func reply(_ markdown: String) -> String {
+        let spoken = from(markdown)
+        guard isMostlyCode(markdown) else { return spoken }
+        guard let last = spoken.last else { return codeBlockNote }
+        // Joined as from(_:) joins lines.
+        return spoken + (".!?:;,".contains(last) ? " " : ". ") + codeBlockNote
+    }
+
+    /// Whether more of `markdown`'s lines, blank ones aside, are in code
+    /// blocks than out of them.
+    static func isMostlyCode(_ markdown: String) -> Bool {
+        var code = 0
+        var prose = 0
+        var isInCode = false
+        for line in markdown.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                isInCode.toggle()
+                continue
+            }
+            guard !trimmed.isEmpty else { continue }
+            if isInCode { code += 1 } else { prose += 1 }
+        }
+        return code > prose
+    }
+
+    /// How many words of a request's input are said when it is asked out
+    /// loud; "read it all" says the rest.
+    public static let requestWords = 25
+
+    /// A request for your yes or no, as its character asks it out loud:
+    /// "I'd like to run Bash: swift test --package-path ALifeKit. Shall I?",
+    /// "I'd like to edit World.swift. Shall I?". Only the first line of its
+    /// input, and at most `requestWords` words of it.
+    public static func request(_ approval: Approval) -> String {
+        "I'd like to \(wish(approval, withInput: true)). Shall I?"
+    }
+
+    /// What a request asks for, to be said after "I'd like to" or "wants
+    /// to": "run Bash", "edit World.swift", "use WebFetch", and with
+    /// `withInput`, the first line of its input after a colon, as in "run
+    /// Bash: swift test", at most `requestWords` words of it. A tool that
+    /// writes a file is always named with the file.
+    public static func wish(_ approval: Approval, withInput: Bool) -> String {
+        let line = approval.input.split(whereSeparator: \.isNewline).first.map {
+            $0.trimmingCharacters(in: .whitespaces)
+        } ?? ""
+        // The tools that write a file, by what they do to it.
+        let fileTools = ["Edit": "edit", "MultiEdit": "edit", "NotebookEdit": "edit", "Write": "write"]
+        if let doing = fileTools[approval.toolName], !line.isEmpty, !line.contains(" ") {
+            let file = line.split(separator: "/").last.map(String.init) ?? line
+            return "\(doing) \(file)"
+        }
+        let verb = approval.toolName == "Bash" ? "run" : "use"
+        let input = withInput ? firstWords(of: from(line), upTo: requestWords) : ""
+        let wish = "\(verb) \(approval.toolName)"
+        return input.isEmpty ? wish : "\(wish): \(input)"
+    }
+
+    /// The first `count` words of `text`, with "and so on" if there were
+    /// more, and without a full stop at the end, which the sentence adds.
+    private static func firstWords(of text: String, upTo count: Int) -> String {
+        let words = text.split(separator: " ")
+        let kept = words.prefix(count).joined(separator: " ")
+        let trimmed = kept.trimmingCharacters(in: CharacterSet(charactersIn: ".,;: "))
+        return words.count > count ? trimmed + ", and so on" : trimmed
     }
 
     /// One line without its Markdown: headings, quotes, list bullets,

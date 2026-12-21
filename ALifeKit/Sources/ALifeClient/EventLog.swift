@@ -67,6 +67,10 @@ public final class EventLog {
     public private(set) var entries: [Entry] = []
     /// When you last looked at the log, or `nil` if you never have.
     public private(set) var lastSeen: Date?
+    /// How many of `unseenWhileAway` there are, for the log button's badge.
+    /// Kept as entries come in and are seen, and only set when it changes,
+    /// so the badge isn't drawn again for every entry.
+    public private(set) var unseenWhileAwayCount = 0
 
     @ObservationIgnored private let seenStore: any LogSeenStoring
     @ObservationIgnored private var nextID = 0
@@ -74,6 +78,12 @@ public final class EventLog {
     public init(seenStore: any LogSeenStoring = UserDefaultsLogSeenStore()) {
         self.seenStore = seenStore
         lastSeen = seenStore.load()
+    }
+
+    /// Counts `unseenWhileAway` again.
+    private func countUnseenWhileAway() {
+        let count = entries.reduce(0) { $0 + ($1.isWhileAway && isUnseen($1) ? 1 : 0) }
+        if count != unseenWhileAwayCount { unseenWhileAwayCount = count }
     }
 
     /// Writes down something a character did. Entries are kept in the order
@@ -96,6 +106,7 @@ public final class EventLog {
         if entries.count > Self.kept {
             entries.removeFirst(entries.count - Self.kept)
         }
+        countUnseenWhileAway()
     }
 
     /// Whether `entry` came after you last looked.
@@ -123,12 +134,14 @@ public final class EventLog {
         guard lastSeen.map({ seen > $0 }) ?? true else { return }
         lastSeen = seen
         seenStore.save(seen)
+        countUnseenWhileAway()
     }
 
     /// Forgets every entry, as for a different server. What you have seen
     /// stays seen.
     public func clear() {
         entries = []
+        countUnseenWhileAway()
     }
 
     /// `text` as one line, plain and short.

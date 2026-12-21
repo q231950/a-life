@@ -6,7 +6,7 @@ import XCTest
 final class EventLogTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
-    func testEntriesAreKeptInTheOrderTheyHappened() {
+    func testEntriesAreKeptInTheOrderTheyHappened() async {
         let log = EventLog(seenStore: InMemoryLogSeenStore())
         log.record(.reply, "Second.", sessionID: "gardener", name: "Gardener", time: start + 2)
         log.record(.reply, "First.", sessionID: "builder", name: "Builder", time: start + 1)
@@ -15,7 +15,7 @@ final class EventLogTests: XCTestCase {
         XCTAssertEqual(Set(log.entries.map(\.id)).count, 3)
     }
 
-    func testWaitingForTheUsageLimitAndCarryingOnAreLogged() {
+    func testWaitingForTheUsageLimitAndCarryingOnAreLogged() async {
         let log = EventLog(seenStore: InMemoryLogSeenStore())
         var state = SessionState(id: "builder", name: "Builder")
         state.apply(EventEnvelope(seq: 1, event: .conversationStarted(conversationID: "c1")))
@@ -35,7 +35,7 @@ final class EventLogTests: XCTestCase {
         XCTAssertEqual(log.entries[1].text, "Told to carry on: please continue")
     }
 
-    func testEntriesAreOneShortPlainLine() {
+    func testEntriesAreOneShortPlainLine() async {
         let log = EventLog(seenStore: InMemoryLogSeenStore())
         log.record(.reply, "## Done\n\nI built a **café**.", sessionID: "builder", name: "Builder", time: start)
         log.record(.reply, String(repeating: "word ", count: 100), sessionID: "builder", name: "Builder", time: start)
@@ -44,7 +44,7 @@ final class EventLogTests: XCTestCase {
         XCTAssertTrue(log.entries[1].text.hasSuffix("…"))
     }
 
-    func testOnlyTheLatestAreKept() {
+    func testOnlyTheLatestAreKept() async {
         let log = EventLog(seenStore: InMemoryLogSeenStore())
         for index in 0..<(EventLog.kept + 5) {
             log.record(.reply, "Line \(index).", sessionID: "gardener", name: "Gardener", time: start + Double(index))
@@ -53,7 +53,7 @@ final class EventLogTests: XCTestCase {
         XCTAssertEqual(log.entries.first?.text, "Line 5.")
     }
 
-    func testLookingMarksEverythingSeenOnLaterLaunchesToo() {
+    func testLookingMarksEverythingSeenOnLaterLaunchesToo() async {
         let store = InMemoryLogSeenStore()
         let log = EventLog(seenStore: store)
         log.record(.reply, "Before.", sessionID: "gardener", name: "Gardener", time: start, isWhileAway: true)
@@ -72,7 +72,7 @@ final class EventLogTests: XCTestCase {
         XCTAssertEqual(relaunched.unseen.map(\.text), ["After."])
     }
 
-    func testOnlyWhatHappenedWhileAwayIsBadged() {
+    func testOnlyWhatHappenedWhileAwayIsBadged() async {
         let log = EventLog(seenStore: InMemoryLogSeenStore())
         log.record(.reply, "Live.", sessionID: "gardener", name: "Gardener", time: start)
         XCTAssertEqual(log.unseen.count, 1)
@@ -85,7 +85,7 @@ final class EventLogTests: XCTestCase {
         XCTAssertTrue(log.unseenWhileAway.isEmpty)
     }
 
-    func testClearingKeepsWhatYouHaveSeen() {
+    func testClearingKeepsWhatYouHaveSeen() async {
         let log = EventLog(seenStore: InMemoryLogSeenStore())
         log.record(.reply, "Hello.", sessionID: "gardener", name: "Gardener", time: start)
         log.markSeen()

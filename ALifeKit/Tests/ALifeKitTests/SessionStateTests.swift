@@ -307,7 +307,9 @@ final class SessionStateTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(ModelChoiceRequest.self, from: Data(#"{}"#.utf8)).model)
         XCTAssertEqual(try JSONDecoder().decode(ModelChoiceRequest.self, from: Data(#"{"model":"sonnet"}"#.utf8)).model, .sonnet)
         XCTAssertThrowsError(try JSONDecoder().decode(ModelChoiceRequest.self, from: Data(#"{"model":"opus-5"}"#.utf8))) { error in
-            XCTAssertTrue("\(error)".contains("\"opus-5\" isn't one of the models a character can run on: fable, opus, sonnet or haiku."), "\(error)")
+            // Read from the error itself: Linux escapes the apostrophe when it prints one.
+            guard case DecodingError.dataCorrupted(let context)? = error as? DecodingError else { return XCTFail("\(error)") }
+            XCTAssertEqual(context.debugDescription, "\"opus-5\" isn't one of the models a character can run on: fable, opus, sonnet or haiku.")
         }
     }
 

@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import RealityKit
 
 /// The animals the Conservationist puts out: a bed whose kind is an animal

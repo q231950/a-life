@@ -9,53 +9,69 @@ import Observation
 /// them up to date.
 @MainActor
 @Observable
-public final class AgentSession {
+public final class AgentSession: SetsIfChanged {
     /// The session's id, which is also its character's, such as `builder`.
     public let id: String
-    public private(set) var state: SessionState
+    /// The session as the server last said, brought up to date by its
+    /// events. Each part a view shows is copied out of it into an observed
+    /// value of its own, below, and only when it changes, so a view is only
+    /// drawn again when what it reads has changed: reading `state` itself
+    /// doesn't follow it.
+    @ObservationIgnored public private(set) var state: SessionState
     /// The most recent thing that went wrong when talking to this session.
     public private(set) var lastError: String?
 
-    public var name: String { state.name }
+    public private(set) var name: String
     /// The character's colour, as `#RRGGBB`, or `nil` if the server leaves
     /// it to the front end.
-    public var color: String? { state.color }
+    public private(set) var color: String?
     /// Whether the character is working.
-    public var status: RunStatus { state.status }
-    public var stopReason: StopReason? { state.stopReason }
+    public private(set) var status: RunStatus
+    public private(set) var stopReason: StopReason?
     /// When the character carries on by itself, if it stopped on the 5-hour
     /// usage limit and is waiting for it to reset.
-    public var resumesAt: Date? { state.stopReason == .usageLimit ? state.resumesAt : nil }
+    public private(set) var resumesAt: Date?
     /// What the character is doing right now, such as the name of a tool.
-    public var activity: String? { state.activity }
+    public private(set) var activity: String?
     /// What was said, by you and the character.
-    public var transcript: [Message] { state.messages }
+    public private(set) var transcript: [Message]
     /// The whole conversation in order: what was said, the tools the
     /// character used, and the tool calls that asked for a yes or no, with
     /// how each was settled.
-    public var conversation: [ConversationEntry] { state.conversation }
+    public private(set) var conversation: [ConversationEntry]
     /// The tool calls waiting for your yes or no right now.
-    public var pendingApprovals: [Approval] { state.approvals }
+    public private(set) var pendingApprovals: [Approval]
     /// The helpers out working for the character right now. Each one leaves
     /// the list once it has reported back.
-    public var subagents: [Subagent] { state.subagents }
+    public private(set) var subagents: [Subagent]
     /// A tool call is waiting for your yes or no. Until it has one, the
     /// character can't be told anything else. Never with auto approve on:
     /// the server says yes for you, straight after the call asks, so it
     /// would only flash up for the moment in between.
-    public var isWaitingForYou: Bool { !state.autoApprove && !state.approvals.isEmpty }
+    public private(set) var isWaitingForYou: Bool
+    /// Whether the character has a job under way: running, stopped to ask
+    /// you something, or paused by the usage limit. See
+    /// `Cast.hasJobUnderWay(_:)`.
+    public private(set) var hasJobUnderWay: Bool
+    /// Whether the character stopped on Claude's 5-hour usage limit in the
+    /// middle of a job, and carries on by itself once it resets. It goes by
+    /// the stop reason, so it counts even when `resumesAt` is missing.
+    public private(set) var isPausedByUsageLimit: Bool
     /// Whether the character's tool calls are allowed without asking you.
     /// Only this session's: each character has its own.
-    public var autoApprove: Bool { state.autoApprove }
+    public private(set) var autoApprove: Bool
     /// How full the character's Claude Code session is, and the model
     /// playing it, or `nil` if its session hasn't started.
-    public var context: SessionContext? { state.context }
+    public private(set) var context: SessionContext?
     /// The model the character runs on, by its simple name, or `nil` for
     /// Claude Code's own default.
-    public var model: ClaudeModel? { state.model }
+    public private(set) var model: ClaudeModel?
     /// The model the agents file gives the character, which the picker can
     /// go back to.
-    public var fileModel: ClaudeModel? { state.fileModel }
+    public private(set) var fileModel: ClaudeModel?
+    /// The helpers the character has sent off in this conversation, out and
+    /// back, with what each was sent to do.
+    public let helpers: HelperRoster
 
     /// The model to show for the character, with its version: the one its
     /// session runs on, as Claude Code last said ("Opus 5.5"), or, before
@@ -88,6 +104,9 @@ public final class AgentSession {
 
     /// Set by the connection while it has a server to talk to.
     @ObservationIgnored var client: ALifeServerClient?
+    /// The connection the session is in, told whenever the session changes
+    /// so it can keep its `Cast` up to date. Set by the connection.
+    @ObservationIgnored weak var connection: ServerConnection?
     /// Where what the character does is written down. Set by the connection.
     @ObservationIgnored weak var log: EventLog?
     /// The sequence number the server had got to in the snapshot the
@@ -108,6 +127,25 @@ public final class AgentSession {
     public init(_ state: SessionState) {
         id = state.id
         self.state = state
+        name = state.name
+        color = state.color
+        status = state.status
+        stopReason = state.stopReason
+        resumesAt = Self.resumption(in: state)
+        activity = state.activity
+        transcript = state.messages
+        conversation = state.conversation
+        pendingApprovals = state.approvals
+        subagents = state.subagents
+        isWaitingForYou = Self.asksYou(in: state)
+        hasJobUnderWay = Cast.hasJobUnderWay(state)
+        isPausedByUsageLimit = Self.isPaused(in: state)
+        autoApprove = state.autoApprove
+        context = state.context
+        model = state.model
+        fileModel = state.fileModel
+        helpers = HelperRoster()
+        helpers.rebuild(from: state)
     }
 
     // MARK: Talking to the character
@@ -127,13 +165,12 @@ public final class AgentSession {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return false }
         if let tooBig = attachments.first(where: { Upload.isTooBig($0.data.count) }) {
-            lastError = Upload.tooBig(tooBig.filename, size: tooBig.data.count)
+            setIfChanged(\.lastError, Upload.tooBig(tooBig.filename, size: tooBig.data.count))
             return false
         }
-        isCatchingUp = false // you're back with it
-        finishedWhileAway = []
+        backWithIt()
         guard let client else {
-            lastError = "Not connected to a server."
+            setIfChanged(\.lastError, "Not connected to a server.")
             return false
         }
         var ids: [String] = []
@@ -142,7 +179,7 @@ public final class AgentSession {
                 let upload = try await client.upload(attachment.data, filename: attachment.filename, contentType: attachment.contentType, to: id)
                 ids.append(upload.id)
             } catch {
-                lastError = "Couldn't hand over “\(attachment.filename)”: \(error.localizedDescription)"
+                setIfChanged(\.lastError, "Couldn't hand over “\(attachment.filename)”: \(error.localizedDescription)")
                 return false
             }
         }
@@ -153,12 +190,12 @@ public final class AgentSession {
     /// Says that the file you picked, `filename`, of `size` bytes, is too
     /// big to hand over, before it is even read.
     public func refuse(_ filename: String, size: Int) {
-        lastError = Upload.tooBig(filename, size: size)
+        setIfChanged(\.lastError, Upload.tooBig(filename, size: size))
     }
 
     /// Says that the file you picked, `filename`, couldn't be read, and why.
     public func couldNotRead(_ filename: String, because error: Error) {
-        lastError = "Couldn't read “\(filename)”: \(error.localizedDescription)"
+        setIfChanged(\.lastError, "Couldn't read “\(filename)”: \(error.localizedDescription)")
     }
 
     /// Where a file handed over in this conversation is, or `nil` while
@@ -183,8 +220,7 @@ public final class AgentSession {
 
     /// Answers a tool call that is waiting for approval.
     public func respond(to approval: Approval, allow: Bool) async {
-        isCatchingUp = false // you're back with it
-        finishedWhileAway = []
+        backWithIt()
         await perform { try await $0.decide(approvalID: approval.id, allow: allow, in: self.id) }
     }
 
@@ -194,8 +230,12 @@ public final class AgentSession {
     public func setAutoApprove(_ enabled: Bool) async {
         let was = state.autoApprove
         state.autoApprove = enabled
+        stateChanged()
         await perform { try await $0.setAutoApprove(enabled, in: self.id) }
-        if lastError != nil, state.autoApprove == enabled { state.autoApprove = was }
+        if lastError != nil, state.autoApprove == enabled {
+            state.autoApprove = was
+            stateChanged()
+        }
     }
 
     /// Changes the model the character runs on, for every front end: at
@@ -205,8 +245,12 @@ public final class AgentSession {
     public func setModel(_ model: ClaudeModel?) async {
         let was = state.model
         state.model = model ?? state.fileModel
+        stateChanged()
         await perform { try await $0.setModel(model, in: self.id) }
-        if lastError != nil { state.model = was }
+        if lastError != nil {
+            state.model = was
+            stateChanged()
+        }
     }
 
     /// Ends the conversation and starts an empty one, for every front end.
@@ -216,15 +260,22 @@ public final class AgentSession {
 
     private func perform(_ call: (ALifeServerClient) async throws -> Void) async {
         guard let client else {
-            lastError = "Not connected to a server."
+            setIfChanged(\.lastError, "Not connected to a server.")
             return
         }
         do {
             try await call(client)
-            lastError = nil
+            setIfChanged(\.lastError, nil)
         } catch {
-            lastError = error.localizedDescription
+            setIfChanged(\.lastError, error.localizedDescription)
         }
+    }
+
+    /// You're back with the character, answering it or telling it
+    /// something: whatever it did while you were away is behind you.
+    private func backWithIt() {
+        setIfChanged(\.isCatchingUp, false)
+        setIfChanged(\.finishedWhileAway, [])
     }
 
     // MARK: Kept up to date by the connection
@@ -246,6 +297,8 @@ public final class AgentSession {
         let before = state
         let isWhileAway = isCatchingUp
         state.apply(envelope)
+        helpers.take(envelope, in: state)
+        stateChanged()
         if !isWhileAway, case .message(let message) = envelope.event, state.messages.count > before.messages.count {
             newMessages.append(message)
             if newMessages.count > Self.newMessagesKept {
@@ -267,7 +320,11 @@ public final class AgentSession {
         let seen = history ?? state
         followsFrom = (seen.conversationID, seen.lastSeq)
         history = seen
-        if state != snapshot { state = snapshot }
+        if state != snapshot {
+            state = snapshot
+            helpers.rebuild(from: state)
+            stateChanged()
+        }
         caughtUpAt = snapshot.lastSeq
         finishCatchingUp()
     }
@@ -281,7 +338,42 @@ public final class AgentSession {
         isCatchingUp = false
         guard (state.status == .idle && state.stopReason == .endTurn) || isWaitingForYou else { return }
         let sinceToldSomething = state.messages.reversed().prefix { $0.kind != .user }.reversed()
-        finishedWhileAway = Array(sinceToldSomething.filter { $0.kind == .agent }.suffix(Self.newMessagesKept))
+        setIfChanged(\.finishedWhileAway, Array(sinceToldSomething.filter { $0.kind == .agent }.suffix(Self.newMessagesKept)))
+    }
+
+    /// Copies what changed in `state` into the values views read, each only
+    /// if it is different, and tells the connection.
+    private func stateChanged() {
+        setIfChanged(\.name, state.name)
+        setIfChanged(\.color, state.color)
+        setIfChanged(\.status, state.status)
+        setIfChanged(\.stopReason, state.stopReason)
+        setIfChanged(\.resumesAt, Self.resumption(in: state))
+        setIfChanged(\.activity, state.activity)
+        setIfChanged(\.transcript, state.messages)
+        setIfChanged(\.conversation, state.conversation)
+        setIfChanged(\.pendingApprovals, state.approvals)
+        setIfChanged(\.subagents, state.subagents)
+        setIfChanged(\.isWaitingForYou, Self.asksYou(in: state))
+        setIfChanged(\.hasJobUnderWay, Cast.hasJobUnderWay(state))
+        setIfChanged(\.isPausedByUsageLimit, Self.isPaused(in: state))
+        setIfChanged(\.autoApprove, state.autoApprove)
+        setIfChanged(\.context, state.context)
+        setIfChanged(\.model, state.model)
+        setIfChanged(\.fileModel, state.fileModel)
+        connection?.sessionsChanged()
+    }
+
+    private static func resumption(in state: SessionState) -> Date? {
+        state.stopReason == .usageLimit ? state.resumesAt : nil
+    }
+
+    private static func asksYou(in state: SessionState) -> Bool {
+        !state.autoApprove && !state.approvals.isEmpty
+    }
+
+    private static func isPaused(in state: SessionState) -> Bool {
+        state.status != .terminated && state.stopReason == .usageLimit
     }
 
     /// Writes down in the log what `envelope` changed, if it is worth
@@ -320,5 +412,17 @@ public final class AgentSession {
         }
         guard let (kind, text) = entry else { return }
         log.record(kind, text, sessionID: id, name: state.name, time: envelope.time ?? Date(), isWhileAway: isWhileAway)
+    }
+}
+
+// MARK: For previews and tests
+
+extension AgentSession {
+    /// Takes in `event` as the next one the server sends, at `time`, with no
+    /// server and no network. For `ALifeFakes`, whose previews show helpers
+    /// that went out a while ago.
+    @_spi(Fakes)
+    public func takeIn(_ event: SessionEvent, at time: Date?) {
+        apply(EventEnvelope(seq: state.lastSeq + 1, event: event, time: time))
     }
 }

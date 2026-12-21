@@ -2,7 +2,7 @@
 
 **A tiny life sim where your Claude Code agents live, work and hang out, in a glass office on a lot you can walk around.**
 
-a*life is *agentic life* and the *A\** path-finding algorithm the characters walk with. It is a SwiftUI and RealityKit app for iOS and macOS. Each of your agents is a character, and each character is a Claude Code session of its own. You talk to them, they ask before they do anything risky, and what they build and plant shows up on the lot.
+a*life is *agentic life* and the *A\** path-finding algorithm the characters walk with. It is a SwiftUI and RealityKit app for iOS and macOS. Each of your agents is a character, and each character is a Claude Code session of its own. You talk to them, they ask before they do anything risky, and what they build and plant shows up on the lot. When you'd rather just get on with them, **Minimal** shows the same characters in a plain list, with nothing of the lot, and lets you talk to them out loud.
 
 <table>
   <tr>
@@ -23,6 +23,8 @@ a*life is *agentic life* and the *A\** path-finding algorithm the characters wal
 - **A lot that grows.** Ask the Builder for a restaurant or a barn, or the Conservationist for roses, bears or dinosaurs, and they appear.
 - **A sky that follows your usage.** A day on the lot is Claude's 5-hour usage window, and a ring shows how much of it is used.
 - **Voices, calls and notifications.** Characters speak when you're near, call you when you missed something, and can notify your phone.
+- **Minimal, or the lot.** The app opens in Minimal: who is working and who is idle, their conversations, who is waiting for you and their helpers, in plain lists and toolbars. The lot is a switch away, and each device remembers which you chose.
+- **Talk out loud.** In Minimal, talk to a character hands-free: what you say is sent once you pause, its replies are said in its voice, and it asks you its requests for a yes or no.
 
 ## How it works
 
@@ -30,7 +32,7 @@ a*life is *agentic life* and the *A\** path-finding algorithm the characters wal
  the app (iOS, macOS)  <--- Tailscale --->  a-life-server  --->  one Claude Code session per character
 ```
 
-The app doesn't run agents itself. A small server, [`a-life-server`](a-life-server), runs on your Mac or a Linux server of your own, keeps one Claude Code session per character and tells the apps what happens. It has no login, so keep it on your tailnet. Tap a tile and your character finds its way there with A\* (8 directions, no corner cutting), around the office and whatever has been built; tap the floor of a room in the office and it walks in and takes the lift up.
+The app doesn't run agents itself. A small server, [`a-life-server`](a-life-server), runs on your Mac or a Linux server of your own, keeps one Claude Code session per character and tells the apps what happens. It has no login, so keep it on your tailnet. On the lot, tap a tile and your character finds its way there with A\* (8 directions, no corner cutting), around the office and whatever has been built; tap the floor of a room in the office and it walks in and takes the lift up.
 
 ## Quick start
 
@@ -44,9 +46,11 @@ The app doesn't run agents itself. A small server, [`a-life-server`](a-life-serv
 
 2. **Run the app.** Open `ALife.xcodeproj` in Xcode 26 or later (iOS 26 / macOS 26), pick the **ALife** scheme and run it on a simulator or **My Mac**.
 
-3. **Connect.** Open the settings (the gear at the top) and press **Use this machine**. From another device, enter the HTTPS address `tailscale serve` gives you ([how](a-life-server/README.md)). If the server has an access token (`ALIFE_TOKEN`), paste it under Access token there too ([more](docs/using-the-app.md#access-token)).
+3. **Connect.** Open Settings (the gear above the list of characters, or on the lot the gear at the top; ⌘, on a Mac) and press **Use this machine**. From another device, enter the HTTPS address `tailscale serve` gives you ([how](a-life-server/README.md)). If the server has an access token (`ALIFE_TOKEN`), paste it under Access token there too ([more](docs/using-the-app.md#access-token)).
 
-4. **Talk to a character.** Tap one, or its name in the panel at the bottom. Try telling the Builder "build a restaurant".
+4. **Talk to a character.** Pick one in the list (on the lot, tap one, or its name in the panel at the bottom). Try telling the Builder "build a restaurant", or press Talk (⌘T on a Mac) and say it.
+
+On the lot:
 
 | | iOS / iPadOS | macOS |
 |---|---|---|
@@ -66,12 +70,22 @@ cp Config/macOS.sample.xcconfig Config/macOS.xcconfig
 
 Put your team's identifier, the ten characters under *Membership details* at [developer.apple.com/account](https://developer.apple.com/account), in place of `ABCDE12345` in each (you only need the one for your platform), and open the project again if it was open. Without them it still builds for the simulator. The app uses Phonon's `ptts` package for its voices, which is Apple silicon only, so it isn't built for Intel.
 
+## The repository
+
+- `ALife/` is the app, built by `ALife.xcodeproj`: one target, ALife, for iOS 26 and macOS 26. It puts the modules together, chooses Minimal or the lot, and holds the lot itself (RealityKit), the intents and Settings.
+- `ALifeKit/` is a Swift package with no dependencies, built and tested on Linux too: `ALifeAPI`, the wire format, which the server and the app share; `ALifeClient`, what a front end uses to talk to a server, and what both of the app's interfaces read; `ALifeVoice`, talking to the characters out loud, as logic only; and `ALifeFakes`, sample characters and stand-ins for tests and previews.
+- `ALifeAppleKit/` is a Swift package for what needs Apple's frameworks: `ALifeSharedUI`, the views both interfaces draw (the conversation, the call bars, the log, the usage ring); `ALifeMinimal`, the Minimal interface; and `ALifeAudio`, the voices, the microphone and the audio session.
+- `a-life-server/` is the server: a Swift package with Vapor, Yams and `ALifeAPI`.
+- `scripts/check-module-boundaries.sh` checks the rules between the modules that the package graph can't see.
+
+[How it's put together](docs/architecture.md) has the modules, the rules between them and what every file does.
+
 ## Learn more
 
-- [Using the app](docs/using-the-app.md): the agents and who does what, the built-in and your own agents, usage limits, the access token, notifications, voices, the log, and Siri, Shortcuts and Spotlight.
-- [Siri: how to](docs/siri.md): setting up Siri, sending a character on a task, following it up, and Shortcuts, Spotlight and the Action button, step by step.
+- [Using the app](docs/using-the-app.md): Minimal and the lot, Waiting for you, the helpers, talking to a character out loud, the agents and who does what, the built-in and your own agents, usage limits, the access token, notifications, voices, the log, and Siri, Shortcuts and Spotlight.
+- [Siri: how to](docs/siri.md): setting up Siri, sending a character on a task, following it up, talking to a character out loud, and Shortcuts, Spotlight and the Action button, step by step.
 - [The world and the characters](docs/the-world.md): the office, the lot, the helpers' sheep, the sky and the box it all sits in.
-- [How it's put together](docs/architecture.md): the app's files, the `ALifeKit` package, the server and the tests.
+- [How it's put together](docs/architecture.md): the modules and the rules between them, the app's files, the `ALifeKit` and `ALifeAppleKit` packages, the server and the tests.
 - [The server's README](a-life-server/README.md): running it, Tailscale, the API, the agents file, the lot, push notifications and voices.
 
 ## Tests
@@ -79,7 +93,11 @@ Put your team's identifier, the ten characters under *Membership details* at [de
 ```sh
 swift test --package-path ALifeKit        # the client against a stubbed server
 swift test --package-path a-life-server   # the client against the real server
+swift build --package-path ALifeAppleKit --explicit-target-dependency-import-check error
+scripts/check-module-boundaries.sh        # what the package graph can't see
 ```
+
+The Build workflow builds the app and runs the first two on every pull request; run the last two yourself until it does them too.
 
 ## Ideas for next steps
 
