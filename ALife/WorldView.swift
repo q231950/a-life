@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import RealityKit
 import SwiftUI
 #if os(macOS)
@@ -9,7 +10,9 @@ struct WorldView: View {
     @Environment(ServerConnection.self) private var server
     /// Who you're talking to, what's open, and the narrator.
     @Environment(AppModel.self) private var model
-    @Environment(Voices.self) private var voices
+    /// Where a tapped notification leads, for the conversation to scroll to
+    /// its reply.
+    @Environment(AppRouter.self) private var router: AppRouter?
     /// How big the words are, which the names over the characters and the
     /// buildings follow too.
     @Environment(\.textScale) private var textScale
@@ -45,23 +48,12 @@ struct WorldView: View {
 
     var body: some View {
         lotWithPanels
-            .sheet(isPresented: Bindable(model).showsSettings) {
-                SettingsView()
-            }
             .sheet(isPresented: Bindable(model).showsLog) {
                 EventLogView { id in
                     model.select(id)
                     panelIsExpanded = true
                 }
                 .environment(\.shirts, shirts)
-            }
-            .task {
-                server.connect()
-                model.showsSettings = server.phase == .needsServer
-            }
-            .onChange(of: server.phase) { _, phase in
-                // Settings is where the access token goes, as the address does.
-                if phase == .needsToken { model.showsSettings = true }
             }
             #if os(macOS)
             .onAppear(perform: startScrollZoom)
@@ -104,10 +96,6 @@ struct WorldView: View {
             }
             .onChange(of: model.speakers) { _, speakers in
                 model.narrator.listen(to: speakers, inEarshot: world?.residentsInEarshot() ?? [])
-            }
-            // Again for another server, or once its access token is in.
-            .task(id: [server.serverURL?.absoluteString, server.accessToken]) {
-                voices.load(from: server.serverClient)
             }
             .task {
                 await keepEarshot()
@@ -222,6 +210,7 @@ struct WorldView: View {
                     .environment(placing)
                     .environment(\.shirts, shirts)
                     .environment(\.narrator, model.narrator)
+                    .environment(\.requestedReply, requestedReply)
                     .padding()
             }
     }
@@ -243,6 +232,13 @@ struct WorldView: View {
     /// Who you're talking to, for the agent panel to show and change.
     private var selectedID: Binding<String?> {
         Binding(get: { model.selectedID }, set: { model.select($0) })
+    }
+
+    /// The reply a tapped notification asked to show, for the
+    /// conversation to scroll to.
+    private var requestedReply: Binding<RequestedReply?> {
+        guard let router else { return .constant(nil) }
+        return Bindable(router).reply
     }
 
     /// What the lot shows of each session.
@@ -411,9 +407,7 @@ extension NSEvent {
 
 #Preview {
     let server = ServerConnection(serverURLStore: InMemoryServerURLStore())
-    let voices = Voices()
     WorldView()
         .environment(server)
-        .environment(AppModel(server: server, speechEngine: voices))
-        .environment(voices)
+        .environment(AppModel(server: server, speechEngine: Voices()))
 }

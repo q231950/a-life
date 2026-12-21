@@ -1,11 +1,10 @@
 import ALifeClient
+import ALifeSharedUI
 import RealityKit
 #if os(macOS)
 import AppKit
-typealias PlatformColor = NSColor
 #else
 import UIKit
-typealias PlatformColor = UIColor
 #endif
 
 /// Builds the lot (floor tiles, the office in the middle, some bushes, your
@@ -1066,23 +1065,5 @@ final class World {
         moon.light.color = PlatformColor(SIMD3<Float>(0.62, 0.72, 1))
         moon.look(at: .zero, from: [-6, 10, -4], relativeTo: nil)
         return moon
-    }
-}
-
-extension PlatformColor {
-    /// The shirts for characters the server gives no colour, by slot.
-    private static let spareShirts: [PlatformColor] = [
-        PlatformColor(red: 0.85, green: 0.35, blue: 0.3, alpha: 1),
-        PlatformColor(red: 0.95, green: 0.65, blue: 0.2, alpha: 1),
-        PlatformColor(red: 0.3, green: 0.7, blue: 0.65, alpha: 1),
-        PlatformColor(red: 0.8, green: 0.45, blue: 0.75, alpha: 1),
-        PlatformColor(red: 0.5, green: 0.5, blue: 0.55, alpha: 1),
-    ]
-
-    /// A character's shirt: the colour the server gives it as `#RRGGBB`, or
-    /// else a spare one for the character's slot. The lot and the panel both
-    /// pick it here, so a character looks the same in both.
-    static func shirt(hex: String?, slot: Int) -> PlatformColor {
-        hex.flatMap { PlatformColor(hex: $0) } ?? spareShirts[slot % spareShirts.count]
     }
 }

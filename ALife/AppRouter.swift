@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import Observation
 
 /// Where the app is asked to go from outside it: a tapped notification
@@ -14,14 +15,6 @@ final class AppRouter {
     /// The one router, which the intents can reach without the view tree.
     static let shared = AppRouter()
 
-    /// A reply to show in a character's conversation.
-    struct Reply: Equatable {
-        /// The character's session id.
-        let session: String
-        /// The reply's message id.
-        let message: String
-    }
-
     /// A conversation to open, as an intent asked for it.
     struct Opening: Equatable {
         /// The character's session id.
@@ -31,8 +24,9 @@ final class AppRouter {
     /// A tapped notification, until it has been followed.
     var pending: PushRoute?
     /// The reply the conversation scrolls to once it has it from the
-    /// server, rather than to the latest.
-    var reply: Reply?
+    /// server, rather than to the latest. The lot hands it to the
+    /// conversation as the `requestedReply` environment value.
+    var reply: RequestedReply?
     /// A conversation an intent asked to open, until it has been followed.
     var opening: Opening?
 

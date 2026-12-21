@@ -155,6 +155,47 @@ final class HelperRosterTests: XCTestCase {
         XCTAssertNil(builder.helpers.start)
     }
 
+    func testHowLongItHasBeenOut() async {
+        let sent = Date(timeIntervalSince1970: 1_800_000_000)
+        let builder = AgentSession.character("builder", "Builder", started, running)
+        builder.happen(call("h1", "Measure"), at: sent)
+        builder.happen(sendOff("h1", "Measure"), at: sent)
+        let helper = builder.helpers.helper("h1")
+        XCTAssertEqual(helper?.timeOut(at: sent.addingTimeInterval(30)), "under a minute")
+        XCTAssertEqual(helper?.timeOut(at: sent.addingTimeInterval(4 * 60 + 10)), "4 min")
+        XCTAssertEqual(helper?.timeOut(at: sent.addingTimeInterval(60 * 60)), "1 h")
+        XCTAssertEqual(helper?.timeOut(at: sent.addingTimeInterval(65 * 60)), "1 h 5 min")
+        XCTAssertEqual(helper?.spokenTimeOut(at: sent.addingTimeInterval(4 * 60)), "4 minutes")
+        XCTAssertEqual(helper?.spokenTimeOut(at: sent.addingTimeInterval(61 * 60)), "1 hour 1 minute")
+        XCTAssertEqual(helper?.spokenTimeOut(at: sent.addingTimeInterval(10)), "under a minute")
+        // Once it is back, it isn't out for anything.
+        builder.happen(back("h1"), at: sent.addingTimeInterval(300))
+        XCTAssertNil(helper?.timeOut(at: sent.addingTimeInterval(400)))
+        XCTAssertNil(helper?.spokenTimeOut(at: sent.addingTimeInterval(400)))
+    }
+
+    func testNobodySawItGoSoItIsOutForNoTimeAtAll() async {
+        let builder = AgentSession.character("builder", "Builder", started, running, call("h1", "Measure"), sendOff("h1", "Measure"))
+        XCTAssertNil(builder.helpers.helper("h1")?.timeOut(at: Date()))
+    }
+
+    // MARK: Where it is in the conversation
+
+    func testTheEntryOfTheCallThatSentItOff() async {
+        let request = Approval(id: "p2", toolName: "Agent", input: "Search", toolUseID: "h2")
+        let builder = AgentSession.character(
+            "builder", "Builder", started, running,
+            call("h1", "Measure"), sendOff("h1", "Measure"),
+            call("h2", "Search"), .approvalRequested(request),
+            sendOff("d1", "Look about")
+        )
+        XCTAssertEqual(HelperRoster.entryID(of: "h1", in: builder.conversation), "tool-h1")
+        // A call that became a request is the request.
+        XCTAssertEqual(HelperRoster.entryID(of: "h2", in: builder.conversation), "approval-p2")
+        // A helper's own helper, or the dummy backend's, has no call.
+        XCTAssertNil(HelperRoster.entryID(of: "d1", in: builder.conversation))
+    }
+
     // MARK: What opens
 
     func testNothingOpensWithNoHelpers() async {

@@ -1,3 +1,4 @@
+import ALifeSharedUI
 import RealityKit
 
 /// The picture on a telly in the office: a little pixel cat with a body

@@ -17,6 +17,33 @@ public struct NoNotifications: NotificationClearing {
     public func clearNotifications(about sessionID: String) {}
 }
 
+/// Whose helpers are open, and where they were opened from, so they open
+/// by what you clicked: the character's row in the list, or its
+/// conversation.
+public struct ShownHelpers: Equatable, Identifiable, Sendable {
+    /// Where a character's helpers were opened from.
+    public enum Place: Equatable, Sendable {
+        /// The character's row in the list: its count of helpers out, or its
+        /// context menu.
+        case list
+        /// The character's conversation: its Helpers button, or the menu.
+        case conversation
+    }
+
+    /// The character's session id.
+    public let sessionID: String
+    /// Where they were opened from.
+    public let place: Place
+
+    public init(sessionID: String, place: Place) {
+        self.sessionID = sessionID
+        self.place = place
+    }
+
+    /// The character's, wherever they were opened from.
+    public var id: String { sessionID }
+}
+
 /// What the app is doing, whichever way it shows the characters: who you're
 /// talking to, what is open, and the `Narrator`, which says the characters'
 /// lines and keeps their calls.
@@ -37,6 +64,12 @@ public final class AppModel {
     public var showsSettings = false
     /// Whether the log is open.
     public var showsLog = false
+    /// Whether Waiting for you is open: everyone waiting for your answer,
+    /// with what each is asking.
+    public var showsWaitingForYou = false
+    /// Whose helpers are open, and from where, or `nil` while nobody's are.
+    /// Opened with `showHelpers(of:from:)`.
+    public var shownHelpers: ShownHelpers?
     /// Says the characters' lines out loud and keeps their calls.
     public let narrator: Narrator
 
@@ -64,6 +97,26 @@ public final class AppModel {
         if selectedID != id { selectedID = id }
         guard let id else { return }
         narrator.clearMissedCall(from: id)
+        notifications.clearNotifications(about: id)
+    }
+
+    /// Opens the helpers of the character with `id`, from `place`, if it
+    /// has sent any off in this conversation. Returns whether it did: with
+    /// none, there is nothing to open.
+    @discardableResult
+    public func showHelpers(of id: String, from place: ShownHelpers.Place) -> Bool {
+        guard let session = server.session(id), !session.helpers.ids.isEmpty else { return false }
+        let shown = ShownHelpers(sessionID: id, place: place)
+        if shownHelpers != shown { shownHelpers = shown }
+        return true
+    }
+
+    /// Ends the call from the character with `id`, ringing or missed,
+    /// without hearing it or opening its conversation, so the next one
+    /// shows. Its notifications go too: you've dealt with what they were
+    /// about.
+    public func decline(callFrom id: String) {
+        narrator.decline(callFrom: id)
         notifications.clearNotifications(about: id)
     }
 

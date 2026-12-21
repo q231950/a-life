@@ -275,8 +275,9 @@ extension Upload {
 /// shared it, as messages are, and the file, with a small picture of it if
 /// it is one. Tap it to see it in full.
 struct UploadRow: View {
-    let session: AgentSession
     let upload: Upload
+    /// Fetches the file from the server, for its small picture.
+    let contents: @MainActor (Upload) async throws -> Data
     /// Shows the file in full.
     let showDetails: () -> Void
 
@@ -286,7 +287,7 @@ struct UploadRow: View {
                 .scaledFont(.caption, weight: .bold)
                 .foregroundStyle(upload.isYours ? Color.accentColor : Color.secondary)
             HStack(spacing: 8) {
-                UploadThumbnail(session: session, upload: upload)
+                UploadThumbnail(upload: upload, contents: contents)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(upload.filename)
                         .scaledFont(.footnote)
@@ -314,8 +315,9 @@ struct UploadRow: View {
 /// its access token (which `AsyncImage` can't send), or a symbol for its
 /// kind.
 private struct UploadThumbnail: View {
-    let session: AgentSession
     let upload: Upload
+    /// Fetches the file from the server.
+    let contents: @MainActor (Upload) async throws -> Data
     @State private var picture: CGImage?
 
     var body: some View {
@@ -336,7 +338,7 @@ private struct UploadThumbnail: View {
         .foregroundStyle(.secondary)
         .task(id: upload.id) {
             guard upload.contentType.lowercased().hasPrefix("image/"),
-                  let data = try? await session.contents(of: upload) else { return }
+                  let data = try? await contents(upload) else { return }
             // Twice its size, for sharp pictures on a retina screen.
             picture = PictureScaling.image(from: data, longestEdge: 108)
         }

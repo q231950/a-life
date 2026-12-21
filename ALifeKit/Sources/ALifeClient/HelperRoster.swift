@@ -46,6 +46,33 @@ public final class HelperRoster: SetsIfChanged {
             self.isOut = isOut
             self.isInConversation = isInConversation
         }
+
+        /// How long it has been out at `date`, to show: "4 min", "1 h 5 min"
+        /// or "under a minute". `nil` once it is back, or when nobody saw it
+        /// go.
+        public func timeOut(at date: Date) -> String? {
+            guard let (hours, minutes) = hoursAndMinutesOut(at: date) else { return nil }
+            switch (hours, minutes) {
+            case (0, 0): return "under a minute"
+            case (0, _): return "\(minutes) min"
+            default: return minutes == 0 ? "\(hours) h" : "\(hours) h \(minutes) min"
+            }
+        }
+
+        /// The same, to be read out: "4 minutes", "1 hour 5 minutes".
+        public func spokenTimeOut(at date: Date) -> String? {
+            guard let (hours, minutes) = hoursAndMinutesOut(at: date) else { return nil }
+            var parts: [String] = []
+            if hours > 0 { parts.append(hours == 1 ? "1 hour" : "\(hours) hours") }
+            if minutes > 0 { parts.append(minutes == 1 ? "1 minute" : "\(minutes) minutes") }
+            return parts.isEmpty ? "under a minute" : parts.joined(separator: " ")
+        }
+
+        private func hoursAndMinutesOut(at date: Date) -> (Int, Int)? {
+            guard isOut, let sentOffAt else { return nil }
+            let minutes = Int(max(0, date.timeIntervalSince(sentOffAt)) / 60)
+            return (minutes / 60, minutes % 60)
+        }
     }
 
     /// What opens first when you look at a character's helpers.
@@ -92,6 +119,20 @@ public final class HelperRoster: SetsIfChanged {
     /// Whether a tool by this name sends a helper off.
     public static func sendsHelper(_ toolName: String) -> Bool {
         toolName == "Agent" || toolName == "Task"
+    }
+
+    /// The id of the entry in `conversation` for the call that sent the
+    /// helper with `id` off (`ConversationEntry.id`), for the conversation to
+    /// scroll to: the call itself, or the request it became. `nil` if it
+    /// isn't in the conversation.
+    public static func entryID(of id: String, in conversation: [ConversationEntry]) -> String? {
+        conversation.first { entry in
+            switch entry {
+            case .toolUse(let toolUse): return toolUse.id == id
+            case .approval(let approval, _): return approval.toolUseID == id
+            case .message, .upload: return false
+            }
+        }?.id
     }
 
     // MARK: Kept up to date by the session

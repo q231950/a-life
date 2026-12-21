@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import RealityKit
 import SwiftUI
 
@@ -22,6 +23,8 @@ struct ALifeApp: App {
     /// How big the words are, as View > Make Text Bigger and Smaller set it
     /// (`TextScale`), kept between launches.
     @AppStorage(TextScale.storageKey) private var textScale = TextScale.normal
+    /// Which interface shows, for the View menu to switch. See `Interface`.
+    @AppStorage(Interface.storageKey) private var interface = Interface.minimal
     #endif
 
     init() {
@@ -99,8 +102,9 @@ struct ALifeApp: App {
     // Spelled out because RealityKit has a `Scene` type too.
     var body: some SwiftUI.Scene {
         WindowGroup {
-            WorldView()
-                .followingRouter()
+            // Everything both interfaces read is put in the environment
+            // here, above the switch between them.
+            RootView()
                 .environment(server)
                 .environment(model)
                 .environment(voices)
@@ -133,7 +137,22 @@ struct ALifeApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1100, height: 800)
-        .commands { TextSizeCommands(scale: $textScale) }
+        .commands {
+            InterfaceCommands(interface: $interface)
+            MinimalCommands(server: server, model: model, isShowing: interface == .minimal)
+            TextSizeCommands(scale: $textScale)
+        }
+        #endif
+
+        #if os(macOS)
+        // Settings as a window of its own (⌘,), which Minimal opens too.
+        SwiftUI.Settings {
+            SettingsView()
+                .environment(server)
+                .environment(model)
+                .environment(voices)
+                .environment(\.textScale, TextScale.clamped(textScale))
+        }
         #endif
     }
 }

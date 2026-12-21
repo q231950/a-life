@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import RealityKit
 
 /// A hologram's model, which shimmers: it floats a little up and down, and,

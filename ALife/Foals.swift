@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import RealityKit
 
 /// The foals the Conservationist puts out, in a bed whose kind is a foal
