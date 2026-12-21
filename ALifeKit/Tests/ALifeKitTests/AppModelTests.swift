@@ -177,6 +177,31 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.earshot, [])
     }
 
+    func testTheVoicePartnerIsInEarshotWhateverIsOpen() async {
+        let (model, _) = makeModel()
+        model.select("builder")
+        model.voicePartnerID = "gardener"
+        XCTAssertEqual(model.earshot, ["gardener"])
+        model.readsOpenConversationAloud = true
+        XCTAssertEqual(model.earshot, ["gardener"])
+        model.voicePartnerID = nil
+        XCTAssertEqual(model.earshot, ["builder"])
+    }
+
+    func testTheVoicePartnerIsSaidWithoutReadingAloud() async {
+        let server = quietServer()
+        let engine = RecordingSpeechEngine()
+        let model = AppModel(server: server, speechEngine: engine)
+        model.select("grace")
+        model.voicePartnerID = "ada"
+        model.startNarrating()
+        work("ada", saying: "Hello.", on: server)
+        await wait(for: "the line") { engine.isSaying }
+        XCTAssertEqual(engine.said.map(\.text), ["Hello."])
+        XCTAssertTrue(model.narrator.calls.isEmpty)
+        model.stopNarrating()
+    }
+
     func testTheOpenConversationIsReadAndOthersCallYou() async {
         let server = quietServer()
         let engine = RecordingSpeechEngine()

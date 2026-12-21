@@ -78,6 +78,11 @@ public final class AppModel {
     /// (`startNarrating()`), as in Minimal. Off, they're only read there.
     /// The app sets it from Settings' Read the open conversation aloud.
     public var readsOpenConversationAloud = false
+    /// The character you're talking to out loud, by session id, set by the
+    /// voice conversation while it is on, or `nil`. It is in earshot,
+    /// whatever is open, so its new lines are said at once, in its voice,
+    /// and only its.
+    public var voicePartnerID: String?
 
     @ObservationIgnored private let server: ServerConnection
     @ObservationIgnored private let notifications: any NotificationClearing
@@ -178,10 +183,12 @@ public final class AppModel {
         selectedID.map { [$0] } ?? []
     }
 
-    /// Who you hear where there's no lot to stand on: the character whose
-    /// conversation is open, while it is read aloud, and otherwise nobody.
+    /// Who you hear where there's no lot to stand on: the character you're
+    /// talking to out loud, or else the one whose conversation is open,
+    /// while it is read aloud, and otherwise nobody.
     public var earshot: Set<String> {
-        readsOpenConversationAloud ? inSight : []
+        if let voicePartnerID { return [voicePartnerID] }
+        return readsOpenConversationAloud ? inSight : []
     }
 
     /// Feeds the narrator from here, for an interface without a lot, as

@@ -1,5 +1,6 @@
 import ALifeClient
 import ALifeSharedUI
+import ALifeVoice
 import SwiftUI
 
 /// The conversation with the character you picked, using the whole height
@@ -13,14 +14,22 @@ import SwiftUI
 /// character itself; the title, the toolbar and the history each read
 /// what they show, so a change to how full its session is draws the
 /// subtitle again, not what was said.
+///
+/// While you talk to it out loud, the talk bar takes the message field's
+/// place; while you talk out loud to someone else, it sits above the field,
+/// so End is always at hand.
 struct MinimalConversationDetail: View {
+    @Environment(VoiceConversation.self) private var voice: VoiceConversation?
     let session: AgentSession
 
     var body: some View {
         let _ = Self.printChangesIfAsked()
-        ConversationView(session: session, showsControls: false)
+        ConversationView(session: session, showsControls: false, showsMessageField: voice?.partnerID != session.id)
             .padding(.horizontal)
             .padding(.vertical, 8)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                TalkBarSlot(sessionID: session.id)
+            }
             .modifier(MinimalConversationTitle(session: session))
             .toolbar {
                 MinimalConversationToolbar(session: session)

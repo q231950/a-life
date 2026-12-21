@@ -14,7 +14,7 @@ import SwiftUI
 /// character.
 ///
 /// At its foot, the 5-hour usage window (`MinimalUsageRow`); in its toolbar,
-/// how the connection is getting on while it isn't live, the log, Settings,
+/// Talk hands-free, how the connection is getting on while it isn't live, the log, Settings,
 /// and on an iPhone, Waiting for you, which is above the conversation
 /// everywhere else.
 struct MinimalSidebar: View {
@@ -53,7 +53,11 @@ struct MinimalSidebar: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            MinimalUsageRow()
+            VStack(spacing: 0) {
+                // While you're asked who you'd like to talk to.
+                TalkBarSlot(sessionID: nil)
+                MinimalUsageRow()
+            }
         }
         .navigationTitle("Characters")
         .toolbar {
@@ -64,6 +68,9 @@ struct MinimalSidebar: View {
                 ToolbarItem(placement: .primaryAction) {
                     WaitingForYouButton()
                 }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                HandsFreeTalkButton()
             }
             ToolbarItem {
                 MinimalLogButton()

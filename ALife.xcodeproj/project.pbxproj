@@ -8,7 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A1FE00000000000000000010 /* ALifeClient in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE00000000000000000011 /* ALifeClient */; };
-		A1FE00000000000000000015 /* ptts in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE00000000000000000014 /* ptts */; };
+		A1FE00000000000000000020 /* ALifeAudio in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE00000000000000000021 /* ALifeAudio */; };
 		A1FE0000000000000000001A /* ALifeSharedUI in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE0000000000000000001B /* ALifeSharedUI */; };
 		A1FE0000000000000000001D /* ALifeMinimal in Frameworks */ = {isa = PBXBuildFile; productRef = A1FE0000000000000000001E /* ALifeMinimal */; };
 /* End PBXBuildFile section */
@@ -34,7 +34,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1FE00000000000000000010 /* ALifeClient in Frameworks */,
-				A1FE00000000000000000015 /* ptts in Frameworks */,
+				A1FE00000000000000000020 /* ALifeAudio in Frameworks */,
 				A1FE0000000000000000001A /* ALifeSharedUI in Frameworks */,
 				A1FE0000000000000000001D /* ALifeMinimal in Frameworks */,
 			);
@@ -91,7 +91,7 @@
 			name = ALife;
 			packageProductDependencies = (
 				A1FE00000000000000000011 /* ALifeClient */,
-				A1FE00000000000000000014 /* ptts */,
+				A1FE00000000000000000021 /* ALifeAudio */,
 				A1FE0000000000000000001B /* ALifeSharedUI */,
 				A1FE0000000000000000001E /* ALifeMinimal */,
 			);
@@ -126,7 +126,6 @@
 			packageReferences = (
 				A1FE00000000000000000012 /* XCLocalSwiftPackageReference "ALifeKit" */,
 				A1FE0000000000000000001C /* XCLocalSwiftPackageReference "ALifeAppleKit" */,
-				A1FE00000000000000000013 /* XCRemoteSwiftPackageReference "xn-ptts" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A1FE00000000000000000005 /* Products */;
@@ -292,6 +291,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				EXCLUDED_ARCHS = x86_64;
@@ -338,6 +338,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				EXCLUDED_ARCHS = x86_64;
@@ -405,26 +406,14 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
-/* Begin XCRemoteSwiftPackageReference section */
-		A1FE00000000000000000013 /* XCRemoteSwiftPackageReference "xn-ptts" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/gradium-ai/xn-ptts.git";
-			requirement = {
-				kind = upToNextMinorVersion;
-				minimumVersion = 0.7.1;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
-
 /* Begin XCSwiftPackageProductDependency section */
 		A1FE00000000000000000011 /* ALifeClient */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ALifeClient;
 		};
-		A1FE00000000000000000014 /* ptts */ = {
+		A1FE00000000000000000021 /* ALifeAudio */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = A1FE00000000000000000013 /* XCRemoteSwiftPackageReference "xn-ptts" */;
-			productName = ptts;
+			productName = ALifeAudio;
 		};
 		A1FE0000000000000000001B /* ALifeSharedUI */ = {
 			isa = XCSwiftPackageProductDependency;

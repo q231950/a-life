@@ -17,9 +17,15 @@ let package = Package(
         // The Minimal interface: the characters in a plain list, and nothing
         // of the lot.
         .library(name: "ALifeMinimal", targets: ["ALifeMinimal"]),
+        // The platform's side of talking to the characters, with no views:
+        // their voices (Phonon), the microphone and speech recognition, and
+        // the audio session.
+        .library(name: "ALifeAudio", targets: ["ALifeAudio"]),
     ],
     dependencies: [
         .package(path: "../ALifeKit"),
+        // Phonon text to speech, on the device: the characters' voices.
+        .package(url: "https://github.com/gradium-ai/xn-ptts.git", .upToNextMinor(from: "0.7.1")),
     ],
     targets: [
         .target(
@@ -35,8 +41,18 @@ let package = Package(
             dependencies: [
                 "ALifeSharedUI",
                 .product(name: "ALifeClient", package: "ALifeKit"),
+                // Talking, through its protocols only: never ALifeAudio.
+                .product(name: "ALifeVoice", package: "ALifeKit"),
                 // For the previews only (the *Previews.swift files).
                 .product(name: "ALifeFakes", package: "ALifeKit"),
+            ]
+        ),
+        .target(
+            name: "ALifeAudio",
+            dependencies: [
+                .product(name: "ALifeClient", package: "ALifeKit"),
+                .product(name: "ALifeVoice", package: "ALifeKit"),
+                .product(name: "ptts", package: "xn-ptts"),
             ]
         ),
     ],
