@@ -10,7 +10,8 @@ import SwiftUI
 ///
 /// It is the one file in the app that imports `ALifeMinimal`
 /// (scripts/check-module-boundaries.sh), and hands it what only the app can
-/// do as environment actions: showing Settings and switching to the lot.
+/// do as environment actions: showing Settings, which on a Mac is the app's
+/// own Settings window (⌘,), and switching to the lot.
 struct RootView: View {
     @Environment(ServerConnection.self) private var server
     @Environment(AppModel.self) private var model
@@ -23,6 +24,9 @@ struct RootView: View {
     /// Whether the lot's agent panel shows the conversation, as the panel
     /// keeps it, so a conversation opened from outside shows there.
     @AppStorage("agentPanelIsExpanded") private var panelIsExpanded = true
+    #if os(macOS)
+    @Environment(\.openSettings) private var openSettings
+    #endif
 
     var body: some View {
         chosen
@@ -32,11 +36,11 @@ struct RootView: View {
             }
             .task {
                 server.connect()
-                model.showsSettings = server.phase == .needsServer
+                if server.phase == .needsServer { showSettings() }
             }
             .onChange(of: server.phase) { _, phase in
                 // Settings is where the access token goes, as the address does.
-                if phase == .needsToken { model.showsSettings = true }
+                if phase == .needsToken { showSettings() }
             }
             // Again for another server, or once its access token is in.
             .task(id: [server.serverURL?.absoluteString, server.accessToken]) {
@@ -49,7 +53,7 @@ struct RootView: View {
         switch interface {
         case .minimal:
             MinimalRootView()
-                .environment(\.showSettings, MinimalAction { model.showsSettings = true })
+                .environment(\.showSettings, MinimalAction { showSettings() })
                 .environment(\.showTheLot, MinimalAction { interface = .world })
                 .environment(\.narrator, model.narrator)
                 .environment(\.requestedReply, requestedReply)
@@ -58,8 +62,21 @@ struct RootView: View {
         }
     }
 
-    /// The reply a tapped notification asked to show, for Minimal's
-    /// conversation to scroll to. The lot hands its own in.
+    /// Opens Settings: on a Mac in Minimal, the app's own Settings window,
+    /// as ⌘, does; otherwise as a sheet over the window.
+    private func showSettings() {
+        #if os(macOS)
+        if interface == .minimal {
+            openSettings()
+            return
+        }
+        #endif
+        model.showsSettings = true
+    }
+
+    /// What Minimal's conversation was asked to show, from a tapped
+    /// notification, Waiting for you or a helper's page, for it to scroll
+    /// to. The lot hands its own in.
     private var requestedReply: Binding<RequestedReply?> {
         guard let router else { return .constant(nil) }
         return Bindable(router).reply
