@@ -88,6 +88,24 @@ Put your team's identifier, the ten characters under *Membership details* at [de
 - [How it's put together](docs/architecture.md): the modules and the rules between them, the app's files, the `ALifeKit` and `ALifeAppleKit` packages, the server and the tests.
 - [The server's README](a-life-server/README.md): running it, Tailscale, the API, the agents file, the lot, push notifications and voices.
 
+## Deploying the server
+
+To update the server on the machine it runs on, run `./pull-and-build.sh` from the checkout. It pulls the latest code, builds the server again with Docker, starts it, and clears out old images and build cache. It works from any directory, and keeps the server's volumes. See [Updating](a-life-server/README.md#updating) in the server's README for what it does and how to set the server up.
+
+The build takes a long time, so run it in the background and you can disconnect (tmux is an alternative):
+
+```sh
+nohup sh -c './pull-and-build.sh; echo "FINISHED exit code $?"' > build.log 2>&1 &
+```
+
+Afterwards, to check on it:
+
+- `pgrep -f pull-and-build` shows nothing once it has finished.
+- `tail -n 5 build.log` ends with `FINISHED exit code 0` if it worked, and any other number if it failed.
+- `less build.log` has the cause if it failed.
+- `docker compose ps`, run inside `a-life-server`, shows that the containers are up.
+- `tail -f build.log` watches it as it goes.
+
 ## Tests
 
 ```sh
