@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import SwiftUI
 
 /// What the Builder or the Conservationist can make, in a row above the
@@ -193,6 +194,11 @@ private enum Draw {
                 let x = left + bay * (CGFloat(index) + 0.5)
                 s.rect(x - radius, springing, radius * 2, ground - 0.04 - springing, gold)
                 s.oval(x, springing, radius, radius, gold)
+            }
+        } else if style.isModernHospital {
+            // Ribbons of glass round a flat white block.
+            for y in [top + 0.06, top + height * 0.5] {
+                s.rect(left + 0.02, y, width - 0.04, height * 0.28, glass)
             }
         } else if !style.isBarn {
             for x in [left + width * 0.12, left + width * 0.88 - 0.1] {

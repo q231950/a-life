@@ -10,8 +10,21 @@ struct TileComponent: Component {
 /// each one is. It sits on the lot's root entity, so systems can find their
 /// way around the lot, too. Positions are in the root's space.
 struct LotComponent: Component {
+    /// A door in walls on the floor plan (see `TileGrid.wallIn`): whoever
+    /// walks in or out goes through the middle of it, though the tiles
+    /// either side of it may not line up with it.
+    struct Doorway {
+        /// The tiles it leads into.
+        let inside: Set<Tile>
+        /// The middle of it, on the floor.
+        let position: SIMD3<Float>
+        /// Which way is out, a unit long.
+        let outward: SIMD3<Float>
+    }
+
     var grid: TileGrid
     let tileSize: Float
+    var doorways: [Doorway] = []
 
     /// The centre of `tile`, on the floor.
     func position(of tile: Tile) -> SIMD3<Float> {
@@ -30,13 +43,25 @@ struct LotComponent: Component {
         )
     }
 
-    /// Waypoints for a `WalkComponent`, from `origin` to the centre of `goal`.
-    /// `nil` if there is no way there.
+    /// Waypoints for a `WalkComponent`, from `origin` to the centre of `goal`,
+    /// through the middle of any door on the way. `nil` if there is no way
+    /// there.
     func route(from origin: SIMD3<Float>, to goal: Tile) -> [SIMD3<Float>]? {
         let start = tile(at: origin)
         guard let path = grid.path(from: start, to: goal) else { return nil }
 
-        var waypoints = path.map { position(of: $0) }
+        var waypoints: [SIMD3<Float>] = []
+        var previous = start
+        for tile in path {
+            if let door = doorways.first(where: { $0.inside.contains(previous) != $0.inside.contains(tile) }) {
+                // A step either side of the door, the inside one last on the way in.
+                let outside = door.position + door.outward * 0.2
+                let inside = door.position - door.outward * 0.2
+                waypoints += door.inside.contains(tile) ? [outside, inside] : [inside, outside]
+            }
+            waypoints.append(position(of: tile))
+            previous = tile
+        }
         // When re-routing mid-step, first get back onto the centre of a tile.
         if simd_distance(origin, position(of: start)) > 0.05 {
             waypoints.insert(position(of: start), at: 0)

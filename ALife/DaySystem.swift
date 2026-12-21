@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import Foundation
 import RealityKit
 
@@ -9,12 +10,42 @@ struct NightLightsComponent: Component {
     /// The colour of a window by day, and of a lit one at night.
     var off: SIMD3<Float>
     var on: SIMD3<Float>
+    /// For glass you can see through, such as the cafe's, how much it hides
+    /// of what is behind it, from 0 (nothing) to 1 (all of it): by day, and
+    /// lit at night. `nil` for windows you can't see through.
+    var opacity: (off: Float, on: Float)?
     /// How lit the windows are, from 0 to 1, as last shown.
     var level: Float = -1
 
-    init(off: SIMD3<Float>, on: SIMD3<Float>) {
+    init(off: SIMD3<Float>, on: SIMD3<Float>, opacity: (off: Float, on: Float)? = nil) {
         self.off = off
         self.on = on
+        self.opacity = opacity
+    }
+
+    /// The materials of the windows `lit` this much, from 0 to 1: the dark
+    /// ones, then the lit ones.
+    func materials(lit: Float) -> [UnlitMaterial] {
+        var dark = UnlitMaterial(color: PlatformColor(off))
+        var shining = UnlitMaterial(color: PlatformColor(SkyBox.mix(off, on, lit)))
+        if let opacity {
+            dark.blending = .transparent(opacity: .init(floatLiteral: opacity.off))
+            shining.blending = .transparent(opacity: .init(floatLiteral: opacity.off + (opacity.on - opacity.off) * lit))
+        }
+        return [dark, shining]
+    }
+
+    /// What tells these windows from others that light up differently, so
+    /// windows that look the same can share their materials.
+    struct Look: Hashable {
+        var off: SIMD3<Float>
+        var on: SIMD3<Float>
+        var opacity: SIMD2<Float>?
+    }
+
+    /// How these windows light up.
+    var look: Look {
+        Look(off: off, on: on, opacity: opacity.map { SIMD2($0.off, $0.on) })
     }
 }
 
@@ -227,13 +258,18 @@ struct DaySystem: System {
         }
 
         let night = 1 - Float(current.daylight)
+        let lit = SkyBox.smoothstep(0.2, 0.9, night)
+        // Made once for each kind of window, and shared by all of that kind.
+        var materials: [NightLightsComponent.Look: [UnlitMaterial]] = [:]
         for entity in context.entities(matching: Self.nightLights, updatingSystemWhen: .rendering) {
             guard var lights = entity.components[NightLightsComponent.self],
                   abs(lights.level - night) > 0.01,
                   let model = entity as? ModelEntity else { continue }
             lights.level = night
-            let lit = SkyBox.mix(lights.off, lights.on, SkyBox.smoothstep(0.2, 0.9, night))
-            model.model?.materials = [UnlitMaterial(color: PlatformColor(lights.off)), UnlitMaterial(color: PlatformColor(lit))]
+            let look = lights.look
+            let shared = materials[look] ?? lights.materials(lit: lit)
+            materials[look] = shared
+            model.model?.materials = shared
             entity.components.set(lights)
         }
 

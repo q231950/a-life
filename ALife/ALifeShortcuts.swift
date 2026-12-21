@@ -1,7 +1,7 @@
 import AppIntents
 
 /// What Siri, Spotlight and the Action button offer without anyone setting
-/// anything up. Each phrase says the app's name and can carry one
+/// anything up: five app shortcuts, of the ten allowed. Each phrase says the app's name and can carry one
 /// parameter, an entity, never free text: hence "Ask the Builder in a*life",
 /// and Siri asking for the task. The characters' names are as they are on
 /// the lot: see `ALifeShortcuts.updateAppShortcutParameters()`, which the
@@ -47,6 +47,19 @@ struct ALifeShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Who's on the Lot",
             systemImageName: "person.3"
+        )
+        AppShortcut(
+            intent: TalkToAgentIntent(),
+            phrases: [
+                "Talk to \(\.$agent) in \(.applicationName)",
+                "Talk to the \(\.$agent) in \(.applicationName)",
+                "Talk to \(\.$agent) agent in \(.applicationName)",
+                "Talk to the \(\.$agent) agent in \(.applicationName)",
+                "Talk to an agent in \(.applicationName)",
+                "Talk to my agents in \(.applicationName)",
+            ],
+            shortTitle: "Talk to an Agent",
+            systemImageName: "waveform"
         )
         AppShortcut(
             intent: StopAgentIntent(),

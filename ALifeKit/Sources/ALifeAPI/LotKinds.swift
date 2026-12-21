@@ -19,7 +19,8 @@ extension LotItem {
         case flats
         /// With bands of windows.
         case office
-        /// With a red cross.
+        /// Modern, of glass and white concrete, with a courtyard, a park with
+        /// a koi pond, a drive for ambulances and a red cross turning on top.
         case hospital
         /// With a spire.
         case church

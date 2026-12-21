@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import RealityKit
 
 /// The world painted on the insides of the lot's box, laid out by

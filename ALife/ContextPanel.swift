@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import SwiftUI
 
 /// The small panel under the usage panel at the top left with how full the

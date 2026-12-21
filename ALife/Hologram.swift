@@ -1,4 +1,5 @@
 import ALifeClient
+import ALifeSharedUI
 import RealityKit
 
 /// A hologram's model, which shimmers: it floats a little up and down, and,
@@ -83,14 +84,27 @@ enum Hologram {
         model.name = modelName
         var glass = UnlitMaterial(color: tint)
         glass.blending = .transparent(opacity: .init(floatLiteral: 0.4))
+        if item.building == .barn {
+            // A barn's is plainer: its farmyard without the horses, the
+            // chickens and the goats, and all of it one mesh, rather than
+            // hundreds of see-through parts to sort and blend.
+            for animal in model.children.filter({ $0.components.has(HorseComponent.self) || $0.components.has(PenAnimalComponent.self) }) {
+                animal.removeFromParent()
+            }
+        }
         model.visit { part in
             // Still, and lighting nothing.
             for type: Component.Type in [
                 PointLightComponent.self, SpotLightComponent.self, SpinComponent.self, BlinkComponent.self,
-                HorseComponent.self, PenAnimalComponent.self, AnimalComponent.self, WalkComponent.self,
+                HorseComponent.self, PenAnimalComponent.self, AnimalComponent.self, WalkComponent.self, NightLightsComponent.self,
             ] {
                 part.components.remove(type)
             }
+        }
+        if item.building == .barn {
+            MergedParts.merge(model, as: glass)
+        }
+        model.visit { part in
             if var shape = part.components[ModelComponent.self] {
                 shape.materials = shape.materials.map { _ in glass }
                 part.components.set(shape)

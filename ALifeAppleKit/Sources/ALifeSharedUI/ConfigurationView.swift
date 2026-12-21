@@ -5,13 +5,19 @@ import SwiftUI
 /// How a character is set up, as the server runs it, in plain text to read,
 /// select and copy: who it is told it is, its permission mode, model,
 /// workspace and tools, and the helper it sends off. Fetched when it opens.
-struct ConfigurationView: View {
+/// Both interfaces open it from the More menu, as a sheet.
+public struct ConfigurationView: View {
     @Environment(\.dismiss) private var dismiss
     let session: AgentSession
     @State private var configuration: AgentConfiguration?
     @State private var problem: String?
 
-    var body: some View {
+    /// The configuration of `session`'s character.
+    public init(session: AgentSession) {
+        self.session = session
+    }
+
+    public var body: some View {
         NavigationStack {
             ScrollView {
                 Group {

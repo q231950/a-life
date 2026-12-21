@@ -1,3 +1,4 @@
+import ALifeFakes
 import XCTest
 @testable import ALifeClient
 
@@ -7,28 +8,7 @@ import XCTest
 final class NarratorTests: XCTestCase {
     /// Says nothing: writes each line down, and finishes it when told to,
     /// or when stopped.
-    private final class Notebook: SpeechEngine {
-        var said: [(text: String, voice: Int)] = []
-        var stops = 0
-        private var saying: CheckedContinuation<Void, Never>?
-
-        var isSaying: Bool { saying != nil }
-
-        func say(_ text: String, voice: Int) async {
-            said.append((text, voice))
-            await withCheckedContinuation { saying = $0 }
-        }
-
-        func stop() {
-            stops += 1
-            finishLine()
-        }
-
-        func finishLine() {
-            saying?.resume()
-            saying = nil
-        }
-    }
+    private typealias Notebook = RecordingSpeechEngine
 
     private func wait(
         for description: String,
@@ -48,7 +28,7 @@ final class NarratorTests: XCTestCase {
 
     // MARK: Earshot
 
-    func testYouHearACharacterAFewTilesAway() {
+    func testYouHearACharacterAFewTilesAway() async {
         XCTAssertTrue(Earshot.contains(listener: (x: 0, z: 0), speaker: (x: 0, z: 0)))
         XCTAssertTrue(Earshot.contains(listener: (x: 0, z: 0), speaker: (x: 2, z: 2))) // about 2.8 tiles
         XCTAssertTrue(Earshot.contains(listener: (x: 10, z: 10), speaker: (x: 10, z: 7)))
@@ -127,7 +107,7 @@ final class NarratorTests: XCTestCase {
 
     // MARK: Calls
 
-    func testLinesYouMissedTurnIntoACallWhenTheJobEnds() {
+    func testLinesYouMissedTurnIntoACallWhenTheJobEnds() async {
         let narrator = Narrator(engine: Notebook())
         let said = [agent("1", "Planting."), agent("2", "**Done**.")]
         narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: Array(said.prefix(1)), isWorking: true)], inEarshot: [])
@@ -170,7 +150,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertFalse(narrator.hasSomethingToSay("gardener"))
     }
 
-    func testEachCallIsWrittenDownInTheLog() {
+    func testEachCallIsWrittenDownInTheLog() async {
         let log = EventLog(seenStore: InMemoryLogSeenStore())
         let narrator = Narrator(engine: Notebook(), log: log)
         let working = Narrator.Speaker(id: "gardener", name: "Gardener", messages: [agent("1", "Planting.")], isWorking: true)
@@ -320,7 +300,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertEqual(narrator.callInProgress, "builder")
     }
 
-    func testSeveralCallsQueueOneForEachCharacter() {
+    func testSeveralCallsQueueOneForEachCharacter() async {
         let narrator = Narrator(engine: Notebook())
         let builder = Narrator.Speaker(id: "builder", messages: [agent("b1", "Bricks.")], isWorking: true)
         let gardener = Narrator.Speaker(id: "gardener", messages: [agent("g1", "Roses.")])
@@ -364,7 +344,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertEqual(log.entries.first?.isWhileAway, true)
     }
 
-    func testOneMissedCallForEachCharacterThatFinished() {
+    func testOneMissedCallForEachCharacterThatFinished() async {
         let narrator = Narrator(engine: Notebook())
         let builder = Narrator.Speaker(id: "builder", messages: [], finishedWhileAway: [agent("b1", "Bricks."), agent("b2", "Mortar.")])
         let gardener = Narrator.Speaker(id: "gardener", messages: [], finishedWhileAway: [agent("g1", "Roses.")])
@@ -396,7 +376,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertTrue(narrator.calls.isEmpty)
     }
 
-    func testOpeningTheConversationClearsTheMissedCallForGood() {
+    func testOpeningTheConversationClearsTheMissedCallForGood() async {
         let store = InMemoryHeardRepliesStore()
         let narrator = Narrator(engine: Notebook(), heardStore: store)
         let gardener = Narrator.Speaker(id: "gardener", messages: [], finishedWhileAway: [agent("1", "Roses.")])
@@ -413,7 +393,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertTrue(nextLaunch.calls.isEmpty)
     }
 
-    func testClearingAMissedCallLeavesOneRinging() {
+    func testClearingAMissedCallLeavesOneRinging() async {
         let narrator = Narrator(engine: Notebook())
         narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("1", "Roses.")])], inEarshot: [])
         narrator.clearMissedCall(from: "gardener")
@@ -435,7 +415,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertTrue(nextLaunch.calls.isEmpty)
     }
 
-    func testACallLeftRingingIsAMissedCallNextTime() {
+    func testACallLeftRingingIsAMissedCallNextTime() async {
         let store = InMemoryHeardRepliesStore()
         let narrator = Narrator(engine: Notebook(), heardStore: store)
         let done = agent("1", "Roses.")
@@ -445,6 +425,91 @@ final class NarratorTests: XCTestCase {
         let nextLaunch = Narrator(engine: Notebook(), heardStore: store)
         nextLaunch.listen(to: [Narrator.Speaker(id: "gardener", messages: [], finishedWhileAway: [done])], inEarshot: [])
         XCTAssertTrue(nextLaunch.hasMissedCall("gardener"))
+    }
+
+    // MARK: In sight
+
+    func testWhatACharacterInSightSaysIsReadNotKeptForACall() async {
+        let store = InMemoryHeardRepliesStore()
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook, heardStore: store)
+        let working = Narrator.Speaker(id: "gardener", messages: [agent("1", "Planting.")], isWorking: true)
+        narrator.listen(to: [working], inEarshot: [], inSight: ["gardener"])
+        XCTAssertFalse(narrator.hasSomethingToSay("gardener"))
+
+        let done = Narrator.Speaker(id: "gardener", messages: [agent("1", "Planting."), agent("2", "Done.")])
+        narrator.listen(to: [done], inEarshot: [], inSight: ["gardener"])
+        XCTAssertTrue(narrator.calls.isEmpty)
+        await Task.yield()
+        XCTAssertTrue(notebook.said.isEmpty)
+        // Read is as good as heard, on this launch and the next.
+        XCTAssertEqual(store.load(), ["gardener": "2"])
+    }
+
+    func testInEarshotAndInSightIsSaid() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        let gardener = Narrator.Speaker(id: "gardener", messages: [agent("1", "Roses.")])
+        narrator.listen(to: [gardener], inEarshot: ["gardener"], inSight: ["gardener"])
+        await wait(for: "the line") { notebook.isSaying }
+        XCTAssertEqual(notebook.said.map(\.text), ["Roses."])
+    }
+
+    func testWhatWasKeptForACallIsReadOnceItsConversationOpens() async {
+        let store = InMemoryHeardRepliesStore()
+        let narrator = Narrator(engine: Notebook(), heardStore: store)
+        let working = Narrator.Speaker(id: "gardener", messages: [agent("1", "Planting.")], isWorking: true)
+        let builder = Narrator.Speaker(id: "builder", messages: [agent("b1", "Bricks.")], isWorking: true)
+        narrator.listen(to: [working, builder], inEarshot: [])
+        XCTAssertTrue(narrator.hasSomethingToSay("gardener"))
+
+        narrator.listenerMoved(inEarshot: [], inSight: ["gardener"])
+        XCTAssertFalse(narrator.hasSomethingToSay("gardener"))
+        XCTAssertTrue(narrator.hasSomethingToSay("builder")) // not open, so still kept
+        XCTAssertEqual(store.load(), ["gardener": "1"])
+
+        let done = Narrator.Speaker(id: "gardener", messages: working.messages)
+        let builderDone = Narrator.Speaker(id: "builder", messages: builder.messages)
+        narrator.listen(to: [done, builderDone], inEarshot: [])
+        XCTAssertEqual(narrator.calls.map(\.speakerID), ["builder"])
+    }
+
+    func testGoingOutOfEarshotWithItsConversationOpenLetsTheLineGoAsRead() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        let gardener = Narrator.Speaker(id: "gardener", messages: [agent("1", "Roses."), agent("2", "And tulips.")], isWorking: true)
+        narrator.listen(to: [gardener], inEarshot: ["gardener"], inSight: ["gardener"])
+        await wait(for: "the first line") { notebook.isSaying }
+
+        // Reading aloud turned off, with the conversation still open.
+        narrator.listenerMoved(inEarshot: [], inSight: ["gardener"])
+        XCTAssertEqual(notebook.stops, 1)
+        await wait(for: "quiet") { narrator.speaking == nil }
+        XCTAssertFalse(narrator.hasSomethingToSay("gardener"))
+
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: gardener.messages)], inEarshot: [], inSight: ["gardener"])
+        XCTAssertTrue(narrator.calls.isEmpty)
+        XCTAssertEqual(notebook.said.map(\.text), ["Roses."])
+    }
+
+    func testACharacterInSightLeavesNoMissedCall() async {
+        let store = InMemoryHeardRepliesStore()
+        let narrator = Narrator(engine: Notebook(), heardStore: store)
+        let gardener = Narrator.Speaker(id: "gardener", messages: [], finishedWhileAway: [agent("1", "Roses.")])
+        narrator.listen(to: [gardener], inEarshot: [], inSight: ["gardener"])
+        XCTAssertTrue(narrator.calls.isEmpty)
+        XCTAssertEqual(store.load(), ["gardener": "1"])
+        // Nor once its conversation is closed.
+        narrator.listen(to: [gardener], inEarshot: [])
+        XCTAssertTrue(narrator.calls.isEmpty)
+    }
+
+    func testACallAlreadyRingingStaysWhenItsConversationOpens() async {
+        let narrator = Narrator(engine: Notebook())
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("1", "Roses.")])], inEarshot: [])
+        XCTAssertTrue(narrator.isCalling("gardener"))
+        narrator.listenerMoved(inEarshot: [], inSight: ["gardener"])
+        XCTAssertTrue(narrator.isCalling("gardener"))
     }
 
     // MARK: Declining
@@ -475,7 +540,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertTrue(nextLaunch.calls.isEmpty)
     }
 
-    func testDecliningACallKeepsWhatYouMissOfTheNextJob() {
+    func testDecliningACallKeepsWhatYouMissOfTheNextJob() async {
         let narrator = Narrator(engine: Notebook())
         let first = [agent("1", "Roses.")]
         narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: first)], inEarshot: [])
@@ -489,7 +554,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertTrue(narrator.isCalling("gardener"))
     }
 
-    func testDecliningAMissedCallShowsTheNextOne() {
+    func testDecliningAMissedCallShowsTheNextOne() async {
         let store = InMemoryHeardRepliesStore()
         let narrator = Narrator(engine: Notebook(), heardStore: store)
         let builder = Narrator.Speaker(id: "builder", messages: [], finishedWhileAway: [agent("b1", "Bricks.")])
@@ -505,7 +570,7 @@ final class NarratorTests: XCTestCase {
         XCTAssertEqual(nextLaunch.missedCalls.map(\.speakerID), ["gardener"])
     }
 
-    func testDecliningWhenNoOneCallsDoesNothing() {
+    func testDecliningWhenNoOneCallsDoesNothing() async {
         let store = InMemoryHeardRepliesStore()
         let narrator = Narrator(engine: Notebook(), heardStore: store)
         narrator.decline(callFrom: "gardener")
@@ -515,7 +580,7 @@ final class NarratorTests: XCTestCase {
 
     // MARK: How it sounds
 
-    func testMarkdownIsReadAsProse() {
+    func testMarkdownIsReadAsProse() async {
         let markdown = """
         ## Done
 
@@ -541,7 +606,192 @@ final class NarratorTests: XCTestCase {
         )
     }
 
-    func testAMessageThatIsAllCodeSaysNothing() {
+    func testAMessageThatIsAllCodeSaysNothing() async {
         XCTAssertEqual(SpokenText.from("```swift\nlet x = 1\n```"), "")
+    }
+
+    func testAReplyThatIsMostlyCodeSaysThereIsACodeBlock() async {
+        XCTAssertEqual(SpokenText.reply("```swift\nlet x = 1\n```"), "There's a code block in the conversation.")
+        XCTAssertEqual(
+            SpokenText.reply("Here it is:\n\n```swift\nlet x = 1\nlet y = 2\n```"),
+            "Here it is: There's a code block in the conversation."
+        )
+        // As much prose as code isn't mostly code.
+        XCTAssertEqual(SpokenText.reply("Done\n```\nls\n```"), "Done")
+    }
+
+    func testAReplyWithALittleCodeIsSaidWithoutTheNote() async {
+        let markdown = "I ran the tests.\nThey all passed.\n```\nswift test\n```"
+        XCTAssertEqual(SpokenText.reply(markdown), SpokenText.from(markdown))
+    }
+
+    func testAReplyThatIsAllCodeSaysSoInEarshotButDoesntCall() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("1", "```\nls\n```")])], inEarshot: ["gardener"])
+        await wait(for: "the line") { notebook.isSaying }
+        XCTAssertEqual(notebook.said.map(\.text), [SpokenText.codeBlockNote])
+
+        let far = Narrator(engine: Notebook())
+        far.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("1", "```\nls\n```")], isWorking: true)], inEarshot: [])
+        far.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("1", "```\nls\n```")])], inEarshot: [])
+        XCTAssertTrue(far.calls.isEmpty)
+    }
+
+    // MARK: Requests said out loud
+
+    func testARequestIsAskedWithTheToolAndTheFirstLineOfItsInput() async {
+        let bash = Approval(id: "p1", toolName: "Bash", input: "swift test --package-path ALifeKit\necho done")
+        XCTAssertEqual(SpokenText.request(bash), "I'd like to run Bash: swift test --package-path ALifeKit. Shall I?")
+        let edit = Approval(id: "p2", toolName: "Edit", input: "ALife/World.swift")
+        XCTAssertEqual(SpokenText.request(edit), "I'd like to edit World.swift. Shall I?")
+        let write = Approval(id: "p3", toolName: "Write", input: "buildings/barn.md")
+        XCTAssertEqual(SpokenText.request(write), "I'd like to write barn.md. Shall I?")
+        // An address isn't read out, nor is Markdown.
+        let fetch = Approval(id: "p4", toolName: "WebFetch", input: "https://example.com/a-life")
+        XCTAssertEqual(SpokenText.request(fetch), "I'd like to use WebFetch. Shall I?")
+        let marked = Approval(id: "p5", toolName: "Grep", input: "**TODO** in `ALife`")
+        XCTAssertEqual(SpokenText.request(marked), "I'd like to use Grep: TODO in ALife. Shall I?")
+        let empty = Approval(id: "p6", toolName: "Bash", input: "")
+        XCTAssertEqual(SpokenText.request(empty), "I'd like to run Bash. Shall I?")
+    }
+
+    func testALongRequestIsCutShort() async {
+        let words = (1...40).map { "word\($0)" }
+        let long = Approval(id: "p1", toolName: "Bash", input: words.joined(separator: " "))
+        let expected = words.prefix(SpokenText.requestWords).joined(separator: " ")
+        XCTAssertEqual(SpokenText.request(long), "I'd like to run Bash: \(expected), and so on. Shall I?")
+        // Exactly as many as are said is said in full.
+        let justSo = Approval(id: "p2", toolName: "Bash", input: words.prefix(SpokenText.requestWords).joined(separator: " "))
+        XCTAssertEqual(SpokenText.request(justSo), "I'd like to run Bash: \(expected). Shall I?")
+    }
+
+    func testWhatARequestWantsCanLeaveTheInputOut() async {
+        let bash = Approval(id: "p1", toolName: "Bash", input: "swift test")
+        XCTAssertEqual(SpokenText.wish(bash, withInput: false), "run Bash")
+        XCTAssertEqual(SpokenText.wish(bash, withInput: true), "run Bash: swift test")
+        // A file is named either way.
+        let edit = Approval(id: "p2", toolName: "MultiEdit", input: "ALife/World.swift")
+        XCTAssertEqual(SpokenText.wish(edit, withInput: false), "edit World.swift")
+    }
+
+    // MARK: Cutting off
+
+    func testCuttingACharacterOffStopsItsLineAndLetsTheRestGoAsHeard() async {
+        let notebook = Notebook()
+        let store = InMemoryHeardRepliesStore()
+        let narrator = Narrator(engine: notebook, heardStore: store)
+        let said = [agent("g1", "Roses."), agent("g2", "And tulips.")]
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: said, isWorking: true)], inEarshot: ["gardener"])
+        await wait(for: "the first line") { notebook.isSaying }
+        XCTAssertTrue(narrator.isSpeaking)
+
+        narrator.cutOff("gardener")
+        XCTAssertEqual(notebook.stops, 1)
+        await wait(for: "quiet") { narrator.speaking == nil }
+        XCTAssertEqual(notebook.said.map(\.text), ["Roses."])
+        XCTAssertFalse(narrator.isSpeaking)
+        XCTAssertFalse(narrator.hasSomethingToSay("gardener"))
+        XCTAssertEqual(store.load()["gardener"], "g2")
+
+        // What was cut off isn't kept for a call once the job is done.
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: said, isWorking: false)], inEarshot: [])
+        XCTAssertTrue(narrator.calls.isEmpty)
+    }
+
+    func testCuttingOneCharacterOffLeavesAnotherTalking() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("g1", "Roses.")])], inEarshot: ["gardener"])
+        await wait(for: "the line") { notebook.isSaying }
+        narrator.cutOff("builder")
+        XCTAssertEqual(notebook.stops, 0)
+        XCTAssertTrue(narrator.isSpeaking)
+    }
+
+    func testCuttingOffLeavesCalls() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        narrator.listen(to: [Narrator.Speaker(id: "builder", messages: [agent("b1", "Bricks."), agent("b2", "Mortar.")])], inEarshot: [])
+        narrator.cutOff("builder")
+        XCTAssertTrue(narrator.isCalling("builder"))
+
+        // A call you took carries on too: hanging up or ending it is for that.
+        narrator.take(callFrom: "builder")
+        await wait(for: "the call") { notebook.isSaying }
+        narrator.cutOff("builder")
+        XCTAssertEqual(notebook.stops, 0)
+        XCTAssertEqual(narrator.callInProgress, "builder")
+    }
+
+    // MARK: The voice conversation's own words
+
+    @MainActor
+    private final class Flag {
+        var isRaised = false
+    }
+
+    func testAnnouncementsWaitTheirTurnAndReturnOnceSaid() async {
+        let notebook = Notebook()
+        let store = InMemoryHeardRepliesStore()
+        let narrator = Narrator(engine: notebook, heardStore: store)
+        narrator.listen(to: [Narrator.Speaker(id: "gardener", messages: [agent("g1", "Roses.")])], inEarshot: ["gardener"])
+        await wait(for: "the line") { notebook.isSaying }
+
+        let done = Flag()
+        let announcing = Task {
+            await narrator.announce("Here's the Gardener.", voice: 7)
+            done.isRaised = true
+        }
+        await wait(for: "it to wait its turn") { narrator.waiting.count == 1 }
+        XCTAssertEqual(notebook.said.map(\.text), ["Roses."])
+
+        notebook.finishLine()
+        await wait(for: "the announcement") { notebook.said.count == 2 && notebook.isSaying }
+        XCTAssertEqual(notebook.said.last?.text, "Here's the Gardener.")
+        XCTAssertEqual(notebook.said.last?.voice, 7)
+        XCTAssertFalse(done.isRaised)
+
+        notebook.finishLine()
+        await announcing.value
+        XCTAssertTrue(done.isRaised)
+        await wait(for: "quiet") { !narrator.isSpeaking }
+        // It is nobody's reply, so it isn't remembered as one.
+        XCTAssertEqual(store.load(), ["gardener": "g1"])
+    }
+
+    func testEarshotAndCuttingOffLeaveAnnouncementsButStoppingThemEndsThem() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        let first = Task { await narrator.announce("One.", voice: 0) }
+        await wait(for: "the first") { notebook.isSaying }
+        let second = Task { await narrator.announce("Two.", voice: 0) }
+        await wait(for: "the second to wait") { narrator.waiting.count == 1 }
+
+        narrator.listenerMoved(inEarshot: [])
+        narrator.cutOff("")
+        XCTAssertEqual(notebook.stops, 0)
+        XCTAssertEqual(narrator.waiting.count, 1)
+        XCTAssertTrue(narrator.calls.isEmpty)
+
+        narrator.stopAnnouncements()
+        XCTAssertEqual(notebook.stops, 1)
+        await first.value
+        await second.value
+        await wait(for: "quiet") { !narrator.isSpeaking }
+        XCTAssertEqual(notebook.said.map(\.text), ["One."])
+    }
+
+    func testHushingEndsAnnouncementsToo() async {
+        let notebook = Notebook()
+        let narrator = Narrator(engine: notebook)
+        let first = Task { await narrator.announce("One.", voice: 0) }
+        await wait(for: "the first") { notebook.isSaying }
+        let second = Task { await narrator.announce("Two.", voice: 0) }
+        await wait(for: "the second to wait") { narrator.waiting.count == 1 }
+        narrator.hush()
+        await first.value
+        await second.value
+        XCTAssertEqual(notebook.said.map(\.text), ["One."])
     }
 }

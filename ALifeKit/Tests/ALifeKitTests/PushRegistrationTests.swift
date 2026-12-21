@@ -40,7 +40,7 @@ final class PushRegistrationTests: XCTestCase {
 
     // MARK: The route
 
-    func testARouteRoundTrips() throws {
+    func testARouteRoundTrips() async throws {
         let route = PushRoute(serverID: "6B0E", session: "engineer", conversation: "1F3C", message: "9A21", seq: 482, kind: .finished)
         let json = try JSONEncoder().encode(route)
         XCTAssertEqual(try JSONDecoder().decode(PushRoute.self, from: json), route)
@@ -52,7 +52,7 @@ final class PushRegistrationTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(PushRoute.self, from: JSONEncoder().encode(quiet)), quiet)
     }
 
-    func testAKindThisVersionDoesntKnowIsUnknown() throws {
+    func testAKindThisVersionDoesntKnowIsUnknown() async throws {
         let json = #"{"server_id":"6B0E","session":"engineer","seq":3,"kind":"waiting"}"#
         let route = try JSONDecoder().decode(PushRoute.self, from: Data(json.utf8))
         XCTAssertEqual(route.kind, .unknown)
@@ -60,7 +60,7 @@ final class PushRegistrationTests: XCTestCase {
         XCTAssertNil(route.conversation)
     }
 
-    func testTheRouteIsReadFromANotificationsUserInfo() throws {
+    func testTheRouteIsReadFromANotificationsUserInfo() async throws {
         let userInfo: [AnyHashable: Any] = [
             "aps": ["alert": ["title": "Engineer", "subtitle": "Finished", "body": "Worked on “Tidy up” for 2 min."]],
             "alife": [
@@ -199,7 +199,7 @@ final class PushRegistrationTests: XCTestCase {
         server.disconnect()
     }
 
-    func testRemembersTheServerItRegisteredWith() {
+    func testRemembersTheServerItRegisteredWith() async {
         let record = PushRegistrationRecord(token: token, serverURL: URL(string: "https://stub.invalid")!, serverID: "6B0E")
         let (registration, server) = makeRegistration(store: InMemoryPushRegistrationStore(record, wanted: true))
         // Before anything is asked, a tapped notification can be told apart.

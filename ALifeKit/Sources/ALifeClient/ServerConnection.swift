@@ -33,8 +33,18 @@ public final class ServerConnection {
     /// Whether the server says it wants an access token: `nil` until it has
     /// said, and from servers from before they had one, which want none.
     public private(set) var tokenRequired: Bool?
-    /// One per character, in the order the server lists them.
+    /// One per character, in the order the server lists them. Only set
+    /// when the characters change, not on every reconnect.
     public private(set) var sessions: [AgentSession] = []
+    /// Everyone you can talk to, in alphabetical order of their names, each
+    /// with its slot, its place in the server's order, which its room and
+    /// shirt still go by. Kept, rather than sorted by whoever reads it, and
+    /// only set when the order changes, which is when someone joins, leaves
+    /// or is renamed.
+    public private(set) var sessionsByName: [(slot: Int, session: AgentSession)] = []
+    /// Who is working, who is idle and who is waiting for you, kept up to
+    /// date as the characters change.
+    public let cast: Cast
     /// What the characters have built and planted on the lot. Empty until
     /// the server says, and for servers from before there was anything to
     /// build.
@@ -71,6 +81,7 @@ public final class ServerConnection {
         self.accessTokenStore = accessTokenStore
         self.urlSession = urlSession
         log = EventLog(seenStore: logSeenStore)
+        cast = Cast()
         serverURL = serverURLStore.load()
         accessToken = serverURL.flatMap { accessTokenStore.load(for: $0) }
     }
@@ -95,6 +106,34 @@ public final class ServerConnection {
     /// The session with this id, if the server has one.
     public func session(_ id: String) -> AgentSession? {
         sessions.first { $0.id == id }
+    }
+
+    /// The session with `id`, or the first one if there's no such session,
+    /// as the lot picks who you talk to: there, nobody picked means the
+    /// first character.
+    public func session(selectedBy id: String?) -> AgentSession? {
+        sessions.first { $0.id == id } ?? sessions.first
+    }
+
+    // MARK: Keeping the order
+
+    /// Works out the alphabetical order and the cast again, setting each
+    /// only if it is different. Each session calls it when it changes.
+    func sessionsChanged() {
+        let byName = Cast.byName(sessions)
+        if !Self.isSame(byName, as: sessionsByName) { sessionsByName = byName }
+        cast.update(byName: byName)
+    }
+
+    private static func isSame(_ one: [(slot: Int, session: AgentSession)], as other: [(slot: Int, session: AgentSession)]) -> Bool {
+        one.count == other.count && zip(one, other).allSatisfy { $0.slot == $1.slot && $0.session === $1.session }
+    }
+
+    /// Sets `sessions` to `new`, unless it is the same characters already.
+    private func setSessions(_ new: [AgentSession]) {
+        guard new.count != sessions.count || zip(new, sessions).contains(where: { $0 !== $1 }) else { return }
+        sessions = new
+        sessionsChanged()
     }
 
     // MARK: Connecting
@@ -140,7 +179,7 @@ public final class ServerConnection {
         accessToken = url.flatMap { accessTokenStore.load(for: $0) }
         tokenRequired = nil
         disconnect()
-        sessions = []
+        setSessions([])
         lot = Lot()
         lotIsNews = false
         usage = Usage()
@@ -342,13 +381,16 @@ public final class ServerConnection {
     /// server's, each as it is now, keeping the same `AgentSession` for the
     /// ones that are still there, and the lot and the usage are as it says.
     private func adopt(_ initial: InitialState) {
-        sessions = initial.sessions.map { snapshot in
+        setSessions(initial.sessions.map { snapshot in
             let kept = session(snapshot.id) ?? AgentSession(SessionState(id: snapshot.id, name: snapshot.name, color: snapshot.color))
             kept.log = log
             kept.catchUp(to: snapshot)
             kept.client = client
+            kept.connection = self
             return kept
-        }
+        })
+        // Any of them may have changed in catching up.
+        sessionsChanged()
         if lot != initial.lot {
             lotIsNews = false
             lot = initial.lot
@@ -356,6 +398,20 @@ public final class ServerConnection {
         if usage != initial.usage { usage = initial.usage }
     }
 }
+
+// MARK: For previews and tests
+
+extension ServerConnection {
+    /// Takes on `sessions` as if a server had sent them, with no server and
+    /// no network, and says it is live. For `ALifeFakes`, whose sample
+    /// characters fill a connection for previews and tests.
+    @_spi(Fakes)
+    public func show(_ sessions: [SessionState], usage: Usage = Usage()) {
+        adopt(InitialState(sessions: sessions, lot: lot, usage: usage))
+        phase = .live
+    }
+}
+
 /// Who is on the lot isn't what a front end follows: it needs to take on everything again.
 private struct RosterChanged: Error {}
 

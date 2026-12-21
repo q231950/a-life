@@ -10,10 +10,12 @@ import SwiftUI
 /// The context panel goes under it, or in its place while it isn't there,
 /// laid out the same way (`TopLeftPanel`), in an `EqualWidthColumn`, so the
 /// two are as wide as each other.
-struct UsagePanel: View {
+public struct UsagePanel: View {
     @Environment(ServerConnection.self) private var server
 
-    var body: some View {
+    public init() {}
+
+    public var body: some View {
         // Brought up to date each minute, for the countdown, and to go
         // once the window resets.
         TimelineView(.everyMinute) { context in
@@ -54,20 +56,24 @@ struct UsagePanel: View {
 /// how wide it would like to be, and then given the widest of those, so
 /// they always match. A panel with nothing to show, such as the usage panel
 /// while there's no window, takes no room and leaves no gap.
-struct EqualWidthColumn: Layout {
+public struct EqualWidthColumn: Layout {
     /// The space between the panels in the column.
-    static let spacing: CGFloat = 8
+    public static let spacing: CGFloat = 8
 
-    var spacing: CGFloat = Self.spacing
+    var spacing: CGFloat
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    public init(spacing: CGFloat = EqualWidthColumn.spacing) {
+        self.spacing = spacing
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let (width, heights) = measure(subviews)
         let shown = heights.compactMap { $0 }
         guard !shown.isEmpty else { return .zero }
         return CGSize(width: width, height: shown.reduce(0, +) + spacing * CGFloat(shown.count - 1))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let (width, heights) = measure(subviews)
         var y = bounds.minY
         for (subview, height) in zip(subviews, heights) {
@@ -102,7 +108,7 @@ struct EqualWidthColumn: Layout {
 ///
 /// Each draws its material across the whole width it is given, so in an
 /// `EqualWidthColumn` both are as wide as the wider one.
-struct TopLeftPanel<Detail: View>: View {
+public struct TopLeftPanel<Detail: View>: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -112,7 +118,7 @@ struct TopLeftPanel<Detail: View>: View {
     var isDimmed = false
     @ViewBuilder let detail: () -> Detail
 
-    init(
+    public init(
         ring: some View,
         headline: String,
         narrowHeadline: String? = nil,
@@ -126,7 +132,7 @@ struct TopLeftPanel<Detail: View>: View {
         self.detail = detail
     }
 
-    var body: some View {
+    public var body: some View {
         let layout = isNarrow
             ? AnyLayout(VStackLayout(spacing: 4))
             : AnyLayout(HStackLayout(spacing: 8))
@@ -162,10 +168,14 @@ struct TopLeftPanel<Detail: View>: View {
 /// A ring whose edge fills clockwise from the top with how much of the
 /// window is used, green, amber from 70% and red from 90%, with the
 /// percentage in the middle, or a "?" if it isn't known.
-struct UsageRing: View {
+public struct UsageRing: View {
     let window: UsageWindow
 
-    var body: some View {
+    public init(window: UsageWindow) {
+        self.window = window
+    }
+
+    public var body: some View {
         ShareRing(share: window.utilization, percent: window.percent, band: window.band)
     }
 }
@@ -176,10 +186,10 @@ struct UsageRing: View {
 /// The usage gauge and the context ring both draw with it, so the two are
 /// always the same size, on every screen. It grows and shrinks with the
 /// words beside it, as you make them bigger or smaller on a Mac.
-struct ShareRing: View {
+public struct ShareRing: View {
     /// How wide every ring is across, and its edge, at the usual text size.
-    static let size: CGFloat = 34
-    static let lineWidth: CGFloat = 4
+    public static let size: CGFloat = 34
+    public static let lineWidth: CGFloat = 4
 
     @Environment(\.textScale) private var textScale
     let share: Double?
@@ -187,10 +197,19 @@ struct ShareRing: View {
     let band: UsageWindow.Band?
     var placeholder = "?"
 
+    /// A ring filled to `share`, with `percent` in the middle, coloured by
+    /// `band`, or with `placeholder` while the share isn't known.
+    public init(share: Double?, percent: Int?, band: UsageWindow.Band?, placeholder: String = "?") {
+        self.share = share
+        self.percent = percent
+        self.band = band
+        self.placeholder = placeholder
+    }
+
     private var size: CGFloat { Self.size * CGFloat(textScale) }
     private var lineWidth: CGFloat { Self.lineWidth * CGFloat(textScale) }
 
-    var body: some View {
+    public var body: some View {
         ZStack {
             Circle()
                 .stroke(Color.secondary.opacity(0.25), lineWidth: lineWidth)
