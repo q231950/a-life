@@ -1,3 +1,4 @@
+import ALifeAudio
 import ALifeClient
 import ALifeSharedUI
 import RealityKit

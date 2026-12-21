@@ -186,12 +186,14 @@ public final class Narrator {
             for message in speaker.messages where !heard.contains(message.id) {
                 heard.insert(message.id)
                 guard message.kind == .agent else { continue }
-                let text = SpokenText.from(message.text)
+                // A reply that is mostly code says so, in earshot; one with
+                // nothing but code to say isn't worth a call.
+                let text = SpokenText.reply(message.text)
                 guard !text.isEmpty else { continue }
                 let line = Line(speakerID: speaker.id, voice: voice, text: text, messageID: message.id)
                 if inEarshot.contains(speaker.id) {
                     waiting.append(line)
-                } else {
+                } else if !SpokenText.from(message.text).isEmpty {
                     keep(line, inSight: inSight)
                 }
             }
@@ -577,6 +579,37 @@ public enum SpokenText {
             spoken += line
         }
         return spoken
+    }
+
+    /// What is said when a reply is mostly code, which isn't read out.
+    public static let codeBlockNote = "There's a code block in the conversation."
+
+    /// A character's reply as it is said to you: `from(_:)`, and, if most
+    /// of its lines are code, `codeBlockNote` after it, so a reply that is
+    /// all code still says where to look rather than nothing.
+    public static func reply(_ markdown: String) -> String {
+        let spoken = from(markdown)
+        guard isMostlyCode(markdown) else { return spoken }
+        guard let last = spoken.last else { return codeBlockNote }
+        return spoken + (".!?".contains(last) ? " " : ". ") + codeBlockNote
+    }
+
+    /// Whether more of `markdown`'s lines, blank ones aside, are in code
+    /// blocks than out of them.
+    static func isMostlyCode(_ markdown: String) -> Bool {
+        var code = 0
+        var prose = 0
+        var isInCode = false
+        for line in markdown.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                isInCode.toggle()
+                continue
+            }
+            guard !trimmed.isEmpty else { continue }
+            if isInCode { code += 1 } else { prose += 1 }
+        }
+        return code > prose
     }
 
     /// How many words of a request's input are said when it is asked out
