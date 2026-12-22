@@ -223,7 +223,7 @@ flowchart TB
     internet -.->|"SSH only, behind a cloud firewall.<br/>Port 8080 is never published"| droplet
 ```
 
-- **The trust boundary is your tailnet.** The server has no login, only [device tokens](#device-tokens): any device with one that can reach `https://my-droplet.my-tailnet.ts.net` can tell the characters what to do and answer their approvals, and so run commands in the container, on your subscription and with your GitHub token. That's why the port is published on `127.0.0.1` only, and why it is `tailscale serve` and never `tailscale funnel`. See [Keep it to yourself](#keep-it-to-yourself).
+- **The trust boundary is your tailnet.** The server has no login, only [device tokens](#device-tokens): any device with one that can reach `https://my-droplet.my-tailnet.ts.net` can tell the characters what to do and answer their approvals, and so run commands in the container, on your subscription and with your GitHub token. That's why the port is published on `127.0.0.1` only, and why it is `tailscale serve`, and `tailscale funnel` only for a device that can't join the tailnet, which leaves the device tokens as the only guard. See [Keep it to yourself](#keep-it-to-yourself) and [Open it to the internet with Funnel](#open-it-to-the-internet-with-funnel).
 - **Inside the container** the server listens on `0.0.0.0`, which only Docker's port mapping can reach. `init: true` reaps whatever the characters' Claude Code sessions leave behind. The container has the Swift toolchain in it, so the characters can build and test the Swift packages they work on, as long as those build on Linux.
 - **Going out**, the droplet only talks to the Anthropic API, for the characters' calls to the model, and to GitHub, for the a\*life Engineer's checkout and the projects' clones, and whatever else the characters fetch or push.
 - **What matters is on the volumes**, so a new image keeps it. See [What it keeps, and where](#what-it-keeps-and-where).
@@ -429,7 +429,45 @@ Notes:
 
 - If the `tailscale` command isn't found, the Mac app ships it at `/Applications/Tailscale.app/Contents/MacOS/Tailscale`; the app's settings can also install the command for you.
 - These commands are for current Tailscale versions. If yours differs, `tailscale serve --help` shows the syntax.
-- **There is no login on this server.** Anyone who can reach the address can instruct the characters and answer their approvals, and the characters are Claude Code sessions on your Mac, using your login: whoever can reach the server can have them run commands there. With `tailscale serve` that means the devices in your tailnet, subject to its access rules. Don't use `tailscale funnel` for it: that publishes the address to the whole internet.
+- **There is no login on this server, only [device tokens](#device-tokens).** Anyone with a device's token who can reach the address can instruct the characters and answer their approvals, and the characters are Claude Code sessions on your Mac, using your login: they can have them run commands there. With `tailscale serve` only the devices in your tailnet can reach it, subject to its access rules. `tailscale funnel` publishes the address to the whole internet, leaving the device tokens as the only guard: see [Open it to the internet with Funnel](#open-it-to-the-internet-with-funnel) before you do.
+
+### Open it to the internet with Funnel
+
+`tailscale serve` is the setup to use, and keeps the server private to your tailnet. Some devices can't join a tailnet, though: the Light Phone, for one, can't run Tailscale, so the [a\*life tool for it](https://github.com/q231950/a-life-light) can't reach a `tailscale serve` address. For such a device, `tailscale funnel` gives the server a public HTTPS address on `ts.net` that anything on the internet can reach.
+
+**Know what you are opening.** With Funnel, anyone on the internet can reach the server, and the [device tokens](#device-tokens) are all that keeps them out. Whoever has one can drive the characters, who run commands on the server with your Claude subscription, and your GitHub token if it has one. The server refuses every request but `/health` without a token it knows, and has no open mode, so it is never open without one; still, only add the devices you need, keep their tokens as safe as `CLAUDE_CODE_OAUTH_TOKEN`, and take a lost device's away with `remove-device` at once. If you'd rather not take that on, keep to `tailscale serve`, and leave out the devices that can't join your tailnet.
+
+1. **The device tokens first.** Add a token for each device, the one that can't join the tailnet included, such as `add-device light-phone`, as in [Device tokens](#device-tokens), and check with `list-devices` that there are no devices you don't know. `ALIFE_TOKEN` must not be set: it is retired, and the server won't start with it (see [Moving from ALIFE_TOKEN](#moving-from-alife_token)). Restart the server (`docker compose up -d`, or `sudo systemctl restart a-life-server`) and check that its log says "Every request but /health needs a device token", with the devices you added.
+2. **Let the tailnet use Funnel.** In the Tailscale admin console, on the DNS page, turn on **MagicDNS** and **HTTPS Certificates**, if they aren't on already. Then allow Funnel for the server's machine: either let the console add it for you, with **Enable Funnel** where it offers it (the first `tailscale funnel` prints a link to it too), or add the `funnel` node attribute to your tailnet's policy file yourself:
+
+   ```json
+   "nodeAttrs": [
+     { "target": ["autogroup:member"], "attr": ["funnel"] }
+   ]
+   ```
+
+3. **On the server,** stop sharing it with `tailscale serve`, open it with `tailscale funnel` instead, and check what is open:
+
+   ```sh
+   tailscale serve reset
+   tailscale funnel --bg 8080
+   tailscale funnel status
+   ```
+
+   The address is the same as with `tailscale serve`, such as `https://my-droplet.my-tailnet.ts.net`, and `tailscale funnel status` says it is open to the internet. Its public DNS name can take about ten minutes to reach the rest of the internet.
+4. **It stays open.** `tailscaled` remembers it, and opens it again after the machine or the server restarts, with nothing to add to the server's settings, `docker-compose.yml` or `a-life-server.service`. To close it again, `tailscale funnel reset`, and `tailscale serve --bg 8080` for the tailnet.
+5. **Check it from a device that isn't on your tailnet,** such as a phone with Wi-Fi off and Tailscale disconnected:
+
+   ```sh
+   curl https://my-droplet.my-tailnet.ts.net/health
+   # {"status":"ok","token_required":true}
+   curl -i https://my-droplet.my-tailnet.ts.net/v1/agents
+   # HTTP/2 401, without a token
+   curl -H "Authorization: Bearer $DEVICE_TOKEN" https://my-droplet.my-tailnet.ts.net/v1/agents
+   # the characters, with one
+   ```
+
+   If anything but `/health` answers without a token, close it with `tailscale funnel reset` straight away, and find out why before you open it again.
 
 ### Without HTTPS
 
@@ -544,6 +582,8 @@ tailscale serve --bg 8080
 
 It prints the address, which looks like `https://my-droplet.my-tailnet.ts.net`. From a device on your tailnet, open `https://my-droplet.my-tailnet.ts.net/health` to check it. Then, in the app, open the settings (the gear at the top), enter that address and press **Connect**.
 
+For a device that can't join your tailnet, such as a Light Phone, see [Open it to the internet with Funnel](#open-it-to-the-internet-with-funnel).
+
 ### What it keeps, and where
 
 The server runs as the user `alife` in its container, never root, and keeps everything that matters on Docker volumes, so that it outlasts a new image:
@@ -612,7 +652,8 @@ Copy the archives somewhere off the droplet. `claude` has the characters' conver
 ### Keep it to yourself
 
 - **There is no login, only [device tokens](#device-tokens).** Anyone with a device's token who can reach the server can tell the characters what to do and answer their approvals, so they can have it run commands on the droplet, with your Claude subscription, and your GitHub token if it has one. Give each device its own, and take a lost device's away with `remove-device`.
-- **Keep it on your tailnet.** `docker-compose.yml` publishes the server's port on the droplet's `127.0.0.1` only, so nothing outside the droplet reaches it but through `tailscale serve`. Don't change that to `8080:8080` or `0.0.0.0`: Docker opens a published port to the internet, past `ufw`. And never use `tailscale funnel` for it: that publishes it to the whole internet. If others share your tailnet, Tailscale's access rules can keep them away from the droplet.
+- **Keep it on your tailnet.** `docker-compose.yml` publishes the server's port on the droplet's `127.0.0.1` only, so nothing outside the droplet reaches it but through `tailscale serve`. Don't change that to `8080:8080` or `0.0.0.0`: Docker opens a published port to the internet, past `ufw`. If others share your tailnet, Tailscale's access rules can keep them away from the droplet.
+- **Funnel only with care.** `tailscale funnel` publishes the server to the whole internet, for a device that can't join your tailnet, such as a Light Phone. Then the device tokens are the only guard, so read [Open it to the internet with Funnel](#open-it-to-the-internet-with-funnel), add only the devices you need, and check from off the tailnet that everything but `/health` answers `401` without a token.
 - **Your token is yours alone.** The server runs on your Claude subscription, so don't share your instance or your token with anyone; let them run a server of their own. Keep `.env` readable only by you (`chmod 600 .env`), and if the token gets out, revoke it in your Claude account and make a new one.
 
 ### Without Docker
