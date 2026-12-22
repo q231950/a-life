@@ -87,6 +87,8 @@ final class AccessTokenTests: XCTestCase {
         ("GET", "v1/models", nil),
         ("GET", "v1/lot", nil),
         ("GET", "v1/lot/events", nil),
+        ("POST", "v1/lot/blueprints", #"{"kind":"shed","area":{"x":2,"y":2,"width":2,"depth":2}}"#),
+        ("DELETE", "v1/lot/blueprints/shed", nil),
         ("GET", "v1/usage", nil),
         ("GET", "v1/usage/events", nil),
         ("GET", "v1/voice/bundle.json", nil),

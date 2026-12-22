@@ -280,7 +280,7 @@ func routes(
     // aside, as `moves` says, its tiles are kept for it, and the Builder is
     // told to build it exactly there. A 409, changing nothing, if it can't
     // go there or the lot has changed since `moves` was worked out.
-    app.post("v1", "lot", "blueprints") { request -> Blueprint in
+    api.post("v1", "lot", "blueprints") { request -> Blueprint in
         let body = try request.content.decode(DrawBlueprintRequest.self)
         let blueprint: Blueprint
         do {
@@ -294,7 +294,7 @@ func routes(
 
     // Tears up a blueprint, so its tiles are free again, and tells the
     // Builder not to build it. What was pushed aside for it stays put.
-    app.delete("v1", "lot", "blueprints", ":blueprint") { request -> HTTPStatus in
+    api.delete("v1", "lot", "blueprints", ":blueprint") { request -> HTTPStatus in
         let id = try request.parameters.require("blueprint")
         let blueprint: Blueprint
         do {
