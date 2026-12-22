@@ -71,7 +71,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    SecureField("Access token", text: $token)
+                    SecureField("Device token", text: $token)
                         .autocorrectionDisabled()
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
@@ -81,17 +81,17 @@ struct SettingsView: View {
                         .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines) == (server.accessToken ?? ""))
                     if server.phase == .needsToken {
                         Text(server.accessToken == nil
-                            ? "This server needs its access token. Paste it here."
-                            : "This server doesn't accept that access token. Paste the right one here.")
+                            ? "This server needs a device token. Paste this device's here."
+                            : "This server doesn't accept that device token. Paste the right one here.")
                             .foregroundStyle(.red)
                     } else if server.tokenRequired == false {
-                        Text("No access token: anyone on your tailnet can use this server.")
+                        Text("This server doesn't ask for a token: anyone who can reach it can use it. Update it to one that asks for device tokens.")
                             .foregroundStyle(.orange)
                     }
                 } header: {
-                    Text("Access token")
+                    Text("Device token")
                 } footer: {
-                    Text("The server's ALIFE_TOKEN, if you set one. It is kept in this device's keychain, for this server only. See Access token in a-life-server/README.md.")
+                    Text("This device's own token. Make one by running `ALifeServer add-device <name>` on the server, such as add-device iphone, and paste the token it prints here. It is kept in this device's keychain, for this server only. See Device tokens in a-life-server/README.md.")
                 }
                 .disabled(server.serverURL == nil)
 

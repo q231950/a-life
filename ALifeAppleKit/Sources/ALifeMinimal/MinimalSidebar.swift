@@ -92,7 +92,7 @@ struct MinimalSidebar: View {
 }
 
 /// What the list says while it has nobody in it, by how the connection is
-/// getting on: there's no server yet, it wants its access token, it is
+/// getting on: there's no server yet, it wants a device token, it is
 /// connecting, or it is connected and there's no one there.
 struct MinimalEmptyCast: View {
     @Environment(ServerConnection.self) private var server
@@ -110,9 +110,9 @@ struct MinimalEmptyCast: View {
             }
         case .needsToken:
             ContentUnavailableView {
-                Label("This server needs its access token", systemImage: "key")
+                Label("This server needs a device token", systemImage: "key")
             } description: {
-                Text("Paste the server's access token in Settings.")
+                Text("Run add-device on the server, and paste the token it prints in Settings.")
             } actions: {
                 settingsButton
             }
@@ -174,7 +174,7 @@ struct MinimalConnectionState: View {
         case .reconnecting(let reason): return ("Reconnecting…", reason)
         case .connecting, .disconnected: return ("Connecting…", nil)
         case .needsServer: return ("Not connected", "Set a server in Settings.")
-        case .needsToken: return ("Not connected", "This server needs its access token. See Settings.")
+        case .needsToken: return ("Not connected", "This server needs a device token. See Settings.")
         }
     }
 }

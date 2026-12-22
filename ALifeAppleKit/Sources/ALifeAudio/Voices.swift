@@ -253,7 +253,7 @@ private enum VoiceModelDownload {
 
     private static func check(_ response: URLResponse, _ what: String) throws {
         guard let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else { return }
-        if http.statusCode == 401 { throw Failure("\(what): the server needs its access token (HTTP 401)") }
+        if http.statusCode == 401 { throw Failure("\(what): the server needs a device token (HTTP 401)") }
         throw Failure("\(what): HTTP \(http.statusCode)")
     }
 

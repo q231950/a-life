@@ -8,13 +8,12 @@ Siri hears "a\*life" as "a life", so say "in a life" at the end of each phrase.
 
 1. **An iPhone or iPad on iOS 26, or a Mac on macOS 26.** The app needs these now.
 2. **Build and install the app** from the latest `main`. Siri learns the phrases from the app as it is installed.
-3. **Open the app once and connect it to your server.** Siri goes through the server like the app does, with the address and the access token the app has saved, so set the server up in the app first.
-4. **Give the server an access token** (optional, but strongly recommended):
-   1. Make one: `openssl rand -hex 32`.
-   2. Set it as `ALIFE_TOKEN`: in `.env` for Docker, in `/home/alife/a-life.env` under systemd, or in the shell you run the server in on a Mac. Restart the server.
-   3. In the app, paste it into **Settings**, under Access token. It is kept in the device's keychain, for that server only, and Siri takes it from there.
+3. **Open the app once and connect it to your server.** Siri goes through the server like the app does, with the address and the device token the app has saved, so set the server up in the app first.
+4. **Give the device its token**, which the server needs from every device:
+   1. On the server, run `add-device <name>` for it, such as `add-device iphone` (in Docker: `docker compose run --rm a-life add-device iphone`). It prints the token once.
+   2. In the app, paste it into **Settings**, under Device token. It is kept in the device's keychain, for that server only, and Siri takes it from there.
 
-   [Access token](../a-life-server/README.md#access-token) in the server's README has more.
+   [Device tokens](../a-life-server/README.md#device-tokens) in the server's README has more.
 5. **Tailscale has to be on**, as it does for the app. If it isn't, Siri says "Couldn't reach your a\*life server. Is Tailscale on?"
 6. **The device has to be unlocked.** A locked iPhone asks you to unlock it first, and a HomePod can't do it at all.
 
@@ -77,7 +76,7 @@ On an iPhone with an Action button, open Settings, then **Action Button**, swipe
 
 - **Siri doesn't know the phrase**: open the app once after you install it, and check that you said "in a life". Siri learns new phrases only when the app is installed, so after an update that adds some, install it again and open it once.
 - **"Couldn't reach your a\*life server. Is Tailscale on?"**: turn Tailscale on, check that the server is running, and check the address in the app's Settings.
-- **"Your a\*life server needs its access token"**: the token in the app's Settings is missing or doesn't match `ALIFE_TOKEN` on the server. Paste the right one in.
+- **"Your a\*life server needs this device's token"**: the token in the app's Settings is missing, or the server doesn't know it (it was taken away with `remove-device`, or is the old `ALIFE_TOKEN`). Run `add-device` on the server and paste the new one in.
 - **"You haven't sent … on a task from this device lately"**: Check on a Task only knows the tasks sent from the device you ask on.
 - **"… isn't on the lot any more"**: the character has left the lot since you saved the shortcut.
 

@@ -13,8 +13,9 @@ extension AgentSummary: @retroactive Content {}
 extension AgentConfiguration: @retroactive Content {}
 extension Blueprint: @retroactive Content {}
 
-/// What `GET /health` says: that the server is up, and whether its routes need
-/// the access token.
+/// What `GET /health` says: that the server is up, and that its routes need a
+/// device token, which they always do; `token_required` is kept for the front
+/// ends that read it.
 struct Health: Content {
     var status: String
     var tokenRequired: Bool
@@ -34,7 +35,7 @@ func routes(
     voice: URL? = nil,
     push: PushNotifier = PushNotifier(registry: DeviceRegistry(file: nil), sender: nil, topic: nil),
     uploads: UploadStore? = nil,
-    token: String? = nil
+    deviceTokens: DeviceTokenGate? = nil
 ) {
     /// The session a request names in its path.
     @Sendable func session(_ request: Request) async throws -> HostedSession {
@@ -44,16 +45,24 @@ func routes(
         return session
     }
 
-    // Open to everyone, so a front end can tell a wrong address from a
-    // server that wants its access token.
-    app.get("health") { _ in
-        Health(status: "ok", tokenRequired: token != nil)
+    /// What ends an event stream the device that made `request` opened,
+    /// once its token is taken away.
+    @Sendable func revocation(of request: Request) async -> AsyncStream<Void>? {
+        guard let deviceTokens, let device = request.storage[AuthenticatedDevice.self] else { return nil }
+        return await deviceTokens.revocation(of: device)
     }
 
-    // Everything else is for those with the access token, if there is one.
+    // Open to everyone, so a front end can tell a wrong address from a
+    // wrong device token.
+    app.get("health") { _ in
+        Health(status: "ok", tokenRequired: true)
+    }
+
+    // Everything else is for the devices with a token. Only the tests,
+    // which start the server themselves, may leave the tokens out.
     let api: any RoutesBuilder
-    if let token {
-        api = app.grouped(AccessTokenMiddleware(token: token))
+    if let deviceTokens {
+        api = app.grouped(DeviceTokenMiddleware(gate: deviceTokens))
     } else {
         api = app
     }
@@ -104,8 +113,8 @@ func routes(
     // time an agent joins or leaves, such as when the Team Lead adds one.
     // A front end that sees it differ from the sessions it follows takes on
     // everything again with `GET /v1/init`.
-    all.get("events") { _ -> Response in
-        eventStream(await team.subscribe()) { roster in
+    all.get("events") { request -> Response in
+        eventStream(await team.subscribe(), until: await revocation(of: request)) { roster in
             try serverSentEvent(id: roster.revision, type: "roster", data: roster)
         }
     }
@@ -125,7 +134,7 @@ func routes(
         let after = (try? request.query.get(Int.self, at: "after")) ?? 0
         let conversationID = try? request.query.get(String.self, at: "conversation")
         let events = await hub.subscribe(conversationID: conversationID, after: after)
-        return eventStream(events) { envelope in
+        return eventStream(events, until: await revocation(of: request)) { envelope in
             try serverSentEvent(id: envelope.seq, type: envelope.event.type, data: envelope)
         }
     }
@@ -246,8 +255,8 @@ func routes(
 
     // Server-sent events: the lot as it is now, then the whole lot again
     // each time something on it changes.
-    api.get("v1", "lot", "events") { _ -> Response in
-        eventStream(await lot.subscribe()) { lot in
+    api.get("v1", "lot", "events") { request -> Response in
+        eventStream(await lot.subscribe(), until: await revocation(of: request)) { lot in
             try serverSentEvent(id: lot.revision, type: "lot", data: lot)
         }
     }
@@ -314,8 +323,8 @@ func routes(
 
     // Server-sent events: the usage as it is now, then again each time it
     // changes.
-    api.get("v1", "usage", "events") { _ -> Response in
-        eventStream(await usage.subscribe()) { usage in
+    api.get("v1", "usage", "events") { request -> Response in
+        eventStream(await usage.subscribe(), until: await revocation(of: request)) { usage in
             try serverSentEvent(id: usage.revision, type: "usage", data: usage)
         }
     }
@@ -423,9 +432,11 @@ private func receive(_ body: Request.Body, into file: URL, named filename: Strin
 }
 
 /// A `text/event-stream` response with a frame for each of `events`, and a
-/// heartbeat in between, until `events` ends or the client goes away.
+/// heartbeat in between, until `events` ends, the client goes away, or
+/// `revoked` ends, as it does when the device's token is taken away.
 private func eventStream<Event: Sendable>(
     _ events: AsyncStream<Event>,
+    until revoked: AsyncStream<Void>? = nil,
     frame: @escaping @Sendable (Event) throws -> String
 ) -> Response {
     let response = Response(status: .ok)
@@ -449,9 +460,17 @@ private func eventStream<Event: Sendable>(
                 sink.yield(": ping\n\n")
             }
         }
+        // Ends the stream once the device that opened it may no longer
+        // use the server.
+        let revoking = Task {
+            guard let revoked else { return }
+            for await _ in revoked {}
+            if !Task.isCancelled { sink.finish() }
+        }
         defer {
             forwarding.cancel()
             heartbeat.cancel()
+            revoking.cancel()
         }
         do {
             try await writer.write(.buffer(ByteBuffer(string: ": connected\n\n")))

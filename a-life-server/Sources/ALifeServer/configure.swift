@@ -186,17 +186,20 @@ struct PushSetup: Sendable {
 /// Sets the server up with a session per character in `cast`, played by
 /// `players`, the lot in `lotDirectory`, the voice model in
 /// `voiceDirectory`, what it remembers between starts in `stateDirectory`,
-/// push notifications as `push` says, and the access token as `accessToken`
-/// says. Each is as the environment says
+/// push notifications as `push` says, and the devices that may use it as
+/// `deviceTokens` says. Each is as the environment says
 /// if `nil`: the cast is the built-in agents, the agents file's and the
 /// added agents file's (see `Cast`), the lot is `ALIFE_LOT_DIR`, the voice
-/// model `ALIFE_VOICE_DIR`, the state `ALIFE_STATE_DIR` and push
-/// notifications the `ALIFE_APNS_*` settings and the access token
-/// `ALIFE_TOKEN`. Given `players` but no
+/// model `ALIFE_VOICE_DIR`, the state `ALIFE_STATE_DIR`, push
+/// notifications the `ALIFE_APNS_*` settings and the devices the device
+/// tokens in the state directory. Given `players` but no
 /// `lotDirectory`, the lot stays empty, with no `voiceDirectory` there's no
 /// voice model either, with no `stateDirectory` nothing is remembered, and
-/// with no `push` no notifications are sent, and with no `accessToken` the
-/// server is open to everyone.
+/// with no `push` no notifications are sent, and with no `deviceTokens`
+/// nothing asks for a token: that is only for the tests, which start the
+/// server themselves. The server as it runs always asks every request but
+/// `/health` for a device token, and won't start while `ALIFE_TOKEN`, the
+/// one shared token it used to have, is still set.
 ///
 /// The files handed over in the conversations are kept in
 /// `uploadsDirectory`: if `nil`, `ALIFE_UPLOADS_DIR`, or `uploads` in the
@@ -218,10 +221,14 @@ func configure(
     stateDirectory: URL? = nil,
     uploadsDirectory: URL? = nil,
     push pushGiven: PushSetup? = nil,
-    accessToken accessTokenGiven: String? = nil,
+    deviceTokens deviceTokensGiven: DeviceTokenGate? = nil,
     lotSurveyInterval: Duration = .seconds(1),
-    teamWatchInterval: Duration = .seconds(1)
+    teamWatchInterval: Duration = .seconds(1),
+    deviceTokenWatchInterval: Duration = .seconds(1)
 ) async throws {
+    if playersGiven == nil {
+        try DeviceTokens.refuseRetiredToken()
+    }
     let layers: Cast.Layers
     var addedFile = addedAgentsFile
     if let cast {
@@ -246,12 +253,21 @@ func configure(
     }
     let pushSetup = pushGiven ?? (playersGiven == nil ? PushSetup.fromEnvironment(app) : .off)
 
-    // Who may use the server: those with `ALIFE_TOKEN`, if it is set.
-    let accessToken = accessTokenGiven ?? (playersGiven == nil ? AccessToken.fromEnvironment() : nil)
-    if accessToken != nil {
-        app.logger.notice("The access token is on: every request except /health needs it")
-    } else {
-        app.logger.warning("ALIFE_TOKEN isn't set: anyone who can reach this server can use it. See Access token in a-life-server/README.md.")
+    // Who may use the server: the devices with a token of their own.
+    var deviceTokens = deviceTokensGiven
+    if deviceTokens == nil, playersGiven == nil {
+        deviceTokens = try DeviceTokenGate(state: stateDirectory ?? Players.stateDirectory(), logger: app.logger)
+    }
+    if let deviceTokens {
+        let devices = await deviceTokens.devices
+        if devices.isEmpty {
+            app.logger.warning(
+                "There are no device tokens yet in \(deviceTokens.file.path), so every request but /health is refused. Add one for each device with ALifeServer add-device <name>, such as add-device iphone (in Docker: docker compose run --rm a-life add-device iphone), and put the token it prints in the app's Settings. See Device tokens in a-life-server/README.md."
+            )
+        } else {
+            app.logger.notice("Every request but /health needs a device token. The devices: \(devices.map(\.name).joined(separator: ", "))")
+        }
+        await deviceTokens.watch(every: deviceTokenWatchInterval)
     }
 
     // The characters' voices, for the front ends to download.
@@ -392,8 +408,8 @@ func configure(
         await team.watch(every: teamWatchInterval)
     }
 
-    app.lifecycle.use(EndSessionsOnShutdown(team: team, lot: lot, usage: usage, push: push))
-    routes(app, team: team, lot: lot, usage: usage, models: models, voice: voiceDirectory, push: push, uploads: uploads, token: accessToken)
+    app.lifecycle.use(EndSessionsOnShutdown(team: team, lot: lot, usage: usage, push: push, deviceTokens: deviceTokens))
+    routes(app, team: team, lot: lot, usage: usage, models: models, voice: voiceDirectory, push: push, uploads: uploads, deviceTokens: deviceTokens)
 }
 
 /// The cast: the built-in agents, the agents file's (see `Cast.file(in:)`)
@@ -418,14 +434,16 @@ private func loadCast(logger: Logger) throws -> Cast.Layers {
 
 /// When the server stops, ends the open event streams, so shutdown doesn't
 /// wait on clients that are still listening, and stops each session,
-/// watching the lot and the team, and sending notifications.
+/// watching the lot, the team and the device tokens, and sending notifications.
 private struct EndSessionsOnShutdown: LifecycleHandler {
     let team: Team
     let lot: LotHub
     let usage: UsageHub
     let push: PushNotifier
+    let deviceTokens: DeviceTokenGate?
 
     func shutdownAsync(_ application: Application) async {
+        await deviceTokens?.stop()
         await team.stop()
         await lot.stop()
         await usage.stop()

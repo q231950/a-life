@@ -51,7 +51,8 @@ volumes:
   # What the characters build and plant.
   lot:
   # Who waits for the usage limit, the last usage reading, the models chosen
-  # in the app, and the devices registered for notifications.
+  # in the app, the devices registered for notifications, and the device
+  # tokens.
   state:
   # The voice model, from fetch-voice.sh.
   voice:

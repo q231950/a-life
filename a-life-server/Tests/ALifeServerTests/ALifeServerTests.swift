@@ -404,6 +404,6 @@ final class ALifeServerTests: XCTestCase {
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         let health = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(health["status"] as? String, "ok")
-        XCTAssertEqual(health["token_required"] as? Bool, false)
+        XCTAssertEqual(health["token_required"] as? Bool, true)
     }
 }

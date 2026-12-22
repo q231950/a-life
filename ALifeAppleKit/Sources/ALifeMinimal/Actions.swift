@@ -19,7 +19,7 @@ public struct MinimalAction {
 }
 
 extension EnvironmentValues {
-    /// Opens Settings, where the server's address and access token go.
+    /// Opens Settings, where the server's address and device token go.
     @Entry public var showSettings: MinimalAction? = nil
     /// Switches to the lot, the interface with the world in it.
     @Entry public var showTheLot: MinimalAction? = nil

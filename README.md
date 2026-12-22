@@ -46,7 +46,7 @@ The app doesn't run agents itself. A small server, [`a-life-server`](a-life-serv
 
 2. **Run the app.** Open `ALife.xcodeproj` in Xcode 26 or later (iOS 26 / macOS 26), pick the **ALife** scheme and run it on a simulator or **My Mac**.
 
-3. **Connect.** Open Settings (the gear above the list of characters, or on the lot the gear at the top; ⌘, on a Mac) and press **Use this machine**. From another device, enter the HTTPS address `tailscale serve` gives you ([how](a-life-server/README.md)). If the server has an access token (`ALIFE_TOKEN`), paste it under Access token there too ([more](docs/using-the-app.md#access-token)).
+3. **Connect.** Open Settings (the gear above the list of characters, or on the lot the gear at the top; ⌘, on a Mac) and press **Use this machine**. From another device, enter the HTTPS address `tailscale serve` gives you ([how](a-life-server/README.md)). Then paste this device's token under Device token: run `add-device <name>` on the server for it, such as `swift run ALifeServer add-device iphone` in `a-life-server` ([more](docs/using-the-app.md#device-token)).
 
 4. **Talk to a character.** Pick one in the list (on the lot, tap one, or its name in the panel at the bottom). Try telling the Builder "build a restaurant", or press Talk (⌘T on a Mac) and say it.
 
@@ -82,7 +82,7 @@ Put your team's identifier, the ten characters under *Membership details* at [de
 
 ## Learn more
 
-- [Using the app](docs/using-the-app.md): Minimal and the lot, Waiting for you, the helpers, talking to a character out loud, the agents and who does what, the built-in and your own agents, usage limits, the access token, notifications, voices, the log, and Siri, Shortcuts and Spotlight.
+- [Using the app](docs/using-the-app.md): Minimal and the lot, Waiting for you, the helpers, talking to a character out loud, the agents and who does what, the built-in and your own agents, usage limits, the device token, notifications, voices, the log, and Siri, Shortcuts and Spotlight.
 - [Siri: how to](docs/siri.md): setting up Siri, sending a character on a task, following it up, talking to a character out loud, and Shortcuts, Spotlight and the Action button, step by step.
 - [The world and the characters](docs/the-world.md): the office, the lot, the helpers' sheep, the sky and the box it all sits in.
 - [How it's put together](docs/architecture.md): the modules and the rules between them, the app's files, the `ALifeKit` and `ALifeAppleKit` packages, the server and the tests.

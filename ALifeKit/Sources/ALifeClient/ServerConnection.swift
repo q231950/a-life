@@ -16,7 +16,7 @@ public final class ServerConnection {
     public enum Phase: Equatable, Sendable {
         /// No server address stored yet.
         case needsServer
-        /// The server wants its access token, and there is none or it is wrong.
+        /// The server wants a device token, and there is none or it is wrong.
         case needsToken
         case disconnected
         case connecting
@@ -28,9 +28,9 @@ public final class ServerConnection {
 
     public private(set) var phase: Phase = .disconnected
     public private(set) var serverURL: URL?
-    /// The access token stored for this server, if any.
+    /// This device's token stored for this server, if any.
     public private(set) var accessToken: String?
-    /// Whether the server says it wants an access token: `nil` until it has
+    /// Whether the server says it wants a token: `nil` until it has
     /// said, and from servers from before they had one, which want none.
     public private(set) var tokenRequired: Bool?
     /// One per character, in the order the server lists them. Only set
@@ -189,7 +189,7 @@ public final class ServerConnection {
         return true
     }
 
-    /// Stores the access token for the server this connection is set to, and
+    /// Stores this device's token for the server this connection is set to, and
     /// connects again with it. An empty string forgets the stored one. Does
     /// nothing without a server.
     public func setAccessToken(_ text: String) {
