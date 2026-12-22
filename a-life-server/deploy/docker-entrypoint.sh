@@ -46,10 +46,7 @@ if [ -n "${ALIFE_AGENTS_FILE:-}" ] && [ ! -e "$ALIFE_AGENTS_FILE" ]; then
     echo "Copied the shipped agents file to $ALIFE_AGENTS_FILE. Add your own agents there; the built-in ones are always on the lot."
 fi
 
-# The access token is optional, so say so when it's missing: without it,
-# anyone who can reach the server can use it. It starts all the same.
-if [ -z "${ALIFE_TOKEN:-}" ]; then
-    echo "ALIFE_TOKEN isn't set: anyone who can reach this server can use it. See Access token in README.md." >&2
-fi
-
+# The server asks every request but /health for a device token, made with
+# add-device, which also runs through here: docker compose run --rm a-life
+# add-device iphone. See Device tokens in README.md.
 exec /app/ALifeServer "$@"

@@ -16,7 +16,7 @@ public enum ErrandFailure: Error, Equatable, LocalizedError, Sendable {
     case waitingForYou(String)
     /// This file is over 15 MB.
     case tooBig(String)
-    /// The server wants its access token, and there is none or it is wrong.
+    /// The server wants a device token, and there is none or it is wrong.
     case needsToken
     /// The server refused, for this reason.
     case server(String)
@@ -28,7 +28,7 @@ public enum ErrandFailure: Error, Equatable, LocalizedError, Sendable {
         case .notOnTheLot(let name): return "\(name) isn't on the lot any more."
         case .waitingForYou(let name): return "\(name) is waiting for you to answer a request first. Open a*life?"
         case .tooBig(let filename): return "“\(filename)” is too big: files can be \(Upload.describe(size: Upload.maxSize)) at most."
-        case .needsToken: return "Your a*life server needs its access token. Open a*life and put it in Settings."
+        case .needsToken: return "Your a*life server needs this device's token. Open a*life and put it in Settings."
         case .server(let reason): return reason
         }
     }

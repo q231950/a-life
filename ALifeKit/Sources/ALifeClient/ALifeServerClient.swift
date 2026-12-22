@@ -21,17 +21,17 @@ public struct ALifeServerClient: Sendable {
     private let token: String?
     private let urlSession: URLSession
 
-    /// `token` is the server's access token, if it has one: every request,
-    /// the event streams and uploads included, sends it as
-    /// `Authorization: Bearer`. A server that wants one and doesn't get it
-    /// (or gets a wrong one) answers 401.
+    /// `token` is this device's token for the server: every request, the
+    /// event streams and uploads included, sends it as
+    /// `Authorization: Bearer`. A server that doesn't get one it knows
+    /// answers 401.
     public init(baseURL: URL, token: String? = nil, urlSession: URLSession = .shared) {
         self.baseURL = baseURL
         self.token = token.flatMap { $0.isEmpty ? nil : $0 }
         self.urlSession = urlSession
     }
 
-    /// Whether the server is there, and whether it wants an access token.
+    /// Whether the server is there, and whether it wants a device token.
     /// The only call that never needs one.
     public func health() async throws -> ServerHealth {
         try JSONDecoder().decode(ServerHealth.self, from: await send("GET", "/health"))
@@ -400,8 +400,8 @@ private final class EventStreamConnection<Element: Decodable & Sendable>: NSObje
 /// What a server says about itself at `GET /health`, which it says to anyone.
 public struct ServerHealth: Decodable, Equatable, Sendable {
     public let status: String?
-    /// Whether the server wants its access token. `nil` from servers from
-    /// before they had one, which want none.
+    /// Whether the server wants a token, which it always does now. `nil`
+    /// from servers from before they had one, which want none.
     public let tokenRequired: Bool?
 
     enum CodingKeys: String, CodingKey {

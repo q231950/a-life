@@ -223,7 +223,7 @@ flowchart TB
     internet -.->|"SSH only, behind a cloud firewall.<br/>Port 8080 is never published"| droplet
 ```
 
-- **The trust boundary is your tailnet.** The server has no login, only an optional [access token](#access-token): without one, any device that can reach `https://my-droplet.my-tailnet.ts.net` can tell the characters what to do and answer their approvals, and so run commands in the container, on your subscription and with your GitHub token. That's why the port is published on `127.0.0.1` only, and why it is `tailscale serve` and never `tailscale funnel`. See [Keep it to yourself](#keep-it-to-yourself).
+- **The trust boundary is your tailnet.** The server has no login, only [device tokens](#device-tokens): any device with one that can reach `https://my-droplet.my-tailnet.ts.net` can tell the characters what to do and answer their approvals, and so run commands in the container, on your subscription and with your GitHub token. That's why the port is published on `127.0.0.1` only, and why it is `tailscale serve` and never `tailscale funnel`. See [Keep it to yourself](#keep-it-to-yourself).
 - **Inside the container** the server listens on `0.0.0.0`, which only Docker's port mapping can reach. `init: true` reaps whatever the characters' Claude Code sessions leave behind. The container has the Swift toolchain in it, so the characters can build and test the Swift packages they work on, as long as those build on Linux.
 - **Going out**, the droplet only talks to the Anthropic API, for the characters' calls to the model, and to GitHub, for the a\*life Engineer's checkout and the projects' clones, and whatever else the characters fetch or push.
 - **What matters is on the volumes**, so a new image keeps it. See [What it keeps, and where](#what-it-keeps-and-where).
@@ -282,39 +282,50 @@ The server listens on `http://127.0.0.1:8080`, which only this Mac can reach. Ch
 
 ```sh
 curl http://127.0.0.1:8080/health
-# {"status":"ok","token_required":false}
+# {"status":"ok","token_required":true}
+```
+
+Everything else needs a [device token](#device-tokens), and until there is one the server refuses every request but `/health`, and says so when it starts. Add one for each device that uses the server, and put it in that device's Settings:
+
+```sh
+swift run ALifeServer add-device mac
 ```
 
 To use another port: `swift run ALifeServer serve --port 9000`.
 
 ### Try it without a front end
 
-With an [access token](#access-token) set, `$ALIFE_TOKEN` is it, so `export ALIFE_TOKEN=…` first; without one the header does no harm.
+curl needs a [device token](#device-tokens) too. Make one for it, and keep it in your shell as `DEVICE_TOKEN` (not `ALIFE_TOKEN`, which the server won't start with):
+
+```sh
+swift run ALifeServer add-device curl
+export DEVICE_TOKEN=…   # the token it printed
+```
 
 See who is on the lot:
 
 ```sh
-curl -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/sessions
+curl -H "Authorization: Bearer $DEVICE_TOKEN" http://127.0.0.1:8080/v1/sessions
 ```
 
 In one terminal, follow the Builder's session:
 
 ```sh
-curl -N -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder/events
+curl -N -H "Authorization: Bearer $DEVICE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder/events
 ```
 
 In another, tell the Builder what to do, then answer the approval it asks for:
 
 ```sh
-curl -X POST -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder/messages \
+curl -X POST -H "Authorization: Bearer $DEVICE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder/messages \
   -H 'Content-Type: application/json' -d '{"text":"Build me an office"}'
 
 # the Builder sends its construction worker off (subagent.started), which
 # asks before it writes buildings/office.md; look up the approval's id ...
-curl -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder
+curl -H "Authorization: Bearer $DEVICE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder
 
 # ... and allow it
-curl -X POST -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder/approvals/<id> \
+curl -X POST -H "Authorization: Bearer $DEVICE_TOKEN" http://127.0.0.1:8080/v1/sessions/builder/approvals/<id> \
   -H 'Content-Type: application/json' -d '{"allow":true}'
 ```
 
@@ -323,8 +334,8 @@ The Conservationist's session is at `/v1/sessions/conservationist`, and carries 
 See what stands on the lot, and follow it as it changes:
 
 ```sh
-curl -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/lot
-curl -N -H "Authorization: Bearer $ALIFE_TOKEN" http://127.0.0.1:8080/v1/lot/events
+curl -H "Authorization: Bearer $DEVICE_TOKEN" http://127.0.0.1:8080/v1/lot
+curl -N -H "Authorization: Bearer $DEVICE_TOKEN" http://127.0.0.1:8080/v1/lot/events
 ```
 
 ### Settings
@@ -333,7 +344,7 @@ All optional, as environment variables:
 
 | Variable | What it does |
 |---|---|
-| `ALIFE_TOKEN` | The access token: a long random string, such as from `openssl rand -hex 32`. When it is set, every request except `GET /health` must send it as `Authorization: Bearer <token>`, and is answered with `401` without it. Unset or empty, the server is open to everyone who can reach it, and says so when it starts. See [Access token](#access-token). |
+| `ALIFE_TOKEN` | Retired: the one shared token the server used to have. The server won't start while it is set (and not empty), and says how to move to [device tokens](#device-tokens). |
 | `ALIFE_LOT_DIR` | The directory the characters work in, and whose buildings and beds the front ends show. `~/a-life-lot` unless set; it is made if it isn't there. The dummy characters don't change it, but the front ends still show what's on it. |
 | `ALIFE_REPO_DIR` | The a\*life checkout the a\*life Engineer works in. The checkout the server was built from unless set. See [The a\*life Engineer and the a\*life checkout](#the-alife-engineer-and-the-alife-checkout). |
 | `ALIFE_CLAUDE_PATH` | The `claude` command, if the server doesn't find it by itself on the `PATH`, in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` or npm's global `bin`. |
@@ -341,7 +352,7 @@ All optional, as environment variables:
 | `ALIFE_AGENTS_FILE` | Your own agents: the characters you want on the lot all the time, besides the built-in ones. Only you edit it; the Team Lead never writes to it and can't take its agents away. It needn't be there, or list any agents. Set it to a file of your own, such as `~/.config/a-life/agents.yaml`, to keep it outside the checkout. Unless set, [`Sources/ALifeServer/agents.yaml`](Sources/ALifeServer/agents.yaml) in the checkout the server was built from, or the copy the server ships with if that checkout is gone. See [The agents file](#the-agents-file). |
 | `ALIFE_ADDED_AGENTS_FILE` | The agents the Team Lead adds, and takes away again, written as the agents file is. The server watches it, so they join and leave the lot as it changes. `added-agents.yaml` in `ALIFE_STATE_DIR` unless set (in Docker, in the `cast` volume). See [The Team Lead and the added agents](#the-team-lead-and-the-added-agents). |
 | `ALIFE_VOICE_DIR` | The voice model the server offers the front ends, for the characters to speak with. `~/a-life-voice` unless set. See [Voices](#voices). |
-| `ALIFE_STATE_DIR` | Where the server keeps what it remembers between starts: the characters waiting for the usage limit to reset, in `continues.json`, the last usage reading, in `usage.json`, the models chosen in the app, in `models.json`, the devices registered for notifications, with the server's own id, in `devices.json`, and the blueprints on the lot, in `blueprints.json`. `~/a-life-state` unless set; it is made when there is something to keep. See [The usage limit](#the-usage-limit). |
+| `ALIFE_STATE_DIR` | Where the server keeps what it remembers between starts: the characters waiting for the usage limit to reset, in `continues.json`, the last usage reading, in `usage.json`, the models chosen in the app, in `models.json`, the devices registered for notifications, with the server's own id, in `devices.json`, the blueprints on the lot, in `blueprints.json`, and the [device tokens](#device-tokens), in `device-tokens.json`, with when each was last used, in `device-tokens-last-used.json`. `~/a-life-state` unless set; it is made when there is something to keep. See [The usage limit](#the-usage-limit). |
 | `ALIFE_UPLOADS_DIR` | Where the files handed over in the conversations are kept, both ways, for as long as each conversation lasts: a folder per character, with a folder per conversation in it. `uploads` in `ALIFE_STATE_DIR` unless set. See [Files in the conversations](#files-in-the-conversations). |
 | `ALIFE_PROJECTS_DIR` | Where the server clones the projects that are git repositories, one directory per character, named after its id (with a clone of each repository in it, for a project of several). `~/a-life-projects` unless set. See [A character for another project](#a-character-for-another-project). |
 | `ALIFE_APNS_KEY_FILE` | The `.p8` key file from your Apple developer account, for sending push notifications. See [Push notifications](#push-notifications). |
@@ -355,19 +366,40 @@ ALIFE_LOT_DIR=~/Desktop/lot swift run ALifeServer
 
 There's no setting for the model: each character has its own, in the agents file (`model`), and the app's model picker can change it. `ALIFE_CLAUDE_MODEL`, which chose one model for every character, isn't read any more; the server says so if it is still set.
 
-### Access token
+### Device tokens
 
-Without one, anyone who can reach the server can tell the characters what to do. Set `ALIFE_TOKEN` and the server asks every request for it: every route under `/v1` needs `Authorization: Bearer <token>`, the event streams, the uploads and the voice model's files included. A request without it, or with a wrong one, is answered with `401`, `WWW-Authenticate: Bearer` and "This server needs its access token. See Access token in a-life-server/README.md." The token is compared in constant time. Only `GET /health` stays open, and it says whether a token is needed (`"token_required": true`), so a front end can tell a wrong address from a server that wants its token. Nothing that isn't HTTP changes: `add-agent`, `remove-agent`, `remove-from-lot` and the agents file work as they did.
+Every device that uses the server has a token of its own: your iPhone, your Mac, a Light Phone, curl. Every request but `GET /health` needs one, as `Authorization: Bearer <token>`: every route under `/v1`, the event streams, the uploads, the blueprints and the voice model's files included. A request without one, or with one the server doesn't know, is answered with `401`, `WWW-Authenticate: Bearer` and "This server needs a device token. Run add-device on the server and put the token in Settings. See Device tokens in a-life-server/README.md." There is no open mode: until you add a device, the server refuses every request but `/health`, and says so when it starts. `/health` stays open, and says `"token_required": true`, so a front end can tell a wrong address from a wrong token. (These aren't the device tokens Apple gives a phone for [push notifications](#push-notifications), which are something else.)
 
-It is opt-in. With `ALIFE_TOKEN` unset or empty, the server works exactly as before and warns when it starts: "ALIFE_TOKEN isn't set: anyone who can reach this server can use it." So updating the server breaks nothing.
+Three commands look after them. Each needs nothing else of the server, so they work whether it is running or not, and a running server notices what they change at once:
 
-To set one up:
+| Command | What it does |
+|---|---|
+| `add-device <name>` | Adds a device, such as `add-device iphone` or `add-device light-phone`, with a new token of 32 random bytes in hex, which it prints once and never again. A name is letters, digits, `-`, `_` and `.`, and each device's is its own. |
+| `list-devices` | Says each device's name, when it was added, and when it last used the server, which the server notes at most once a minute. |
+| `remove-device <name>` | Takes a device's token away, as when the device is lost. The server refuses it from then on, and closes the event streams it has open within a second. The other devices carry on. |
 
-1. Make a token: `openssl rand -hex 32`.
-2. Set it as `ALIFE_TOKEN`: in `.env` for Docker (`docker-compose.yml` passes `.env` in; then `docker compose up -d`), in `/home/alife/a-life.env` under systemd, or in the shell you run the server in on a Mac. Restart the server.
-3. Put the same token in each front end that uses the server: in the a*life app, in Settings, under Access token. A front end without it gets `401` from every route but `/health`.
+Run them as the server runs, so they find its state directory (`ALIFE_STATE_DIR`, or `~/a-life-state`):
 
-Treat it like `CLAUDE_CODE_OAUTH_TOKEN`: keep `.env` readable only by you, and if it gets out, make a new one and set it everywhere again. It is only as private as the connection, so it goes with Tailscale (or HTTPS), not instead of it.
+- On a Mac: `swift run ALifeServer add-device mac`, in `a-life-server`.
+- In Docker: `docker compose run --rm a-life add-device iphone`, next to `docker-compose.yml`.
+- Under systemd: `sudo -u alife /home/alife/a-life/a-life-server/.build/release/ALifeServer add-device iphone`, with `ALIFE_STATE_DIR` set as in `/home/alife/a-life.env` if it is set there.
+
+To let a device in:
+
+1. Add it on the server, with `add-device <name>`, and copy the token it prints.
+2. In the a\*life app on that device, open Settings and paste the token under Device token. It is kept in the device's keychain, for that server only.
+
+The server keeps only each token's SHA-256 hash, with the device's name and when it was added, in `device-tokens.json` in the state directory, and when each was last used in `device-tokens-last-used.json` next to it, both readable by their owner only (mode 600). A token given with a request is hashed and compared with each in constant time. The server reads the file again whenever a request comes in, and every second besides. A token that is lost can't be shown again: take the device away and add it again for a new one. A device that is lost is taken away with `remove-device`, and nothing changes for the others.
+
+Treat each token like `CLAUDE_CODE_OAUTH_TOKEN`: whoever has one can tell the characters what to do. It is only as private as the connection, so it goes with Tailscale (or HTTPS), not instead of it.
+
+#### Moving from ALIFE_TOKEN
+
+The server used to have one shared, optional token, `ALIFE_TOKEN`. It is retired: the server won't start while it is still set, so it isn't left in place thinking it keeps anyone out, and says what to do instead:
+
+1. Add each device that uses the server with `add-device <name>`. This works while the server won't start.
+2. Paste each device's token into that device's Settings, under Device token.
+3. Take `ALIFE_TOKEN` out of `.env` (Docker), `/home/alife/a-life.env` (systemd) or your shell, and start the server again: `docker compose up -d`, or `sudo systemctl restart a-life-server`.
 
 ## Make it reachable over Tailscale
 
@@ -418,7 +450,7 @@ The macOS app and the iOS simulator can use `http://localhost:8080` with no Tail
 
 The server can run on a Linux server of your own rather than on your Mac, so that the characters carry on while your Mac is asleep or away. It is the same server, reached the same way, over your tailnet. These steps use a [DigitalOcean](https://www.digitalocean.com) droplet with Ubuntu LTS and Docker, but any Linux machine you can install Docker and Tailscale on will do. If you'd rather not use Docker, see [Without Docker](#without-docker).
 
-**One person, one server.** a\*life isn't a shared service. Everyone who uses it runs their own server, on their own tailnet, with their own Claude subscription. The server has no accounts and no login: whoever can reach it, and has the optional [access token](#access-token) if you set one, is you, as far as it knows. Read [Keep it to yourself](#keep-it-to-yourself) before you start.
+**One person, one server.** a\*life isn't a shared service. Everyone who uses it runs their own server, on their own tailnet, with their own Claude subscription. The server has no accounts and no login: whoever can reach it with one of your [device tokens](#device-tokens) is you, as far as it knows. Read [Keep it to yourself](#keep-it-to-yourself) before you start.
 
 ### 1. Make a droplet
 
@@ -470,7 +502,7 @@ chmod 600 .env
 nano .env
 ```
 
-Put your token after `CLAUDE_CODE_OAUTH_TOKEN=`, and make an [access token](#access-token) for `ALIFE_TOKEN=` with `openssl rand -hex 32`. The other settings in [`.env.example`](.env.example) are optional: a GitHub token for the characters who work on repositories (see [Git on the server](#git-on-the-server)), who they commit as, and the a\*life repository the a\*life Engineer works on. `.env` stays on the droplet: git leaves it out.
+Put your token after `CLAUDE_CODE_OAUTH_TOKEN=`. Who may use the server isn't in `.env`: each device gets a [device token](#device-tokens) of its own once the server is up. The other settings in [`.env.example`](.env.example) are optional: a GitHub token for the characters who work on repositories (see [Git on the server](#git-on-the-server)), who they commit as, and the a\*life repository the a\*life Engineer works on. `.env` stays on the droplet: git leaves it out.
 
 ### 5. Start it
 
@@ -483,10 +515,17 @@ The first start builds the server's image, which takes a while: it builds the se
 
 ```sh
 curl http://127.0.0.1:8080/health
-# {"status":"ok","token_required":false}
+# {"status":"ok","token_required":true}
 ```
 
 It starts again by itself after a reboot, or if it stops.
+
+Then add a [device token](#device-tokens) for each device that will use it, and keep each token it prints for that device's Settings:
+
+```sh
+docker compose run --rm a-life add-device iphone
+docker compose run --rm a-life add-device mac
+```
 
 ### 6. Fetch the voice model
 
@@ -572,7 +611,7 @@ Copy the archives somewhere off the droplet. `claude` has the characters' conver
 
 ### Keep it to yourself
 
-- **There is no login, only an optional [access token](#access-token).** Without `ALIFE_TOKEN` set, anyone who can reach the server can tell the characters what to do and answer their approvals, so they can have it run commands on the droplet, with your Claude subscription, and your GitHub token if it has one.
+- **There is no login, only [device tokens](#device-tokens).** Anyone with a device's token who can reach the server can tell the characters what to do and answer their approvals, so they can have it run commands on the droplet, with your Claude subscription, and your GitHub token if it has one. Give each device its own, and take a lost device's away with `remove-device`.
 - **Keep it on your tailnet.** `docker-compose.yml` publishes the server's port on the droplet's `127.0.0.1` only, so nothing outside the droplet reaches it but through `tailscale serve`. Don't change that to `8080:8080` or `0.0.0.0`: Docker opens a published port to the internet, past `ufw`. And never use `tailscale funnel` for it: that publishes it to the whole internet. If others share your tailnet, Tailscale's access rules can keep them away from the droplet.
 - **Your token is yours alone.** The server runs on your Claude subscription, so don't share your instance or your token with anyone; let them run a server of their own. Keep `.env` readable only by you (`chmod 600 .env`), and if the token gets out, revoke it in your Claude account and make a new one.
 
@@ -626,7 +665,7 @@ To update, `git pull` in `~/a-life`, build it again, and `systemctl restart a-li
 
 ## The API
 
-With `ALIFE_TOKEN` set, every route but `/health` needs `Authorization: Bearer <token>` and is answered with `401` and `WWW-Authenticate: Bearer` without it. See [Access token](#access-token).
+Every route but `/health` needs a device's token, as `Authorization: Bearer <token>`, and is answered with `401` and `WWW-Authenticate: Bearer` without one the server knows. An event stream ends as soon as its device's token is taken away. See [Device tokens](#device-tokens).
 
 All bodies are JSON. The types are defined once, in the `ALifeAPI` module of [`../ALifeKit`](../ALifeKit), and used by both the server and the clients.
 
@@ -634,7 +673,7 @@ A session's `{id}` is its character's, such as `builder` or `engineer`, and neve
 
 | Method | Path | Body | What it does |
 |---|---|---|---|
-| `GET` | `/health` | | `{"status":"ok","token_required":false}`: whether the server needs its [access token](#access-token). The only route that never asks for it. |
+| `GET` | `/health` | | `{"status":"ok","token_required":true}`: that the server is up. `token_required` is always `true`, and kept for the front ends that read it. The only route that never asks for a [device token](#device-tokens). |
 | `GET` | `/v1/init` | | Everything as it is right now, for a front end to take on in one go when it launches or reconnects: `{"sessions": […], "lot": {…}, "usage": {…}}`, each as `GET /v1/sessions`, `GET /v1/lot` and `GET /v1/usage` give them. See [Connecting](#connecting). |
 | `GET` | `/v1/agents` | | Who is on the lot in brief, one entry per character in the same order as `/v1/sessions`, for Siri, Shortcuts and widgets, which don't want every conversation: `id`, `name`, `color`, what it is for (`about`), `status`, `stop_reason`, `resumes_at` (seconds since 1970), `activity`, how many requests wait (`approvals`) and helpers are out (`subagents`), `auto_approve`, `conversation_id` and `last_seq`. Each of the optional ones is left out when it has no value. |
 | `GET` | `/v1/agents/{id}/configuration` | | How one character is set up, as its Claude Code is started (so it shows what is run): `id`, `name`, `about`, `source` (`built-in`, `agents-file` or `added`), `role` (the whole text added to Claude Code's system prompt, with what it is told about handing files over once its conversation has a folder), `permission_mode`, `model` (the one it runs on, left out for Claude Code's default) and `file_model`, `workspace` (`kind`: `lot`, `a-life` or `project`, and for a project its `detail`), `helper` (`name`, `description`, `prompt`, `tools` and `model`, left out when it inherits its character's), `extra_directories`, and `tools`, the ones Claude Code says the session has, left out until it has started. `404` for a character that isn't on the lot. |
@@ -1217,9 +1256,10 @@ The lot has a hub of its own, `LotHub`, which keeps what stands on the lot, look
 
 | File | What it does |
 |---|---|
-| `entrypoint.swift` | Starts Vapor, or runs `add-agent`, `remove-agent` or `remove-from-lot` without it. |
-| `AccessToken.swift` | The access token: reads `ALIFE_TOKEN`, compares a given token with it in constant time, and `AccessTokenMiddleware`, which answers `401` to a request without it. See [Access token](#access-token). |
-| `configure.swift` | Reads the settings, the access token, sets up a hub and a backend per character (and makes them for the agents that join later), the `Team`, the lot's hub, the usage's hub, the devices and push notifications (`PushSetup`), the `UploadStore` and its sweep at start, and the routes. |
+| `entrypoint.swift` | Starts Vapor, or runs `add-agent`, `remove-agent`, `remove-from-lot`, `add-device`, `list-devices` or `remove-device` without it. |
+| `DeviceTokens.swift` | The device tokens: `device-tokens.json` and when each was last used, making a token and hashing it, comparing hashes in constant time, refusing to start while `ALIFE_TOKEN` is set, `DeviceTokenGate`, which lets the devices in, reads the file again as it changes and ends a device's event streams once it is taken away, and `DeviceTokenMiddleware`, which answers `401` to a request without a token it knows. See [Device tokens](#device-tokens). |
+| `DeviceCommands.swift` | The `add-device`, `list-devices` and `remove-device` commands. See [Device tokens](#device-tokens). |
+| `configure.swift` | Reads the settings, refuses to start while `ALIFE_TOKEN` is set, sets up the device tokens, sets up a hub and a backend per character (and makes them for the agents that join later), the `Team`, the lot's hub, the usage's hub, the devices and push notifications (`PushSetup`), the `UploadStore` and its sweep at start, and the routes. |
 | `builtin-agents.yaml` | The agents that are built into the server: the Builder, the a\*life Engineer, the Team Lead and the Conservationist, each with its colour, its permission mode, its model, its role and its helper. See [The Team Lead and the added agents](#the-team-lead-and-the-added-agents). |
 | `agents.yaml` | The agents file the server ships with: a template for your own agents, with no agents in it, a comment that describes every field, and an example. See [The agents file](#the-agents-file). |
 | `Cast.swift` | Reads and checks the built-in agents, the agents file and the added agents file into `Character`s, each with its `Helper` and where it works, its `Workspace`, puts them in layers (`Cast.Layers`), leaving out an entry that is a built-in agent, and adds a new agent to the added agents file after the last one, or takes one away from it, without changing the others. |
@@ -1228,7 +1268,7 @@ The lot has a hub of its own, `LotHub`, which keeps what stands on the lot, look
 | `AddAgent.swift` | The `add-agent` command, which the Team Lead's recruiter runs to add an agent to the added agents file. See [The Team Lead and the added agents](#the-team-lead-and-the-added-agents). |
 | `RemoveAgent.swift` | The `remove-agent` command, which the Team Lead's recruiter runs, once you've said yes, to take an agent away from the added agents file, and which never takes away a built-in agent or one in the agents file. See [The Team Lead and the added agents](#the-team-lead-and-the-added-agents). |
 | `RemoveFromLot.swift` | The `remove-from-lot` command, which the construction worker and the keeper run to take a building or a bed off the lot by deleting its file, only a Markdown file directly in their own character's folder, `buildings/` or `garden/`. See [The characters](#the-characters). |
-| `routes.swift` | The HTTP API, with every route but `/health` behind the access token if there is one, including the init call a front end takes everything on from, the event streams, the roster's, the lot's and the usage's, the models, the voice model's files, registering devices for notifications, and the files handed over: an upload streamed to disk and refused over 15 MB, and fetching one. |
+| `routes.swift` | The HTTP API, with every route but `/health` behind the device tokens, including the init call a front end takes everything on from, the event streams, the roster's, the lot's and the usage's, the models, the voice model's files, registering devices for notifications, and the files handed over: an upload streamed to disk and refused over 15 MB, and fetching one. |
 | `SessionHub.swift` | One session's event log, snapshot, and fan-out to its open streams, and `follow()`, its live events only, for the push notifier. |
 | `DeviceRegistry.swift` | The devices registered for push notifications, and the server's own id, kept in `devices.json`; devices not seen for 90 days are forgotten. See [Push notifications](#push-notifications). |
 | `PushNotifier.swift` | `PushNotifier`, which follows every session and sends each registered device a notification when a character finishes a job, forgetting the devices Apple says are gone, and `JobWatch`, which decides from a session's events when a job has ended and keeps its `JobRecord`: the task, the files changed, the commands, the helpers and when it started. |
@@ -1250,8 +1290,8 @@ The lot has a hub of its own, `LotHub`, which keeps what stands on the lot, look
 | `fetch-voice.sh` | Not in `Sources`: fetches the voice model into `ALIFE_VOICE_DIR`, on a Mac or on Linux. See [Voices](#voices). |
 | `Dockerfile` | Not in `Sources`: the server's image, built from the root of the checkout, with Swift, Node, Claude Code and git to run in. See [Run it on a server](#run-it-on-a-server). |
 | `docker-compose.yml` | Not in `Sources`: runs the image with its volumes, on `127.0.0.1:8080` only, with the settings in `.env`. |
-| `.env.example` | Not in `Sources`: the settings `.env` has for `docker-compose.yml`, above all your Claude token and the access token. |
-| `deploy/docker-entrypoint.sh` | Not in `Sources`: starts the server in its container, after warning if there is no access token, setting git up with your GitHub token, cloning the a\*life Engineer's checkout and copying the agents file, the first time. |
+| `.env.example` | Not in `Sources`: the settings `.env` has for `docker-compose.yml`, above all your Claude token. |
+| `deploy/docker-entrypoint.sh` | Not in `Sources`: starts the server in its container, or runs a command such as `add-device`, after setting git up with your GitHub token, cloning the a\*life Engineer's checkout and copying the agents file, the first time. |
 | `deploy/a-life-server.service` | Not in `Sources`: a systemd unit that runs the server as a user of its own, without Docker. See [Without Docker](#without-docker). |
 
 ## Tests
@@ -1270,7 +1310,7 @@ The tests start the server on a free local port with the dummy characters and dr
 
 `AgentsTests` check `GET /v1/agents`: every character in the sessions' order without its conversation, what each is for from the agents file (also on the session and in `GET /v1/init`), and a request waiting for you showing up. `PushCategoryTests` check the category of a notification: `alife.finished`, `alife.error`, and none for a kind the server doesn't know or the test notification.
 
-`AccessTokenTests` start the server with and without an access token: with one, every route (the event streams, a write and the voice model's files included) answers `401` with `WWW-Authenticate: Bearer` to a request without it or with a wrong one, and as ever with it, `/health` stays open and says whether a token is needed, and without one everything is open as before; and they read `ALIFE_TOKEN` and compare tokens.
+`DeviceTokenTests` start the server with the device tokens in a temporary state directory: with no devices every route (the event streams, the writes, the blueprints and the voice model's files included) answers `401` with `WWW-Authenticate: Bearer`, as it does to a request without a token or with a wrong one, its hash included, and as ever with one; `/health` stays open and says a token is needed; a device added while the server runs is let in at once, and one taken away is refused at once and its four kinds of event stream end, while another device's carries on. They check the file: only the token's hash kept, mode 600 even for a file that was readable by others, names that won't do and names that are taken, taking a device away, and a file that can't be read letting nobody in and keeping the server from starting; last use noted at most once a minute; SHA-256 and the constant-time comparison; what `add-device`, `list-devices` and `remove-device` say; and the server refusing to start while `ALIFE_TOKEN` is set.
 
 `LotTests` put buildings and beds on a temporary lot: what a file says and what it can leave out, kinds nobody knows, the Conservationist's foals, bears, polar bears, birds, unicorns, pegasuses and dinosaurs and how many fit in a bed, what keeps a file off the lot and what the server says about it, the older of two overlapping things staying, emptied files, the list and map in `lot.md`, the hub sending each change, the office and the lawn in the list and on the map, with the free tiles next to them, the construction worker and the keeper being told where the office is, the keeper being told about every animal the app draws, and a front end seeing a restaurant and an oak appear. `RemoveFromLotTests` take buildings and beds off a temporary lot with `remove-from-lot`, an emptied file too, only from the Builder's or the Conservationist's own folder and for no other character, refuse other folders, paths that climb out or into a folder below, links, a folder that is a link, files that aren't Markdown and files that aren't there, leaving everything as it was, and check that the construction worker and the keeper are told to use Bash for it and nothing else. `UploadTests` hand files both ways: a picture as a picture block and a path line, a PDF and a file alone as a path line only, plain text as ever without files, the folder given with `--add-dir` and the hand-back folder in the system prompt, what the character saves in `for-you` handed over as its own and moved, folders and files over 15 MB left where they are and the character told once, starting over and an agent leaving throwing the files away, names made safe, the sweep keeping only the conversations that carry on, and a character waiting for the usage limit carrying on with its files across a restart, through `continues.json` and through `configure`. `UploadRouteTests` run the routes with the dummies: an upload in the conversation only once it is sent, straight before the message, fetched as it was and not from another character, files sent alone, `413` over 15 MB with nothing kept and exactly 15 MB taken, `400` for an upload the conversation doesn't have, and starting over making the file `404`.
 

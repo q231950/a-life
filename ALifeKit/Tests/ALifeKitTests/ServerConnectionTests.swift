@@ -941,7 +941,7 @@ final class StubServer: URLProtocol, @unchecked Sendable {
         if method == "GET", url.path == "/health" {
             respond(200, body: #"{"status":"ok","token_required":\#(Self.requiredToken != nil)}"#)
         } else if let token = Self.requiredToken, authorization != "Bearer \(token)" {
-            respond(401, body: #"{"error":true,"reason":"This server needs its access token."}"#)
+            respond(401, body: #"{"error":true,"reason":"This server needs a device token."}"#)
         } else if method == "GET", url.path == "/v1/lot/events", !Self.hasLot {
             respond(404, body: #"{"error":true,"reason":"Not Found"}"#)
         } else if method == "GET", url.path == "/v1/usage/events", !Self.hasUsage {

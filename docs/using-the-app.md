@@ -84,9 +84,9 @@ What it needs:
 
 On a Mac, the text size goes from 80% to 200% of the usual, in steps, and the app remembers it between launches. It covers everything written in the app: the panels, the log, the settings, the rings in the panels at the top left, and the names floating over the characters and the buildings. The a\*life sign on top of the office keeps its size, as part of the building, and so does the writing on the whiteboards and screens in the rooms.
 
-## Access token
+## Device token
 
-If the server you connect to has an access token (`ALIFE_TOKEN`, see Access token in [a-life-server/README.md](../a-life-server/README.md)), paste it into **Settings**, under Access token. It is kept in the keychain, for that server only, and shared with the app's extensions through the keychain group `dev.neoneon.alife.shared` (the `keychain-access-groups` entitlement in `ALife.entitlements` and `ALife-macOS.entitlements`). Without one, Settings says that anyone on your tailnet can use the server.
+The server lets in only the devices it has a token for, each its own. Run `add-device <name>` on the server for this device, such as `add-device iphone` (see Device tokens in [a-life-server/README.md](../a-life-server/README.md)), and paste the token it prints into **Settings**, under Device token. It is kept in the keychain, for that server only, and shared with the app's extensions through the keychain group `dev.neoneon.alife.shared` (the `keychain-access-groups` entitlement in `ALife.entitlements` and `ALife-macOS.entitlements`). Until it is in, or if the server no longer knows it (when the device was taken away with `remove-device`), the app says the server needs a device token and opens Settings. A token saved before, when the server had one shared access token, stays where it was, but the server won't take it any more: paste the device's own token over it.
 
 ## The agents
 
@@ -128,7 +128,7 @@ Apple Intelligence is not needed: where it is on, the task's eight-word summary 
 
 The same action, **Send an Agent on a Task**, is in Shortcuts, in Spotlight on the Mac (⌘-Space, "send agent", tab, the character, tab, the task) and for the Action button. It returns the task, so a shortcut can carry on with it. **Open an Agent** opens a character's conversation, and **Find Agents** lists who is on the lot.
 
-- It goes through the server like the app does, from the address and the access token the app has (in the App Group `group.dev.neoneon.alife` and the keychain group `dev.neoneon.alife.shared`), so the server has to be set up in the app first. The task shows in the conversation as "You, through Siri", since Siri may have misheard you, and the character is told so.
+- It goes through the server like the app does, from the address and the device token the app has (in the App Group `group.dev.neoneon.alife` and the keychain group `dev.neoneon.alife.shared`), so the server has to be set up in the app first. The task shows in the conversation as "You, through Siri", since Siri may have misheard you, and the character is told so.
 - It only runs on a device that is unlocked: a locked iPhone asks you to unlock it first, and a HomePod can't run it at all.
 - It needs Tailscale on, as the app does. Without it Siri says it couldn't reach your a*life server, rather than waiting.
 - A character that waits for you to answer a request takes no task until you have: Siri says so.

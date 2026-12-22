@@ -3,9 +3,12 @@ import Foundation
 import Security
 #endif
 
-/// Where the server's access token is kept on this device. A token belongs
-/// to the server it is for, so each address has its own, and changing
-/// server asks for another. See Access token in a-life-server/README.md.
+/// Where this device's token for the server is kept: the device token made
+/// for it on the server with `add-device`. A token belongs to the server it
+/// is for, so each address has its own, and changing server asks for
+/// another. The types are still named after the one shared access token the
+/// server used to have, so the tokens stored then stay where they are. See
+/// Device tokens in a-life-server/README.md.
 public protocol AccessTokenStoring: Sendable {
     /// The token for the server at `server`, if there is one.
     func load(for server: URL) -> String?

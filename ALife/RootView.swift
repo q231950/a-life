@@ -57,10 +57,10 @@ struct RootView: View {
                 if server.phase == .needsServer { showSettings() }
             }
             .onChange(of: server.phase) { _, phase in
-                // Settings is where the access token goes, as the address does.
+                // Settings is where the device token goes, as the address does.
                 if phase == .needsToken { showSettings() }
             }
-            // Again for another server, or once its access token is in.
+            // Again for another server, or once its device token is in.
             .task(id: [server.serverURL?.absoluteString, server.accessToken]) {
                 voices.load(from: server.serverClient)
             }

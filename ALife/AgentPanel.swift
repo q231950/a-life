@@ -59,7 +59,7 @@ struct SessionStatusBar: View {
     private var statusText: String {
         switch server.phase {
         case .needsServer: return "Set a server to meet the characters"
-        case .needsToken: return "This server needs its access token. See Settings"
+        case .needsToken: return "This server needs a device token. See Settings"
         case .connecting: return "Connecting…"
         case .reconnecting(let reason): return "Reconnecting… \(reason)"
         case .disconnected: return "Disconnected"
