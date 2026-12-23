@@ -15,6 +15,7 @@ final class CastTests: XCTestCase {
           - id: painter
             name: Painter
             color: "#3366CC"
+            avatar: fang
             permission_mode: acceptEdits
             model: opus
             works_in: a-life
@@ -266,7 +267,7 @@ final class CastTests: XCTestCase {
             ),
             (
                 plumber.replacingOccurrences(of: "color:", with: "colour:"),
-                "agents.yaml: agents[1].colour isn't a field of an agent. The fields are id, name, color, permission_mode, model, works_in, project, changes_things, about, role and helper."
+                "agents.yaml: agents[1].colour isn't a field of an agent. The fields are id, name, color, avatar, permission_mode, model, works_in, project, changes_things, about, role and helper."
             ),
             (
                 plumber.replacingOccurrences(of: "model: sonnet", with: "model: sonnet-5"),
@@ -715,6 +716,7 @@ final class CastTests: XCTestCase {
                 id: "painter",
                 name: "Painter",
                 color: "#3366CC",
+                avatar: "fang",
                 changesThings: true,
                 permissionMode: "acceptEdits",
                 model: .opus,
@@ -737,6 +739,7 @@ final class CastTests: XCTestCase {
             """
         let painter = try XCTUnwrap(Cast.decode(yaml, from: "agents.yaml").first)
         XCTAssertNil(painter.color) // the front ends choose one
+        XCTAssertNil(painter.avatar) // the front ends show its colour and name
         XCTAssertEqual(painter.permissionMode, "default") // asks before every change
         XCTAssertNil(painter.model) // Claude Code's own default
         XCTAssertNil(painter.helper.model) // its character's
@@ -808,7 +811,7 @@ final class CastTests: XCTestCase {
             ),
             (
                 amended(replacing: "color:", with: "colour:"),
-                "agents.yaml: agents[0].colour isn't a field of an agent. The fields are id, name, color, permission_mode, model, works_in, project, changes_things, about, role and helper."
+                "agents.yaml: agents[0].colour isn't a field of an agent. The fields are id, name, color, avatar, permission_mode, model, works_in, project, changes_things, about, role and helper."
             ),
             (
                 amended(replacing: "model: opus", with: "model: claude-opus-5-5"),
@@ -829,6 +832,14 @@ final class CastTests: XCTestCase {
             (
                 amended(replacing: "\"#3366CC\"", with: "purple"),
                 "agents.yaml: agents[0].color should be a colour like \"#8050C8\", not \"purple\"."
+            ),
+            (
+                amended(replacing: "avatar: fang", with: "avatar:"),
+                "agents.yaml: agents[0].avatar is empty. Leave it out, or give it a value; one that starts with # needs quotes."
+            ),
+            (
+                amended(replacing: "avatar: fang", with: "avatar: \"  \""),
+                "agents.yaml: agents[0].avatar is empty. Leave it out, or give one of the avatars' ids, such as bolt."
             ),
             (
                 amended(replacing: "\"#3366CC\"", with: "#3366CC"),

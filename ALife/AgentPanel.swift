@@ -368,8 +368,9 @@ private struct CharacterPicker: View {
     }
 }
 
-/// One button per character, showing whether it is working or waiting for
-/// you, and whether it left you a missed call.
+/// One button per character, with its avatar if it wears one, showing
+/// whether it is working or waiting for you, and whether it left you a
+/// missed call.
 private struct CharacterButtons: View {
     @Environment(ServerConnection.self) private var server
     @Environment(\.narrator) private var narrator
@@ -386,6 +387,7 @@ private struct CharacterButtons: View {
                         Circle()
                             .fill(session.statusColor)
                             .frame(width: 8, height: 8)
+                        CharacterAvatar(session.avatar, size: 16)
                         Text(session.name)
                         if narrator?.callState(for: session.id).hasMissedCall == true {
                             Image(systemName: "phone.arrow.down.left.fill")
@@ -436,6 +438,7 @@ private struct CompactCharacterPicker: View {
                         Circle()
                             .fill(selected.statusColor)
                             .frame(width: 8, height: 8)
+                        CharacterAvatar(selected.avatar, size: 16)
                         Text(selected.name)
                             .lineLimit(1)
                         Image(systemName: "chevron.up.chevron.down")

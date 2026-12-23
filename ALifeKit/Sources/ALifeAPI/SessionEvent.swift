@@ -38,6 +38,10 @@ public enum SessionEvent: Equatable, Sendable {
     /// changed, such as in a front end's model picker. `nil` is Claude
     /// Code's own default.
     case modelChanged(ClaudeModel?, fileModel: ClaudeModel?)
+    /// The avatar the character wears, by its id, and the one the agents
+    /// file gives it, said at the start of each conversation and whenever
+    /// it is changed, such as in a front end's avatar picker. `nil` is none.
+    case avatarChanged(String?, fileAvatar: String?)
     /// A file was handed over: by you, straight before the message it went
     /// with, or by the character, as it saved it for you.
     case uploaded(Upload)
@@ -59,6 +63,7 @@ public enum SessionEvent: Equatable, Sendable {
         case .autoApproveChanged: return "session.auto_approve"
         case .contextChanged: return "session.context"
         case .modelChanged: return "session.model"
+        case .avatarChanged: return "session.avatar"
         case .uploaded: return "upload"
         case .unknown(let type): return type
         }
@@ -67,7 +72,7 @@ public enum SessionEvent: Equatable, Sendable {
 
 extension SessionEvent: Codable {
     enum CodingKeys: String, CodingKey {
-        case type, status, activity, message, approval, subagent, outcome, context, model, upload
+        case type, status, activity, message, approval, subagent, outcome, context, model, avatar, upload
         case toolUse = "tool_use"
         case conversationID = "conversation_id"
         case stopReason = "stop_reason"
@@ -76,6 +81,7 @@ extension SessionEvent: Codable {
         case autoApprove = "auto_approve"
         case resumesAt = "resumes_at"
         case fileModel = "file_model"
+        case fileAvatar = "file_avatar"
     }
 
     public init(from decoder: Decoder) throws {
@@ -118,6 +124,11 @@ extension SessionEvent: Codable {
                 (try? container.decodeIfPresent(ClaudeModel.self, forKey: .model)) ?? nil,
                 fileModel: (try? container.decodeIfPresent(ClaudeModel.self, forKey: .fileModel)) ?? nil
             )
+        case "session.avatar":
+            self = .avatarChanged(
+                try container.decodeIfPresent(String.self, forKey: .avatar),
+                fileAvatar: try container.decodeIfPresent(String.self, forKey: .fileAvatar)
+            )
         case "upload":
             self = .uploaded(try container.decode(Upload.self, forKey: .upload))
         default:
@@ -157,6 +168,9 @@ extension SessionEvent: Codable {
         case .modelChanged(let model, let fileModel):
             try container.encode(model, forKey: .model)
             try container.encode(fileModel, forKey: .fileModel)
+        case .avatarChanged(let avatar, let fileAvatar):
+            try container.encode(avatar, forKey: .avatar)
+            try container.encode(fileAvatar, forKey: .fileAvatar)
         case .uploaded(let upload):
             try container.encode(upload, forKey: .upload)
         case .unknown:
@@ -255,6 +269,14 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
     /// The model the agents file gives the character, which the model
     /// picker can go back to. `nil` if it gives none.
     public var fileModel: ClaudeModel?
+    /// The avatar the character wears, by its id (see `Avatar`): the agents
+    /// file's, unless it was changed in a front end. `nil` if it wears
+    /// none, and from servers from before characters had avatars; a front
+    /// end then shows what it showed before.
+    public var avatar: String?
+    /// The avatar the agents file gives the character, which the avatar
+    /// picker can go back to. `nil` if it gives none.
+    public var fileAvatar: String?
     /// Sequence number of the last event applied.
     public var lastSeq = 0
 
@@ -269,13 +291,16 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
         switch envelope.event {
         case .conversationStarted(let conversationID):
             // Auto approve goes too. A server that keeps it on across the
-            // new conversation says so again straight after. The model is
-            // the character's, not the conversation's, so it stays.
-            let (model, fileModel) = (model, fileModel)
+            // new conversation says so again straight after. The model and
+            // the avatar are the character's, not the conversation's, so
+            // they stay.
+            let (model, fileModel, avatar, fileAvatar) = (model, fileModel, avatar, fileAvatar)
             self = SessionState(id: id, name: name, color: color, about: about)
             self.conversationID = conversationID
             self.model = model
             self.fileModel = fileModel
+            self.avatar = avatar
+            self.fileAvatar = fileAvatar
             status = .idle
         case .statusChanged(let status, let stopReason, let resumesAt):
             self.status = status
@@ -330,6 +355,9 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
         case .modelChanged(let model, let fileModel):
             self.model = model
             self.fileModel = fileModel
+        case .avatarChanged(let avatar, let fileAvatar):
+            self.avatar = avatar
+            self.fileAvatar = fileAvatar
         case .uploaded(let upload):
             let entry = ConversationEntry.upload(upload)
             if !conversation.contains(where: { $0.id == entry.id }) {
@@ -342,8 +370,9 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, color, about, status, activity, messages, approvals, conversation, subagents, context, model
+        case id, name, color, about, status, activity, messages, approvals, conversation, subagents, context, model, avatar
         case fileModel = "file_model"
+        case fileAvatar = "file_avatar"
         case autoApprove = "auto_approve"
         case conversationID = "conversation_id"
         case stopReason = "stop_reason"
@@ -389,6 +418,9 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
         // doesn't know is as good as none.
         model = (try? container.decodeIfPresent(ClaudeModel.self, forKey: .model)) ?? nil
         fileModel = (try? container.decodeIfPresent(ClaudeModel.self, forKey: .fileModel)) ?? nil
+        // Nor from before characters had avatars.
+        avatar = try container.decodeIfPresent(String.self, forKey: .avatar)
+        fileAvatar = try container.decodeIfPresent(String.self, forKey: .fileAvatar)
         lastSeq = try container.decode(Int.self, forKey: .lastSeq)
     }
 
@@ -412,6 +444,8 @@ public struct SessionState: Codable, Equatable, Identifiable, Sendable {
         try container.encodeIfPresent(context, forKey: .context)
         try container.encodeIfPresent(model, forKey: .model)
         try container.encodeIfPresent(fileModel, forKey: .fileModel)
+        try container.encodeIfPresent(avatar, forKey: .avatar)
+        try container.encodeIfPresent(fileAvatar, forKey: .fileAvatar)
         try container.encode(lastSeq, forKey: .lastSeq)
     }
 }

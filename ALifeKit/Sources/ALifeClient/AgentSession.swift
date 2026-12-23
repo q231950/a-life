@@ -69,6 +69,13 @@ public final class AgentSession: SetsIfChanged {
     /// The model the agents file gives the character, which the picker can
     /// go back to.
     public private(set) var fileModel: ClaudeModel?
+    /// The avatar the character wears, by its id, or `nil` for none. Look
+    /// it up with `ServerConnection.avatar(_:)`: an id that isn't among the
+    /// avatars the server sent is as good as none.
+    public private(set) var avatar: String?
+    /// The avatar the agents file gives the character, which the picker can
+    /// go back to.
+    public private(set) var fileAvatar: String?
     /// The helpers the character has sent off in this conversation, out and
     /// back, with what each was sent to do.
     public let helpers: HelperRoster
@@ -144,6 +151,8 @@ public final class AgentSession: SetsIfChanged {
         context = state.context
         model = state.model
         fileModel = state.fileModel
+        avatar = state.avatar
+        fileAvatar = state.fileAvatar
         helpers = HelperRoster()
         helpers.rebuild(from: state)
     }
@@ -260,6 +269,20 @@ public final class AgentSession: SetsIfChanged {
         }
     }
 
+    /// Changes the avatar the character wears, for every front end, by its
+    /// id. `nil` goes back to the agents file's. The picker shows the change
+    /// straight away, and goes back if the server says no.
+    public func setAvatar(_ avatar: String?) async {
+        let was = state.avatar
+        state.avatar = avatar ?? state.fileAvatar
+        stateChanged()
+        await perform { try await $0.setAvatar(avatar, in: self.id) }
+        if lastError != nil {
+            state.avatar = was
+            stateChanged()
+        }
+    }
+
     /// Ends the conversation and starts an empty one, for every front end.
     public func startOver() async {
         await perform { try await $0.startOver(self.id) }
@@ -368,6 +391,8 @@ public final class AgentSession: SetsIfChanged {
         setIfChanged(\.context, state.context)
         setIfChanged(\.model, state.model)
         setIfChanged(\.fileModel, state.fileModel)
+        setIfChanged(\.avatar, state.avatar)
+        setIfChanged(\.fileAvatar, state.fileAvatar)
         connection?.sessionsChanged()
     }
 

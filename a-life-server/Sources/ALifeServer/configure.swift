@@ -338,6 +338,16 @@ func configure(
         await models.ask(claudeCode, logger: app.logger)
     }
 
+    // The avatars chosen in the app, which outlast a restart as the models
+    // do; the dummies' aren't kept. And the avatars themselves, which the
+    // front ends draw as they are, so they had better be right.
+    var avatarChoicesFile: URL?
+    if case .claudeCode = players { avatarChoicesFile = stateDirectory?.appendingPathComponent("avatars.json") }
+    let avatarChoices = AvatarChoices(file: avatarChoicesFile, logger: app.logger)
+    for problem in AvatarCatalogue.problems() {
+        app.logger.error("The server's avatars aren't right, and the front ends may not draw them: \(problem)")
+    }
+
     /// Makes the session of `character`: its hub, and what plays it. One
     /// that joins the lot while the server runs gets prepared first, as the
     /// ones there at the start were (`Players.prepare`).
@@ -346,7 +356,17 @@ func configure(
         if model != character.model, let model {
             app.logger.notice("\(character.name) runs on \(model.rawValue), as chosen in the app, rather than the agents file's \(character.model?.rawValue ?? "default")")
         }
-        let hub = SessionHub(id: character.id, name: character.name, color: character.color, about: character.about, model: model, fileModel: character.model)
+        // An avatar the server doesn't have is as good as none.
+        var fileAvatar = character.avatar
+        if let id = fileAvatar, AvatarCatalogue.avatar(id) == nil {
+            app.logger.warning("The agents file gives \(character.name) the avatar \"\(id)\", which the server doesn't have, so it is ignored. The avatars are \(AvatarCatalogue.ids).")
+            fileAvatar = nil
+        }
+        let avatar = await avatarChoices.avatar(for: character.id, fileAvatar: fileAvatar)
+        let hub = SessionHub(
+            id: character.id, name: character.name, color: character.color, about: character.about, model: model, fileModel: character.model,
+            avatar: avatar, fileAvatar: fileAvatar
+        )
         // The one place that chooses what plays each character.
         let backend: any SessionBackend
         switch players {
@@ -409,7 +429,10 @@ func configure(
     }
 
     app.lifecycle.use(EndSessionsOnShutdown(team: team, lot: lot, usage: usage, push: push, deviceTokens: deviceTokens))
-    routes(app, team: team, lot: lot, usage: usage, models: models, voice: voiceDirectory, push: push, uploads: uploads, deviceTokens: deviceTokens)
+    routes(
+        app, team: team, lot: lot, usage: usage, models: models, avatars: avatarChoices, voice: voiceDirectory, push: push, uploads: uploads,
+        deviceTokens: deviceTokens
+    )
 }
 
 /// The cast: the built-in agents, the agents file's (see `Cast.file(in:)`)

@@ -95,7 +95,7 @@ struct MinimalMoreMenu: View {
             ConfigurationView(session: session)
         }
         .sheet(isPresented: $showsAvatars) {
-            AvatarPickerView(agentName: session.name)
+            AvatarPickerView(session: session)
         }
     }
 }

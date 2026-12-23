@@ -8,17 +8,18 @@ import Foundation
 @MainActor
 public enum FakeServer {
     /// A live connection to no server, with `sessions` in it, each as its
-    /// own `AgentSession`.
+    /// own `AgentSession`, and `avatars` to draw and pick from.
     public static func connection(
         with sessions: [SessionState] = SampleCharacters.all,
-        usage: Usage = Usage()
+        usage: Usage = Usage(),
+        avatars: [Avatar] = SampleAvatars.all
     ) -> ServerConnection {
         let server = ServerConnection(
             serverURLStore: InMemoryServerURLStore(),
             accessTokenStore: InMemoryAccessTokenStore(),
             logSeenStore: InMemoryLogSeenStore()
         )
-        server.show(sessions, usage: usage)
+        server.show(sessions, usage: usage, avatars: avatars)
         return server
     }
 

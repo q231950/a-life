@@ -1,14 +1,14 @@
 import ALifeClient
 import SwiftUI
 
-/// A `PixelAvatar` drawn as crisp squares, one for each inked pixel, in the
+/// An `Avatar` drawn as crisp squares, one for each inked pixel, in the
 /// foreground style on a clear background, as big as fits and in the
 /// middle. Its pixels are whole points where there's room, and never
 /// smoothed, so it scales up cleanly.
 public struct PixelAvatarView: View {
-    let avatar: PixelAvatar
+    let avatar: Avatar
 
-    public init(_ avatar: PixelAvatar) {
+    public init(_ avatar: Avatar) {
         self.avatar = avatar
     }
 
@@ -40,49 +40,107 @@ public struct PixelAvatarView: View {
     }
 }
 
-/// Every avatar a character could wear, the robots and then the monsters,
-/// to look through and pick one for `agentName`. Picking one only marks it
-/// here: nothing is kept, and the character doesn't wear it yet. Both
-/// interfaces open it from the More menu, as a sheet.
+/// A character's avatar, by its id, as the server sent it, in the
+/// foreground style; or `fallback`, what the front end showed before there
+/// were avatars, such as its shirt's dot, if it wears none or the server
+/// hasn't sent that one.
+public struct CharacterAvatar<Fallback: View>: View {
+    @Environment(ServerConnection.self) private var server
+    let avatarID: String?
+    let size: CGFloat?
+    let fallback: Fallback
+
+    /// The avatar `avatarID`, such as an `AgentSession`'s `avatar`, `size`
+    /// points across and down, or as big as fits for `nil`; or `fallback`
+    /// without one, as it is.
+    public init(_ avatarID: String?, size: CGFloat? = nil, @ViewBuilder fallback: () -> Fallback) {
+        self.avatarID = avatarID
+        self.size = size
+        self.fallback = fallback()
+    }
+
+    public var body: some View {
+        if let avatar = server.avatar(avatarID) {
+            PixelAvatarView(avatar)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true) // the character's name says who it is
+        } else {
+            fallback
+        }
+    }
+}
+
+extension CharacterAvatar where Fallback == EmptyView {
+    /// The avatar `avatarID`, `size` points across and down, or nothing at
+    /// all, taking no room, without one.
+    public init(_ avatarID: String?, size: CGFloat? = nil) {
+        self.init(avatarID, size: size) { EmptyView() }
+    }
+}
+
+/// Every avatar the server has, the robots and then the monsters, with the
+/// one the character wears marked. Picking one puts it on the character at
+/// once, for every front end, and the server keeps it; it can go back to
+/// the agents file's. Both interfaces open it from the More menu, as a
+/// sheet.
 public struct AvatarPickerView: View {
     @Environment(\.dismiss) private var dismiss
-    let agentName: String
-    /// The avatar picked, by name, while the sheet is open.
-    @State private var picked: PixelAvatar.ID?
+    @Environment(ServerConnection.self) private var server
+    let session: AgentSession
 
-    /// The avatars, for the character called `agentName`.
-    public init(agentName: String) {
-        self.agentName = agentName
+    /// The avatars, for `session`'s character to wear.
+    public init(session: AgentSession) {
+        self.session = session
     }
 
     public var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 12)], spacing: 12) {
-                    ForEach(PixelAvatar.Kind.allCases, id: \.self) { kind in
-                        Section {
-                            ForEach(PixelAvatar.all(kind)) { avatar in
-                                AvatarCell(avatar: avatar, isPicked: picked == avatar.id) {
-                                    picked = avatar.id
+                if server.avatars.isEmpty {
+                    Text("The server hasn't sent any avatars. It may be from before there were any.")
+                        .scaledFont(.body)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 12)], spacing: 12) {
+                        ForEach(Avatar.Kind.allCases, id: \.self) { kind in
+                            let avatars = server.avatars.filter { $0.kind == kind }
+                            if !avatars.isEmpty {
+                                Section {
+                                    ForEach(avatars) { avatar in
+                                        AvatarCell(avatar: avatar, isPicked: session.avatar == avatar.id) {
+                                            Task { await session.setAvatar(avatar.id) }
+                                        }
+                                    }
+                                } header: {
+                                    Text(kind.title)
+                                        .scaledFont(.headline)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.top, 8)
                                 }
                             }
-                        } header: {
-                            Text(kind.title)
-                                .scaledFont(.headline)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.top, 8)
                         }
                     }
-                }
-                .padding()
+                    .padding()
+                    .disabled(server.phase != .live)
 
-                Text("Just to look at for now: \(agentName) won't wear the one you pick yet.")
-                    .scaledFont(.footnote)
-                    .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 8) {
+                        if session.avatar != session.fileAvatar {
+                            Button(backTitle) {
+                                Task { await session.setAvatar(nil) }
+                            }
+                            .disabled(server.phase != .live)
+                        }
+                        Text("\(session.name) wears the one you pick on every device.")
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding([.horizontal, .bottom])
+                }
             }
-            .navigationTitle("Avatar for \(agentName)")
+            .navigationTitle("Avatar for \(session.name)")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -97,12 +155,20 @@ public struct AvatarPickerView: View {
         .frame(minWidth: 520, minHeight: 480)
         #endif
     }
+
+    /// Going back to the agents file's avatar, or to none if it gives none.
+    private var backTitle: String {
+        if let name = server.avatar(session.fileAvatar)?.name {
+            return "Back to the agents file's, \(name)"
+        }
+        return "Wear none"
+    }
 }
 
 /// One avatar in the picker, with its name under it, marked in the accent
-/// colour while it is the one picked.
+/// colour while it is the one the character wears.
 private struct AvatarCell: View {
-    let avatar: PixelAvatar
+    let avatar: Avatar
     let isPicked: Bool
     let pick: () -> Void
 

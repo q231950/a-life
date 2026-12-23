@@ -5,7 +5,9 @@ import SwiftUI
 /// The conversation's title, the character's name, with a subtitle under
 /// it (`MinimalConversationSubtitle`): the Mac's `navigationSubtitle`, and
 /// on an iPhone and an iPad a second line in the middle of the navigation
-/// bar.
+/// bar. The character's avatar, if it wears one, is beside the name: on a
+/// Mac at the start of the toolbar, and on an iPhone and an iPad in front
+/// of it.
 struct MinimalConversationTitle: ViewModifier {
     @Environment(ServerConnection.self) private var server
     let session: AgentSession
@@ -15,17 +17,27 @@ struct MinimalConversationTitle: ViewModifier {
         content
             .navigationTitle(session.name)
             .navigationSubtitle(MinimalConversationSubtitle.line(for: session, among: server.models))
+            .toolbar {
+                if server.avatar(session.avatar) != nil {
+                    ToolbarItem(placement: .navigation) {
+                        CharacterAvatar(session.avatar, size: 22)
+                    }
+                }
+            }
         #else
         content
             .navigationTitle(session.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
-                        Text(session.name)
-                            .scaledFont(.headline)
-                        MinimalConversationSubtitle(session: session)
-                            .scaledFont(.caption)
+                    HStack(spacing: 8) {
+                        CharacterAvatar(session.avatar, size: 28)
+                        VStack(spacing: 0) {
+                            Text(session.name)
+                                .scaledFont(.headline)
+                            MinimalConversationSubtitle(session: session)
+                                .scaledFont(.caption)
+                        }
                     }
                     .accessibilityElement(children: .combine)
                 }

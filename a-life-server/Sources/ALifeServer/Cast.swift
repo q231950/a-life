@@ -13,6 +13,12 @@ struct Character: Equatable, Sendable {
     /// The character's colour, as `#RRGGBB`: its shirt on the lot, which its
     /// helpers wear too. `nil` leaves it to the front ends.
     let color: String?
+    /// The id of the avatar the character wears to begin with, such as
+    /// `bolt` (see `AvatarCatalogue`), unless it is changed in a front end's
+    /// avatar picker. `nil` for none, which leaves the front ends showing
+    /// its colour and name. One the server doesn't have is ignored, with a
+    /// warning, when the server starts.
+    var avatar: String? = nil
     /// Whether the character changes things, and so asks before it does.
     /// The dummy picks its script by this.
     let changesThings: Bool
@@ -719,7 +725,7 @@ private struct AgentEntry: Decodable {
     let character: Character
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, color
+        case id, name, color, avatar
         case permissionMode = "permission_mode"
         case model
         case worksIn = "works_in"
@@ -743,6 +749,13 @@ private struct AgentEntry: Decodable {
         let color = try container.optional(String.self, .color)
         if let color, !Self.isColor(color) {
             throw FieldError(container.codingPath + [CodingKeys.color], "should be a colour like \"#8050C8\", not \"\(color)\".")
+        }
+
+        // Checked against the avatars when the server starts, not here, so
+        // an agents file stays good if the server has one avatar fewer.
+        let avatar = try container.optional(String.self, .avatar)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if avatar?.isEmpty == true {
+            throw FieldError(container.codingPath + [CodingKeys.avatar], "is empty. Leave it out, or give one of the avatars' ids, such as bolt.")
         }
 
         let permissionMode = try container.optional(String.self, .permissionMode) ?? "default"
@@ -784,6 +797,7 @@ private struct AgentEntry: Decodable {
             id: id,
             name: try container.text(.name),
             color: color,
+            avatar: avatar,
             changesThings: try container.optional(Bool.self, .changesThings) ?? false,
             permissionMode: permissionMode,
             model: model,

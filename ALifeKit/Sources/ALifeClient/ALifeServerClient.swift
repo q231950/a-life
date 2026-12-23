@@ -147,6 +147,20 @@ public struct ALifeServerClient: Sendable {
         return try JSONDecoder().decode([Lossy<ModelOption>].self, from: data).compactMap(\.value)
     }
 
+    /// Every avatar a character can wear, as the server keeps them, for the
+    /// front end to draw itself. Ones this version can't read, such as of
+    /// a kind it doesn't know, are left out.
+    public func avatars() async throws -> [Avatar] {
+        let data = try await send("GET", "/v1/avatars")
+        return try JSONDecoder().decode([Lossy<Avatar>].self, from: data).compactMap(\.value)
+    }
+
+    /// Changes the avatar a session's character wears, for every front end,
+    /// by its id: `nil` goes back to the one the agents file gives it.
+    public func setAvatar(_ avatar: String?, in sessionID: String) async throws {
+        try await send("PUT", path(sessionID, "avatar"), body: AvatarChoiceRequest(avatar: avatar))
+    }
+
     /// Ends a session's conversation and starts an empty one.
     public func startOver(_ sessionID: String) async throws {
         try await send("POST", path(sessionID, "reset"))

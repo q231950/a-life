@@ -1,94 +1,68 @@
+import ALifeAPI
 import Foundation
 
-/// A little picture a character could wear as its face: a robot or a
-/// monster in black-and-white pixel art, one ink on a clear background, so
-/// it is as clear on an e-ink or OLED screen, such as the Light Phone's, as
-/// it is in the app. Each is a square grid of `side` by `side` pixels,
-/// written as rows of `ink` and `blank`, top to bottom, so any front end
-/// can draw it at any size, as crisp squares.
+/// The avatars a character can wear: eight robots and eight monsters, each
+/// a 12 by 12 grid of ink and blank. The server keeps them, and they are
+/// kept here only: `GET /v1/avatars` hands them to every front end, which
+/// draws them itself, so there's no copy anywhere else to drift.
 ///
-/// For now there's only the gallery of them to look through: a character
-/// doesn't wear one yet, and picking one keeps it nowhere.
-public struct PixelAvatar: Identifiable, Hashable, Sendable {
-    /// Whether it is a robot or a monster.
-    public enum Kind: String, CaseIterable, Sendable {
-        case robot
-        case monster
-
-        /// What a group of them is called: "Robots", "Monsters".
-        public var title: String {
-            switch self {
-            case .robot: "Robots"
-            case .monster: "Monsters"
-            }
-        }
-    }
-
-    /// One inked pixel, `x` from the left and `y` from the top.
-    public struct Pixel: Hashable, Sendable {
-        public let x: Int
-        public let y: Int
-
-        public init(x: Int, y: Int) {
-            self.x = x
-            self.y = y
-        }
-    }
-
-    /// Its name, short and its own: "Bolt", "Fang".
-    public let name: String
-    public let kind: Kind
-    /// The grid, top row first, each row `side` pixels of `ink` and `blank`.
-    public let rows: [String]
-
-    public var id: String { name }
-
-    /// How many pixels each avatar is across and down.
-    public static let side = 12
-    /// A pixel with ink in it.
-    public static let ink: Character = "#"
-    /// A clear pixel.
-    public static let blank: Character = "."
-
-    public init(name: String, kind: Kind, rows: [String]) {
-        self.name = name
-        self.kind = kind
-        self.rows = rows
-    }
-
-    /// How many pixels across it is: its longest row.
-    public var width: Int { rows.map(\.count).max() ?? 0 }
-    /// How many pixels down it is.
-    public var height: Int { rows.count }
-
-    /// Every pixel with ink in it, row by row.
-    public var pixels: [Pixel] {
-        rows.enumerated().flatMap { y, row in
-            row.enumerated().compactMap { x, character in
-                character == Self.ink ? Pixel(x: x, y: y) : nil
-            }
-        }
-    }
-
+/// A character wears one by its id, which never changes: the agents file's
+/// `avatar` and the avatar picker name it by that. An id the catalogue
+/// doesn't have is ignored, with a warning in the log.
+enum AvatarCatalogue {
     /// Every avatar, the robots first and then the monsters.
-    public static let all: [PixelAvatar] = robots + monsters
+    static let all: [Avatar] = robots + monsters
 
-    /// The avatars of one kind, in the order they are shown.
-    public static func all(_ kind: Kind) -> [PixelAvatar] {
-        all.filter { $0.kind == kind }
+    /// The avatar with `id`, if there is one.
+    static func avatar(_ id: String) -> Avatar? {
+        all.first { $0.id == id }
     }
 
-    /// The avatar called `name`, whatever its case, if there is one.
-    public static func named(_ name: String) -> PixelAvatar? {
-        all.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    /// Every avatar's id, in order, to say which there are.
+    static var ids: String {
+        all.map(\.id).joined(separator: ", ")
+    }
+
+    /// What is wrong with `avatars`, if anything, as the front ends would
+    /// find it: an id that isn't short and lowercase, or that two share; a
+    /// blank name; or a grid that isn't `Avatar.side` rows of `Avatar.side`
+    /// pixels of ink and blank. Empty when they are all right.
+    static func problems(in avatars: [Avatar] = AvatarCatalogue.all) -> [String] {
+        var problems: [String] = []
+        var seen: Set<String> = []
+        let allowed: Set<Swift.Character> = [Avatar.ink, Avatar.blank]
+        for avatar in avatars {
+            let isSlug = !avatar.id.isEmpty && avatar.id.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
+            if !isSlug {
+                problems.append("\"\(avatar.id)\" isn't an avatar's id: it has only lowercase letters, digits and hyphens.")
+            }
+            if !seen.insert(avatar.id).inserted {
+                problems.append("\"\(avatar.id)\" is the id of two avatars.")
+            }
+            if avatar.name.trimmingCharacters(in: .whitespaces).isEmpty {
+                problems.append("\(avatar.id) has no name.")
+            }
+            if avatar.rows.count != Avatar.side {
+                problems.append("\(avatar.id) has \(avatar.rows.count) rows, not \(Avatar.side).")
+            }
+            for (y, row) in avatar.rows.enumerated() {
+                if row.count != Avatar.side {
+                    problems.append("\(avatar.id)'s row \(y) is \(row.count) pixels wide, not \(Avatar.side).")
+                }
+                if !Set(row).isSubset(of: allowed) {
+                    problems.append("\(avatar.id)'s row \(y) has more than \(Avatar.ink) and \(Avatar.blank) in it.")
+                }
+            }
+        }
+        return problems
     }
 }
 
-extension PixelAvatar {
+extension AvatarCatalogue {
     /// The robots: antennas, square heads, visors and bolts.
-    public static let robots: [PixelAvatar] = [
+    static let robots: [Avatar] = [
         // A ball on its antenna, square eyes and bolts for ears.
-        PixelAvatar(name: "Bolt", kind: .robot, rows: [
+        Avatar(id: "bolt", name: "Bolt", kind: .robot, rows: [
             "....####....",
             "....####....",
             ".....##.....",
@@ -103,7 +77,7 @@ extension PixelAvatar {
             "....####....",
         ]),
         // A crown of cogs, round eyes and a neck on a plate.
-        PixelAvatar(name: "Gearhead", kind: .robot, rows: [
+        Avatar(id: "gearhead", name: "Gearhead", kind: .robot, rows: [
             ".#..#..#..#.",
             "############",
             "#..........#",
@@ -118,7 +92,7 @@ extension PixelAvatar {
             "..########..",
         ]),
         // A domed helmet with a slit of a visor.
-        PixelAvatar(name: "Sentry", kind: .robot, rows: [
+        Avatar(id: "sentry", name: "Sentry", kind: .robot, rows: [
             "...######...",
             ".##......##.",
             "#..........#",
@@ -133,7 +107,7 @@ extension PixelAvatar {
             "...##..##...",
         ]),
         // A telly of a head with two aerials, winking.
-        PixelAvatar(name: "Blinky", kind: .robot, rows: [
+        Avatar(id: "blinky", name: "Blinky", kind: .robot, rows: [
             "#..........#",
             ".#........#.",
             "..#......#..",
@@ -148,7 +122,7 @@ extension PixelAvatar {
             "############",
         ]),
         // Riveted at the corners, with a grille for a mouth.
-        PixelAvatar(name: "Rivet", kind: .robot, rows: [
+        Avatar(id: "rivet", name: "Rivet", kind: .robot, rows: [
             "############",
             "#.#......#.#",
             "#..........#",
@@ -163,7 +137,7 @@ extension PixelAvatar {
             "..##....##..",
         ]),
         // A funnel for a hat and a nose like a rivet.
-        PixelAvatar(name: "Tin", kind: .robot, rows: [
+        Avatar(id: "tin", name: "Tin", kind: .robot, rows: [
             ".....##.....",
             "....####....",
             "...######...",
@@ -178,7 +152,7 @@ extension PixelAvatar {
             "....####....",
         ]),
         // Two zigzags of antenna and a zigzag of a grin.
-        PixelAvatar(name: "Sparky", kind: .robot, rows: [
+        Avatar(id: "sparky", name: "Sparky", kind: .robot, rows: [
             ".#........#.",
             "..#......#..",
             ".#........#.",
@@ -193,7 +167,7 @@ extension PixelAvatar {
             "############",
         ]),
         // A little one on tracks, with a camera for an eye.
-        PixelAvatar(name: "Chip", kind: .robot, rows: [
+        Avatar(id: "chip", name: "Chip", kind: .robot, rows: [
             "....####....",
             "...#....#...",
             "...#.##.#...",
@@ -210,9 +184,9 @@ extension PixelAvatar {
     ]
 
     /// The monsters: horns, tentacles, one eye and teeth.
-    public static let monsters: [PixelAvatar] = [
+    static let monsters: [Avatar] = [
         // Pointed ears and two fangs.
-        PixelAvatar(name: "Fang", kind: .monster, rows: [
+        Avatar(id: "fang", name: "Fang", kind: .monster, rows: [
             "#..........#",
             "##........##",
             ".##########.",
@@ -227,7 +201,7 @@ extension PixelAvatar {
             "...#....#...",
         ]),
         // A round grub with feelers and a big grin.
-        PixelAvatar(name: "Grub", kind: .monster, rows: [
+        Avatar(id: "grub", name: "Grub", kind: .monster, rows: [
             "..#......#..",
             "...#....#...",
             "...######...",
@@ -242,7 +216,7 @@ extension PixelAvatar {
             "..########..",
         ]),
         // One great eye.
-        PixelAvatar(name: "Peeper", kind: .monster, rows: [
+        Avatar(id: "peeper", name: "Peeper", kind: .monster, rows: [
             "...######...",
             "..#......#..",
             ".#..####..#.",
@@ -257,7 +231,7 @@ extension PixelAvatar {
             "..########..",
         ]),
         // All ink, with tentacles curling underneath.
-        PixelAvatar(name: "Inky", kind: .monster, rows: [
+        Avatar(id: "inky", name: "Inky", kind: .monster, rows: [
             "...######...",
             "..########..",
             ".##########.",
@@ -272,7 +246,7 @@ extension PixelAvatar {
             "#..#....#..#",
         ]),
         // A dripping blob of slime.
-        PixelAvatar(name: "Gloop", kind: .monster, rows: [
+        Avatar(id: "gloop", name: "Gloop", kind: .monster, rows: [
             "....####....",
             "..########..",
             ".##########.",
@@ -287,7 +261,7 @@ extension PixelAvatar {
             "....#.......",
         ]),
         // Horns, a frown and tusks.
-        PixelAvatar(name: "Grumble", kind: .monster, rows: [
+        Avatar(id: "grumble", name: "Grumble", kind: .monster, rows: [
             ".#........#.",
             ".##......##.",
             "..########..",
@@ -302,7 +276,7 @@ extension PixelAvatar {
             "..########..",
         ]),
         // Spikes all round and a jagged mouth.
-        PixelAvatar(name: "Spike", kind: .monster, rows: [
+        Avatar(id: "spike", name: "Spike", kind: .monster, rows: [
             ".#...##...#.",
             "..#.####.#..",
             "..########..",
@@ -317,7 +291,7 @@ extension PixelAvatar {
             "..#.#..#.#..",
         ]),
         // A ghost with a wavy hem, saying "Oo".
-        PixelAvatar(name: "Boo", kind: .monster, rows: [
+        Avatar(id: "boo", name: "Boo", kind: .monster, rows: [
             "...######...",
             "..#......#..",
             ".#........#.",

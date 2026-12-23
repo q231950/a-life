@@ -87,12 +87,29 @@ private func sample(_ state: SessionState, on server: ServerConnection) -> Agent
 }
 
 #Preview("Avatars") {
-    AvatarPickerView(agentName: "Builder")
+    let server = FakeServer.connection()
+    AvatarPickerView(session: sample(SampleCharacters.waitingForYou, on: server))
+        .environment(server)
 }
 
-#Preview("Every avatar, big", traits: .sizeThatFitsLayout) {
+/// `state`, wearing the avatar `avatar`.
+private func wearing(_ avatar: String, _ state: SessionState) -> SessionState {
+    var state = state
+    state.avatar = avatar
+    return state
+}
+
+#Preview("Conversation, wearing an avatar") {
+    let builder = wearing("bolt", SampleCharacters.waitingForYou)
+    let server = FakeServer.connection(with: [builder])
+    ConversationView(session: sample(builder, on: server), historyMaxHeight: 300)
+        .environment(server)
+        .padding()
+}
+
+#Preview("Every sample avatar, big", traits: .sizeThatFitsLayout) {
     LazyVGrid(columns: Array(repeating: GridItem(.fixed(96)), count: 4)) {
-        ForEach(PixelAvatar.all) { avatar in
+        ForEach(SampleAvatars.all) { avatar in
             PixelAvatarView(avatar)
                 .frame(width: 96, height: 96)
         }

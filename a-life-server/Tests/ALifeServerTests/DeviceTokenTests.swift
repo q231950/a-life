@@ -142,6 +142,8 @@ final class DeviceTokenTests: XCTestCase {
         ("POST", "v1/sessions/builder/reset", nil),
         ("PUT", "v1/sessions/builder/model", #"{"model":null}"#),
         ("GET", "v1/models", nil),
+        ("PUT", "v1/sessions/builder/avatar", #"{"avatar":null}"#),
+        ("GET", "v1/avatars", nil),
         ("GET", "v1/lot", nil),
         ("GET", "v1/lot/events", nil),
         ("POST", "v1/lot/blueprints", #"{"kind":"shed","area":{"x":2,"y":2,"width":2,"depth":2}}"#),
@@ -208,6 +210,8 @@ final class DeviceTokenTests: XCTestCase {
                 "v1/sessions/builder/messages", method: "POST", authorization: authorization, base: base, body: #"{"text":"Hello"}"#
             )
             XCTAssertEqual(sent.statusCode, 202)
+            let (_, avatars) = try await request("v1/avatars", authorization: authorization, base: base)
+            XCTAssertEqual(avatars.statusCode, 200)
         }
     }
 

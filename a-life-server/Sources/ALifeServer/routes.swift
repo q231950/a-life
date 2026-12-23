@@ -12,6 +12,7 @@ extension SentMessage: @retroactive Content {}
 extension AgentSummary: @retroactive Content {}
 extension AgentConfiguration: @retroactive Content {}
 extension Blueprint: @retroactive Content {}
+extension Avatar: @retroactive Content {}
 
 /// What `GET /health` says: that the server is up, and that its routes need a
 /// device token, which they always do; `token_required` is kept for the front
@@ -32,6 +33,7 @@ func routes(
     lot: LotHub,
     usage: UsageHub = UsageHub(file: nil),
     models: ModelCatalog = ModelCatalog(),
+    avatars: AvatarChoices = AvatarChoices(file: nil),
     voice: URL? = nil,
     push: PushNotifier = PushNotifier(registry: DeviceRegistry(file: nil), sender: nil, topic: nil),
     uploads: UploadStore? = nil,
@@ -237,6 +239,21 @@ func routes(
         return .accepted
     }
 
+    // The avatar the character wears, for every front end, by its id;
+    // null goes back to the agents file's. A 400 for an avatar the server
+    // doesn't have.
+    one.put("avatar") { request -> HTTPStatus in
+        let hub = try await session(request).hub
+        let choice = try request.content.decode(AvatarChoiceRequest.self)
+        if let id = choice.avatar, AvatarCatalogue.avatar(id) == nil {
+            throw Abort(.badRequest, reason: "\"\(id)\" isn't one of the avatars a character can wear: \(AvatarCatalogue.ids).")
+        }
+        let state = await hub.state
+        await avatars.choose(choice.avatar, for: state.id, fileAvatar: state.fileAvatar)
+        await hub.setAvatar(choice.avatar ?? state.fileAvatar)
+        return .accepted
+    }
+
     one.post("reset") { request -> HTTPStatus in
         try await session(request).backend.reset()
         return .accepted
@@ -246,6 +263,13 @@ func routes(
     // versions they stand for once Claude Code has said.
     api.get("v1", "models") { _ -> [ModelOption] in
         await models.optionsWhenKnown()
+    }
+
+    // Every avatar a character can wear, the robots and then the monsters:
+    // each one's id, name, kind and its rows of pixels, for the front ends
+    // to draw themselves.
+    api.get("v1", "avatars") { _ -> [Avatar] in
+        AvatarCatalogue.all
     }
 
     // Everything the characters have built and planted on the lot.

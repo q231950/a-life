@@ -9,6 +9,8 @@ public struct AgentSummary: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     /// The shirt, as `#RRGGBB`. `nil` leaves it to the front end.
     public var color: String?
+    /// The avatar it wears, by its id (see `Avatar`). `nil` if it wears none.
+    public var avatar: String?
     /// What the character is for, in a line. `nil` if it has none.
     public var about: String?
     public var status: RunStatus
@@ -30,13 +32,14 @@ public struct AgentSummary: Codable, Equatable, Identifiable, Sendable {
     public var lastSeq: Int
 
     public init(
-        id: String, name: String, color: String? = nil, about: String? = nil, status: RunStatus = .idle,
+        id: String, name: String, color: String? = nil, avatar: String? = nil, about: String? = nil, status: RunStatus = .idle,
         stopReason: StopReason? = nil, resumesAt: Date? = nil, activity: String? = nil, approvals: Int = 0,
         subagents: Int = 0, autoApprove: Bool = false, conversationID: String? = nil, lastSeq: Int = 0
     ) {
         self.id = id
         self.name = name
         self.color = color
+        self.avatar = avatar
         self.about = about
         self.status = status
         self.stopReason = stopReason
@@ -52,7 +55,7 @@ public struct AgentSummary: Codable, Equatable, Identifiable, Sendable {
     /// The summary of a session as it is now.
     public init(_ state: SessionState) {
         self.init(
-            id: state.id, name: state.name, color: state.color, about: state.about, status: state.status,
+            id: state.id, name: state.name, color: state.color, avatar: state.avatar, about: state.about, status: state.status,
             stopReason: state.stopReason, resumesAt: state.resumesAt, activity: state.activity,
             approvals: state.approvals.count, subagents: state.subagents.count, autoApprove: state.autoApprove,
             conversationID: state.conversationID, lastSeq: state.lastSeq
@@ -63,7 +66,7 @@ public struct AgentSummary: Codable, Equatable, Identifiable, Sendable {
     public var isWaitingForYou: Bool { !autoApprove && approvals > 0 }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, color, about, status, activity, approvals, subagents
+        case id, name, color, avatar, about, status, activity, approvals, subagents
         case stopReason = "stop_reason"
         case resumesAt = "resumes_at"
         case autoApprove = "auto_approve"
@@ -76,6 +79,7 @@ public struct AgentSummary: Codable, Equatable, Identifiable, Sendable {
         id = try container.decode(String.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
         color = try container.decodeIfPresent(String.self, forKey: .color)
+        avatar = try container.decodeIfPresent(String.self, forKey: .avatar)
         about = try container.decodeIfPresent(String.self, forKey: .about)
         status = try container.decode(RunStatus.self, forKey: .status)
         stopReason = try container.decodeIfPresent(StopReason.self, forKey: .stopReason)
@@ -94,6 +98,7 @@ public struct AgentSummary: Codable, Equatable, Identifiable, Sendable {
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
         try container.encodeIfPresent(color, forKey: .color)
+        try container.encodeIfPresent(avatar, forKey: .avatar)
         try container.encodeIfPresent(about, forKey: .about)
         try container.encode(status, forKey: .status)
         try container.encodeIfPresent(stopReason, forKey: .stopReason)
