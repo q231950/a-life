@@ -59,13 +59,15 @@ struct MinimalStopButton: View {
 }
 
 /// The More menu: the model the character runs on, Auto approve, its
-/// Configuration, which opens as a sheet, and Start over, and on an iPhone, Helpers. The model and Auto approve work while
+/// Configuration and Choose avatar, which open as sheets, and Start over, and on an iPhone, Helpers. The model and Auto approve work while
 /// it waits for you, or for the usage limit, too.
 struct MinimalMoreMenu: View {
     @Environment(ServerConnection.self) private var server
     let session: AgentSession
     /// Whether the character's configuration is showing.
     @State private var showsConfiguration = false
+    /// Whether the avatars to choose from are showing.
+    @State private var showsAvatars = false
 
     var body: some View {
         let _ = Self.printChangesIfAsked()
@@ -79,6 +81,9 @@ struct MinimalMoreMenu: View {
             Button("Configuration", systemImage: "doc.text") {
                 showsConfiguration = true
             }
+            Button("Choose avatar", systemImage: "face.smiling") {
+                showsAvatars = true
+            }
             Button("Start over", systemImage: "arrow.counterclockwise", role: .destructive) {
                 Task { await session.startOver() }
             }
@@ -88,6 +93,9 @@ struct MinimalMoreMenu: View {
         .disabled(server.phase != .live)
         .sheet(isPresented: $showsConfiguration) {
             ConfigurationView(session: session)
+        }
+        .sheet(isPresented: $showsAvatars) {
+            AvatarPickerView(agentName: session.name)
         }
     }
 }

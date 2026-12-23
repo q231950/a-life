@@ -85,3 +85,17 @@ private func sample(_ state: SessionState, on server: ServerConnection) -> Agent
     }
     .padding()
 }
+
+#Preview("Avatars") {
+    AvatarPickerView(agentName: "Builder")
+}
+
+#Preview("Every avatar, big", traits: .sizeThatFitsLayout) {
+    LazyVGrid(columns: Array(repeating: GridItem(.fixed(96)), count: 4)) {
+        ForEach(PixelAvatar.all) { avatar in
+            PixelAvatarView(avatar)
+                .frame(width: 96, height: 96)
+        }
+    }
+    .padding()
+}
