@@ -211,7 +211,11 @@ struct PushSetup: Sendable {
 /// Each character's home, where it keeps what it wants to remember, is made
 /// with its session, in `homesDirectory`: if `nil`, `ALIFE_HOMES_DIR` (see
 /// `AgentHomes`), unless `players` is given, when no homes are made. The
-/// homes no character on the lot has are listed in the log.
+/// homes no character on the lot has are listed in the log. A home made
+/// just now gets the memories Claude Code kept for its character before,
+/// brought over by `claudeMemories`: if `nil`, from `CLAUDE_CONFIG_DIR`
+/// when the characters are Claude Code sessions, unless `players` is given,
+/// when none are brought over (see `ClaudeMemoryImport`).
 ///
 /// A `cast` that is given is everyone there is, and nobody joins or leaves
 /// the lot unless `addedAgentsFile` names a file to watch, every
@@ -226,6 +230,7 @@ func configure(
     stateDirectory: URL? = nil,
     uploadsDirectory: URL? = nil,
     homesDirectory: URL? = nil,
+    claudeMemories claudeMemoriesGiven: ClaudeMemoryImport? = nil,
     push pushGiven: PushSetup? = nil,
     deviceTokens deviceTokensGiven: DeviceTokenGate? = nil,
     lotSurveyInterval: Duration = .seconds(1),
@@ -329,6 +334,14 @@ func configure(
     if let homes {
         app.logger.notice("The characters' homes are in \(homes.directory.path), a folder for each, named after its id")
     }
+    // The memories Claude Code kept for the characters before they had
+    // homes, brought into each home when it is made, and only then.
+    var claudeMemories = claudeMemoriesGiven
+    if claudeMemories == nil, playersGiven == nil, case .claudeCode(let launcher) = players, let claudeCode = launcher as? ClaudeCode {
+        claudeMemories = ClaudeMemoryImport(claudeCode: claudeCode)
+    }
+    let memoriesToBring = homes == nil ? nil : claudeMemories
+    let newHomes = homes.map { homes in cast.filter { !homes.hasHome(for: $0.id) } } ?? []
 
     // How much of the 5-hour usage window is used, as the characters' runs
     // say, and as it was when the server stopped. The dummies' made-up
@@ -382,9 +395,22 @@ func configure(
             let folder = homes.folder(for: character.id).path
             let isNew = !homes.hasHome(for: character.id)
             do {
-                try homes.home(for: character)
+                let home = try homes.home(for: character)
                 if isNew {
                     app.logger.notice("Made \(character.name)'s home, in \(folder)")
+                    // What Claude Code remembered for it, once, into its
+                    // new home. One that joins later may have shared it
+                    // with those there at the start.
+                    if let memoriesToBring {
+                        let sharers = cast.contains { $0.id == character.id } ? cast : cast + [character]
+                        do {
+                            if let brought = try memoriesToBring.bringOverIfAny(for: character, among: sharers, into: home) {
+                                app.logger.notice("Brought \(ClaudeMemoryImport.describe(brought, of: character.name)) over into its home")
+                            }
+                        } catch {
+                            app.logger.error("Couldn't bring \(character.name)'s memories from Claude Code over into its home in \(folder): \(error)")
+                        }
+                    }
                 }
             } catch {
                 app.logger.error("Couldn't make \(character.name)'s home in \(folder): \(error)")
@@ -434,6 +460,16 @@ func configure(
             let path = homes.directory.path
             app.logger.notice(
                 "No character on the lot has these homes in \(path), so they are left as they are: \(unclaimed.joined(separator: ", ")). An agent that comes back with the same id finds its home again. To give one to an agent with a new id, stop the server and move it, such as mv \(path)/\(first) \(path)/<new id>."
+            )
+        }
+    }
+    // The memories Claude Code kept where no character on the lot works,
+    // said once, at the start that made the homes they could have gone to.
+    if let memoriesToBring, !newHomes.isEmpty {
+        let unclaimed = memoriesToBring.unclaimedFolders(by: cast)
+        if !unclaimed.isEmpty {
+            app.logger.notice(
+                "Claude Code kept memories in these folders, where no character on the lot works, so they weren't brought into any home and are left as they are: \(unclaimed.map(\.path).joined(separator: ", "))"
             )
         }
     }

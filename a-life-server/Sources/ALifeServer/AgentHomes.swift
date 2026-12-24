@@ -15,8 +15,9 @@ import Foundation
 ///
 /// A home is made when its character's session is, and kept when the
 /// server restarts or is updated, and when the character starts over. The
-/// server only ever writes `HOME.md`'s front matter: the rest of the home
-/// is the character's.
+/// server only ever writes `HOME.md`'s front matter, and the memories it
+/// brings over from before, once, into a home that has none yet: the rest
+/// of the home is the character's.
 struct AgentHomes: Sendable {
     /// The format of the homes this server makes, as `HOME.md` says, so a
     /// later server can tell an old home and bring it up to date.
@@ -172,6 +173,97 @@ struct AgentHome: Equatable, Sendable {
     var index: URL { memory.appendingPathComponent("MEMORY.md") }
     /// Anything else the character keeps, in an order of its own.
     var notes: URL { root.appendingPathComponent("notes", isDirectory: true) }
+
+    /// Whether the home has no memories yet: nothing in `memory/` but an
+    /// index with nothing in it, if that, and nothing brought over into it,
+    /// as `HOME.md` says. A home that isn't there yet has none. Only such a
+    /// home has old memories brought into it, so a memory deleted from a
+    /// home doesn't come back.
+    var hasNoMemoriesYet: Bool {
+        guard broughtOver.isEmpty else { return false }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: memory.path)) ?? []
+        guard names.allSatisfy({ $0 == index.lastPathComponent || $0.hasPrefix(".") }) else { return false }
+        let text = (try? String(contentsOf: index, encoding: .utf8)) ?? ""
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// What was brought into the home from elsewhere, as `HOME.md`'s
+    /// `brought_over` says, such as `claude-code:-home-alife-a-life-lot`.
+    var broughtOver: [String] {
+        guard let text = try? String(contentsOf: about, encoding: .utf8) else { return [] }
+        return Self.broughtOver(in: text)
+    }
+
+    /// Adds `source` to `brought_over` in `HOME.md`'s front matter, and
+    /// leaves the rest of the file as it is. Throws if `HOME.md` has no
+    /// front matter to say it in.
+    func recordBroughtOver(_ source: String) throws {
+        let text = try String(contentsOf: about, encoding: .utf8)
+        guard let recorded = Self.recording(source, broughtOverIn: text) else {
+            throw ConfigurationError("\(about.path) doesn't start with front matter, so it can't say what was brought over into the home.")
+        }
+        if recorded != text {
+            try recorded.write(to: about, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// What `brought_over` lists in the front matter of `text`, a `HOME.md`.
+    static func broughtOver(in text: String) -> [String] {
+        let lines = text.components(separatedBy: "\n")
+        guard let end = frontMatterEnd(lines),
+              let line = lines[1..<end].first(where: { key(of: $0) == "brought_over" }),
+              let colon = line.firstIndex(of: ":") else { return [] }
+        let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.hasPrefix("["), value.hasSuffix("]") else { return value.isEmpty ? [] : [unquoted(value)] }
+        return value.dropFirst().dropLast().split(separator: ",")
+            .map { unquoted($0.trimmingCharacters(in: .whitespaces)) }
+            .filter { !$0.isEmpty }
+    }
+
+    /// `text`, a `HOME.md`, with `source` in the `brought_over` list of its
+    /// front matter, which is added at its end if it isn't there yet; or
+    /// `nil` if `text` doesn't start with front matter.
+    static func recording(_ source: String, broughtOverIn text: String) -> String? {
+        var lines = text.components(separatedBy: "\n")
+        guard let end = frontMatterEnd(lines) else { return nil }
+        var sources = broughtOver(in: text)
+        guard !sources.contains(source) else { return text }
+        sources.append(source)
+        let ending = lines[0].hasSuffix("\r") ? "\r" : ""
+        // In quotes, since a plain value with a colon in it isn't read the
+        // same way by every YAML reader.
+        let line = "brought_over: [" + sources.map(quoted).joined(separator: ", ") + "]" + ending
+        if let index = (1..<end).first(where: { key(of: lines[$0]) == "brought_over" }) {
+            lines[index] = line
+        } else {
+            lines.insert(line, at: end)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The index of the line that ends the front matter `lines` start
+    /// with, or `nil` if they don't start with any.
+    private static func frontMatterEnd(_ lines: [String]) -> Int? {
+        guard lines.first?.trimmingCharacters(in: .whitespacesAndNewlines) == "---" else { return nil }
+        return lines.indices.dropFirst().first { lines[$0].trimmingCharacters(in: .whitespacesAndNewlines) == "---" }
+    }
+
+    /// The key of a line of front matter at the top level, if it has one.
+    private static func key(of line: String) -> String? {
+        guard !line.hasPrefix(" "), !line.hasPrefix("\t"), let colon = line.firstIndex(of: ":") else { return nil }
+        return line[..<colon].trimmingCharacters(in: .whitespaces)
+    }
+
+    /// `value` without the quotes around it, if it has them.
+    private static func unquoted(_ value: String) -> String {
+        guard value.count >= 2, let first = value.first, first == value.last, first == "\"" || first == "'" else { return value }
+        return String(value.dropFirst().dropLast())
+    }
+
+    /// `value` in double quotes, which YAML reads as it is.
+    private static func quoted(_ value: String) -> String {
+        "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
 
     /// Whether the character may read and write `path` without being asked,
     /// because it is in its home. A relative path is taken from `directory`,
