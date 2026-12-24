@@ -208,6 +208,11 @@ struct PushSetup: Sendable {
 /// before anything else happens, but those of the characters waiting for
 /// the usage limit, who carry on in their conversations.
 ///
+/// Each character's home, where it keeps what it wants to remember, is made
+/// with its session, in `homesDirectory`: if `nil`, `ALIFE_HOMES_DIR` (see
+/// `AgentHomes`), unless `players` is given, when no homes are made. The
+/// homes no character on the lot has are listed in the log.
+///
 /// A `cast` that is given is everyone there is, and nobody joins or leaves
 /// the lot unless `addedAgentsFile` names a file to watch, every
 /// `teamWatchInterval`, for agents the Team Lead adds.
@@ -220,6 +225,7 @@ func configure(
     voiceDirectory: URL? = nil,
     stateDirectory: URL? = nil,
     uploadsDirectory: URL? = nil,
+    homesDirectory: URL? = nil,
     push pushGiven: PushSetup? = nil,
     deviceTokens deviceTokensGiven: DeviceTokenGate? = nil,
     lotSurveyInterval: Duration = .seconds(1),
@@ -317,6 +323,13 @@ func configure(
         await uploads.sweep(keeping: carriedOn)
     }
 
+    // Each character's home, for what it keeps from one conversation to the
+    // next. The dummies have them too, though their scripts don't use them.
+    let homes = (homesDirectory ?? (playersGiven == nil ? AgentHomes.directory() : nil)).map { AgentHomes(directory: $0) }
+    if let homes {
+        app.logger.notice("The characters' homes are in \(homes.directory.path), a folder for each, named after its id")
+    }
+
     // How much of the 5-hour usage window is used, as the characters' runs
     // say, and as it was when the server stopped. The dummies' made-up
     // readings aren't kept.
@@ -363,6 +376,20 @@ func configure(
             fileAvatar = nil
         }
         let avatar = await avatarChoices.avatar(for: character.id, fileAvatar: fileAvatar)
+        // Its home, made if it hasn't one yet. Without one it still plays,
+        // since it isn't told about it yet.
+        if let homes {
+            let folder = homes.folder(for: character.id).path
+            let isNew = !homes.hasHome(for: character.id)
+            do {
+                try homes.home(for: character)
+                if isNew {
+                    app.logger.notice("Made \(character.name)'s home, in \(folder)")
+                }
+            } catch {
+                app.logger.error("Couldn't make \(character.name)'s home in \(folder): \(error)")
+            }
+        }
         let hub = SessionHub(
             id: character.id, name: character.name, color: character.color, about: character.about, model: model, fileModel: character.model,
             avatar: avatar, fileAvatar: fileAvatar
@@ -397,6 +424,18 @@ func configure(
     var sessions: [HostedSession] = []
     for character in cast {
         sessions.append(await makeSession(character, joining: false))
+    }
+
+    // The homes nobody on the lot has: those of agents taken out of the
+    // agents file by hand, or given a new id.
+    if let homes {
+        let unclaimed = homes.unclaimed(by: cast)
+        if let first = unclaimed.first {
+            let path = homes.directory.path
+            app.logger.notice(
+                "No character on the lot has these homes in \(path), so they are left as they are: \(unclaimed.joined(separator: ", ")). An agent that comes back with the same id finds its home again. To give one to an agent with a new id, stop the server and move it, such as mv \(path)/\(first) \(path)/<new id>."
+            )
+        }
     }
 
     // The devices registered for notifications, and telling them when any

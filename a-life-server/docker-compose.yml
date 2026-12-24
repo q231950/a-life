@@ -35,6 +35,7 @@ services:
       - projects:/home/alife/a-life-projects
       - checkout:/home/alife/a-life
       - cast:/home/alife/a-life-cast
+      - homes:/home/alife/a-life-homes
       - claude:/home/alife/.claude
       # Your Apple push notification key, read-only, for ALIFE_APNS_KEY_FILE.
       # See "Push notifications" in README.md.
@@ -62,6 +63,8 @@ volumes:
   checkout:
   # Your own agents file, and the agents the Team Lead adds.
   cast:
+  # What each character keeps: its memories and notes.
+  homes:
   # Claude Code's settings and sessions, so that a character waiting for the
   # usage limit can resume its session after a restart.
   claude:
