@@ -11,8 +11,9 @@ import Foundation
 /// nothing, so that the agent can be named to the person before it goes. It
 /// only takes away added agents: the built-in agents and the agents in the
 /// agents file always stay, and it says so (see `Cast.removable(_:in:)`). The
-/// other agents, and the file's comments, are left as they are. Nothing else
-/// of the server starts.
+/// other agents, and the file's comments, are left as they are. It says
+/// where the agent's home goes, which the server moves as the agent leaves.
+/// Nothing else of the server starts.
 enum RemoveAgent {
     /// The command's name, as it is given to the server.
     static let command = "remove-agent"
@@ -31,11 +32,26 @@ enum RemoveAgent {
                 let (agent, file) = try Cast.removable(id, in: environment)
                 return (true, "The \(agent.name) (\(agent.id)) can be taken away from \(file.path), but nothing was changed. Ask the person whether to take the \(agent.name) away, and only once they say yes, run this again with \(Self.confirmed).")
             }
+            // Looked at first, since a running server may move it as soon
+            // as the agent is out of the file.
+            let (leaving, _) = try Cast.removable(id, in: environment)
+            let whereHome = Self.home(of: leaving, environment: environment)
             let (agent, file) = try Cast.remove(id, in: environment)
-            return (true, "Took the \(agent.name) (\(agent.id)) away from \(file.path). They leave the lot straight away if the server is running, and otherwise are gone when it next starts.")
+            return (true, "Took the \(agent.name) (\(agent.id)) away from \(file.path). They leave the lot straight away if the server is running, and otherwise are gone when it next starts." + whereHome)
         } catch {
             return (false, "\(error)\nNothing was changed.")
         }
+    }
+
+    /// What becomes of the home of `agent`, as it is taken away, to say
+    /// after it: the server moves it to `.departed` as the agent leaves, if
+    /// it is running; otherwise it stays where it is. Nothing, if the agent
+    /// has no home in the folder the environment says (see `AgentHomes`).
+    static func home(of agent: Character, environment: [String: String]) -> String {
+        let homes = AgentHomes(directory: AgentHomes.directory(in: environment))
+        guard homes.hasHome(for: agent.id) else { return "" }
+        let departed = homes.departed.appendingPathComponent("\(agent.id)-<today's date>").path
+        return " Their home, \(homes.folder(for: agent.id).path), with their memories and notes, goes to \(departed) as they leave, rather than being deleted, so it can be moved back by hand; with no server running, it stays where it is."
     }
 
     /// Runs the command with what came after its name on the command line,

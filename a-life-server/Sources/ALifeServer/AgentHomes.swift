@@ -11,10 +11,12 @@ import Foundation
 /// a-life-homes/<id>/memory/MEMORY.md      the index of its memories, a line each
 /// a-life-homes/<id>/memory/<memory>.md    a memory each
 /// a-life-homes/<id>/notes/                anything else it keeps
+/// a-life-homes/.departed/<id>-<day>/      the home of an agent taken away
 /// ```
 ///
 /// A home is made when its character's session is, and kept when the
-/// server restarts or is updated, and when the character starts over. The
+/// server restarts or is updated, and when the character starts over. That
+/// of an agent the Team Lead takes away goes to `.departed`. The
 /// server only ever writes `HOME.md`'s front matter, and the memories it
 /// brings over from before, once, into a home that has none yet: the rest
 /// of the home is the character's.
@@ -79,6 +81,35 @@ struct AgentHomes: Sendable {
         let ids = Set(cast.map(\.id))
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
         return names.filter { !$0.hasPrefix(".") && !ids.contains($0) && hasHome(for: $0) }.sorted()
+    }
+
+    // MARK: Leaving
+
+    /// The folder the homes of the agents taken away go to, which isn't a
+    /// home itself.
+    var departed: URL { directory.appendingPathComponent(".departed", isDirectory: true) }
+
+    /// Moves the home of the agent `id`, taken away by the Team Lead, to
+    /// `.departed/<id>-<day>`, as of `today`, rather than deleting it, so
+    /// that an agent added later with the same id, who may be someone else,
+    /// starts with an empty home, and the memories are still there to move
+    /// back by hand. A second departure on the same day goes to
+    /// `<id>-<day>-2`, and so on, rather than over the first. Returns where
+    /// the home went, or `nil` if there was none to move.
+    @discardableResult
+    func depart(_ id: String, today: Date = Date()) throws -> URL? {
+        guard Self.isFolderName(id), hasHome(for: id) else { return nil }
+        let manager = FileManager.default
+        try manager.createDirectory(at: departed, withIntermediateDirectories: true)
+        let name = "\(id)-\(Self.day(today))"
+        var destination = departed.appendingPathComponent(name, isDirectory: true)
+        var count = 1
+        while manager.fileExists(atPath: destination.path) {
+            count += 1
+            destination = departed.appendingPathComponent("\(name)-\(count)", isDirectory: true)
+        }
+        try manager.moveItem(at: folder(for: id), to: destination)
+        return destination
     }
 
     // MARK: HOME.md

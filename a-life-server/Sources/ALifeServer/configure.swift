@@ -211,7 +211,8 @@ struct PushSetup: Sendable {
 /// Each character's home, where it keeps what it wants to remember, is made
 /// with its session, in `homesDirectory`: if `nil`, `ALIFE_HOMES_DIR` (see
 /// `AgentHomes`), unless `players` is given, when no homes are made. The
-/// homes no character on the lot has are listed in the log. A home made
+/// homes no character on the lot has are listed in the log, and that of an
+/// agent the Team Lead takes away goes to `.departed`. A home made
 /// just now gets the memories Claude Code kept for its character before,
 /// brought over by `claudeMemories`: if `nil`, from `CLAUDE_CONFIG_DIR`
 /// when the characters are Claude Code sessions, unless `players` is given,
@@ -497,6 +498,19 @@ func configure(
             await push.unfollow(session.id)
             // Its files go with it.
             await uploads?.remove(character: session.id)
+        },
+        departed: { session in
+            // Taken away by the Team Lead, its home goes to .departed rather
+            // than being deleted, so an agent added later with the same id
+            // starts afresh, and its memories can still be moved back by hand.
+            guard let homes else { return }
+            do {
+                if let moved = try homes.depart(session.id) {
+                    app.logger.notice("\(session.id)'s home is moved to \(moved.path), where it stays until you delete it. To give it back to an agent, stop the server and move it to \(homes.directory.path)/<its id>.")
+                }
+            } catch {
+                app.logger.error("Couldn't move \(session.id)'s home, \(homes.folder(for: session.id).path), to \(homes.departed.path), so it stays where it is: \(error)")
+            }
         },
         logger: app.logger
     )
