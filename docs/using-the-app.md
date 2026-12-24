@@ -1,6 +1,6 @@
 # Using the app
 
-How Minimal and the lot, talking out loud, the agents, usage limits, notifications and voices work from the app's side. Back to the [README](../README.md). Links to the server's README are relative to the repository.
+How Minimal and the lot, talking out loud, the agents, usage limits, notifications, voices and deploying the server work from the app's side. Back to the [README](../README.md). Links to the server's README are relative to the repository.
 
 ## Minimal and the lot
 
@@ -89,6 +89,14 @@ On a Mac, the text size goes from 80% to 200% of the usual, in steps, and the ap
 ## Device token
 
 The server lets in only the devices it has a token for, each its own. Run `add-device <name>` on the server for this device, such as `add-device iphone` (see Device tokens in [a-life-server/README.md](../a-life-server/README.md)), and paste the token it prints into **Settings**, under Device token. It is kept in the keychain, for that server only, and shared with the app's extensions through the keychain group `dev.neoneon.alife.shared` (the `keychain-access-groups` entitlement in `ALife.entitlements` and `ALife-macOS.entitlements`). Until it is in, or if the server no longer knows it (when the device was taken away with `remove-device`), the app says the server needs a device token and opens Settings. A token saved before, when the server had one shared access token, stays where it was, but the server won't take it any more: paste the device's own token over it.
+
+## Deploying the server
+
+Settings has a Deploy section for the server you're connected to. **Running** is the commit the server was built from ("Not known" for one built without `pull-and-build.sh`), and **Last deploy** how the last deploy asked for in the app went: running since when, "Deployed 30cc68f" and when, or "Failed", with what went wrong and, under it, the last lines of its log, which you can select and copy.
+
+**Deploy latest main** asks the server's machine to pull the latest `main`, build the server again and restart it. It asks you first, since every character's session stops while the server restarts. While a deploy is under way the button is off, with a spinner, and Settings looks every few seconds: first it says it's waiting for the machine to start it, then that it's running, then, while the server can't be reached, that it's restarting, and once the server is back, how it went. If the machine hasn't started it after a minute, it asks whether the machine is set up for it. You can close Settings meanwhile: the deploy carries on, and Settings shows how it went next time.
+
+The machine has to be set up for it once, and only a server in Docker on a machine of your own can be; for any other, the section says why it can't be deployed from the app, and for a server from before there was a Deploy button, that it's to be updated by hand once. [Deploying the server](../README.md#deploying-the-server) walks you through it.
 
 ## The agents
 

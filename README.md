@@ -76,13 +76,14 @@ Put your team's identifier, the ten characters under *Membership details* at [de
 - `ALifeKit/` is a Swift package with no dependencies, built and tested on Linux too: `ALifeAPI`, the wire format, which the server and the app share; `ALifeClient`, what a front end uses to talk to a server, and what both of the app's interfaces read; `ALifeVoice`, talking to the characters out loud, as logic only; and `ALifeFakes`, sample characters and stand-ins for tests and previews.
 - `ALifeAppleKit/` is a Swift package for what needs Apple's frameworks: `ALifeSharedUI`, the views both interfaces draw (the conversation, the call bars, the log, the usage ring); `ALifeMinimal`, the Minimal interface; and `ALifeAudio`, the voices, the microphone and the audio session.
 - `a-life-server/` is the server: a Swift package with Vapor, Yams and `ALifeAPI`.
+- `pull-and-build.sh` updates the server on the machine it runs on: by hand, or when the app asks (see [Deploying the server](#deploying-the-server)).
 - `scripts/check-module-boundaries.sh` checks the rules between the modules that the package graph can't see.
 
 [How it's put together](docs/architecture.md) has the modules, the rules between them and what every file does.
 
 ## Learn more
 
-- [Using the app](docs/using-the-app.md): Minimal and the lot, Waiting for you, the helpers, talking to a character out loud, the agents and who does what, the built-in and your own agents, usage limits, the device token, notifications, voices, the log, and Siri, Shortcuts and Spotlight.
+- [Using the app](docs/using-the-app.md): Minimal and the lot, Waiting for you, the helpers, talking to a character out loud, the agents and who does what, the built-in and your own agents, usage limits, the device token, deploying the server, notifications, voices, the log, and Siri, Shortcuts and Spotlight.
 - [Siri: how to](docs/siri.md): setting up Siri, sending a character on a task, following it up, talking to a character out loud, and Shortcuts, Spotlight and the Action button, step by step.
 - [The world and the characters](docs/the-world.md): the office, the lot, the helpers' sheep, the sky and the box it all sits in.
 - [How it's put together](docs/architecture.md): the modules and the rules between them, the app's files, the `ALifeKit` and `ALifeAppleKit` packages, the server and the tests.
@@ -90,11 +91,45 @@ Put your team's identifier, the ten characters under *Membership details* at [de
 
 ## Deploying the server
 
-To update the server on the machine it runs on, run `./pull-and-build.sh` from the checkout. It pulls the latest code, builds the server again with Docker, starts it, and clears out old images and build cache. It works from any directory, and keeps the server's volumes. See [Updating](a-life-server/README.md#updating) in the server's README for what it does and how to set the server up.
+There are two ways to update the server on the machine it runs on: from the app, once you have set the machine up for it, or by hand over SSH, as before. Both run [`pull-and-build.sh`](pull-and-build.sh), which pulls the latest code, builds the server again with Docker, starts it, and clears out old images and build cache, keeping the server's volumes. It pulls with `git pull --autostash`, so your own changes in the checkout, such as an agents file copied over the template, are put aside and put back for you, with no `git stash` and `git stash pop` by hand; if they can't be put back cleanly, it stops before building and says so, and they're safe in `git stash list`. Only one runs at a time. [Updating](a-life-server/README.md#updating) in the server's README has all of it.
 
-The build takes a long time, so run it in the background and you can disconnect (tmux is an alternative):
+### From the app
+
+In Settings, under Deploy, **Deploy latest main** has the server's machine pull the latest `main`, build the server and restart it. Settings shows the commit the server runs, whether a deploy is waiting or running, while the server is down that it's restarting, and how the last one went, with the end of its log if it failed. The server never deploys itself: it only leaves a request in a small folder it shares with the machine, and a systemd unit there does the rest, as the user that owns the checkout, and writes how it went back into the folder.
+
+Set it up once, on the machine, as the user the checkout belongs to. The commands are for root and a checkout in `/root/a-life`, as in [Run it on a server](a-life-server/README.md#run-it-on-a-server):
+
+1. Bring the checkout up to date by hand one last time, without building: `cd ~/a-life`, then `git stash`, `git pull` and `git stash pop`.
+2. Make the shared folder, for you and the container's user (group 1000):
+
+   ```sh
+   cd ~/a-life/a-life-server
+   mkdir -p deploy-shared
+   chown "$(id -un)":1000 deploy-shared
+   chmod 775 deploy-shared
+   ```
+
+   `docker-compose.yml` already shares it with the container, with `- ./deploy-shared:/home/alife/a-life-deploy` under `volumes:`, and sets `ALIFE_DEPLOY_DIR`.
+3. Install the systemd units, changing the paths in them first if your checkout isn't `/root/a-life`, and the user in `a-life-deploy.service` if it isn't root's:
+
+   ```sh
+   sudo cp ~/a-life/a-life-server/deploy/a-life-deploy.path ~/a-life/a-life-server/deploy/a-life-deploy.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now a-life-deploy.path
+   systemctl status a-life-deploy.path    # active (waiting)
+   ```
+
+4. Build it once more by hand, with the new script, as below.
+5. In the app's Settings, Deploy shows the commit the server runs, and **Deploy latest main** is on.
+
+The log of the last deploy from the app is in `~/a-life/a-life-server/deploy-shared/deploy.log` on the machine, with how it went in `status` next to it, and `journalctl -u a-life-deploy` has what systemd saw. [Deploying from the app](a-life-server/README.md#deploying-from-the-app) has the details, and [If a deploy fails](a-life-server/README.md#if-a-deploy-fails) what to do when one does.
+
+### By hand
+
+This still works as it always has. The build takes a long time, so run it in the background and you can disconnect (tmux is an alternative):
 
 ```sh
+cd ~/a-life
 nohup sh -c './pull-and-build.sh; echo "FINISHED exit code $?"' > build.log 2>&1 &
 ```
 

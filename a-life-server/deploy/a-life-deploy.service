@@ -1,0 +1,26 @@
+# Deploys a-life-server when the app asks: pulls the latest main, builds the
+# server's image again and restarts it, with pull-and-build.sh, writing how it
+# goes into the shared folder for the server and the app to read. Started by
+# a-life-deploy.path, not by itself.
+#
+# It runs as the user that owns the a*life checkout and can run docker: root,
+# for a checkout in root's home as in "Run it on a server" in
+# a-life-server/README.md. For another user, change User, Group, HOME and the
+# paths, and make sure that user is in the docker group. Copy it to
+# /etc/systemd/system/ with a-life-deploy.path. See Updating in
+# a-life-server/README.md.
+
+[Unit]
+Description=Deploy a-life-server: pull the latest main, build it again and restart it
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/root/a-life
+Environment=HOME=/root
+ExecStart=/root/a-life/pull-and-build.sh --deploy-dir /root/a-life/a-life-server/deploy-shared
+# Building the image takes a while on a small machine.
+TimeoutStartSec=2h

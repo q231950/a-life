@@ -363,6 +363,8 @@ All optional, as environment variables:
 | `ALIFE_UPLOADS_DIR` | Where the files handed over in the conversations are kept, both ways, for as long as each conversation lasts: a folder per character, with a folder per conversation in it. `uploads` in `ALIFE_STATE_DIR` unless set. See [Files in the conversations](#files-in-the-conversations). |
 | `ALIFE_PROJECTS_DIR` | Where the server clones the projects that are git repositories, one directory per character, named after its id (with a clone of each repository in it, for a project of several). `~/a-life-projects` unless set. See [A character for another project](#a-character-for-another-project). |
 | `ALIFE_HOMES_DIR` | Where each character's home is: a folder of its own, named after its id, for what it keeps from one conversation to the next, with `HOME.md`, which says whose it is, its memories in `memory/` (with `MEMORY.md` as their index) and anything else in `notes/`. The server makes a character's home when it makes its session, and leaves what is in it alone, but for the name in `HOME.md`, which it brings up to date when a character is renamed; it lists in the log the homes no character on the lot has, such as one whose id changed, which you can move to its new id while the server is stopped. When it makes a home, it brings over the memories Claude Code kept for the character before (see [Updating](#updating)). `~/a-life-homes` unless set; it is made when the first home is. Each character is told about its home and reads and writes in it without asking: see [A home of its own](#a-home-of-its-own). |
+| `ALIFE_DEPLOY_DIR` | The folder the server shares with the machine it runs on, for deploying it from the app: the server leaves a `request` there, and reads back `status` and `deploy.log`, which the machine writes. Unless set, the server can't be deployed from the app, and says so. `docker-compose.yml` sets it to `/home/alife/a-life-deploy`, its `deploy-shared` folder. See [Deploying from the app](#deploying-from-the-app). |
+| `ALIFE_COMMIT` | The commit the server was built from, which the app shows. Not one to set yourself: `pull-and-build.sh` passes it to the image as it builds it. |
 | `ALIFE_APNS_KEY_FILE` | The `.p8` key file from your Apple developer account, for sending push notifications. See [Push notifications](#push-notifications). |
 | `ALIFE_APNS_KEY_ID` | That key's id, ten characters. |
 | `ALIFE_APNS_TEAM_ID` | Your Apple developer team's id. |
@@ -632,14 +634,88 @@ To have them commit as you, set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMM
 
 ### Updating
 
+There are two ways: by hand, over SSH, or from the app's Settings, once you have set the droplet up for it.
+
+**By hand.** From the checkout:
+
 ```sh
 cd ~/a-life
-git pull
-cd a-life-server
-docker compose up -d --build
+nohup sh -c './pull-and-build.sh; echo "FINISHED exit code $?"' > build.log 2>&1 &
 ```
 
-That builds the server again from the new code and starts it, keeping the volumes. The Claude Code in the image is the one that was newest when the image was built, and doesn't update itself; to fetch a newer one, build it from scratch with `docker compose build --no-cache` and then `docker compose up -d`. Your agents file and the a\*life Engineer's checkout aren't changed by an update.
+[`pull-and-build.sh`](../pull-and-build.sh) pulls the latest code, builds the server again with `docker compose up -d --build`, starts it, keeping the volumes, and clears out old images and build cache. It pulls with `git pull --autostash`, so changes of your own in the checkout, such as an agents file copied over the template, are put aside while it pulls and put back afterwards, with no `git stash` and `git stash pop` by hand. If they can't be put back without conflicts, it stops before building and says so; your changes are safe in the stash (see [If a deploy fails](#if-a-deploy-fails)). Only one runs at a time: one started while another is running says so and stops. It tells the image which commit it was built from (`ALIFE_COMMIT`), which the app shows. The build takes a long time, so `nohup` lets you log out while it runs; `tail -n 5 build.log` ends with `FINISHED exit code 0` once it has worked. The plain `git pull` and `docker compose up -d --build` in `a-life-server` still work too, but the server then doesn't know its commit.
+
+The Claude Code in the image is the one that was newest when the image was built, and doesn't update itself; to fetch a newer one, build it from scratch with `docker compose build --no-cache` and then `docker compose up -d`. Your agents file and the a\*life Engineer's checkout aren't changed by an update.
+
+#### Deploying from the app
+
+Settings in the app has **Deploy latest main**, which has the droplet pull the latest `main`, build the server again and restart it, as `pull-and-build.sh` does by hand. The server itself can't do that, and mustn't be able to: the characters run commands in its container, so it has no Docker socket and nothing of the droplet's but one small folder, `a-life-server/deploy-shared`, next to `docker-compose.yml`, which it sees as `/home/alife/a-life-deploy` (`ALIFE_DEPLOY_DIR`). When you press the button, the server leaves a file called `request` there, with nothing in it but the time. A systemd path unit on the droplet, `a-life-deploy.path`, watches for that file and starts `a-life-deploy.service`, which takes the request away and runs `pull-and-build.sh --deploy-dir` with the folder, as the user that owns the checkout. The script writes how it is going into the same folder, `status` and `deploy.log`, which the server reads and the app shows. The droplet writes them, not the server, so they're still there while the server is down for its restart, and once it's back.
+
+Set it up once, on the droplet, as the user the checkout belongs to (root, if you followed [Run it on a server](#run-it-on-a-server); the checkout is then `/root/a-life`):
+
+1. **Bring the checkout up to date by hand, one last time**, so it has the new `docker-compose.yml`, the units and the new `pull-and-build.sh`. Don't build yet.
+
+   ```sh
+   cd ~/a-life
+   git stash
+   git pull
+   git stash pop
+   ```
+
+   (`git stash` and `git stash pop` keep your own changes, such as your agents file; skip them if `git status` shows none.)
+
+2. **Make the shared folder**, and let the server's user in the container write in it. That user is `alife`, with uid and gid 1000, so the folder belongs to you and to group 1000:
+
+   ```sh
+   cd ~/a-life/a-life-server
+   mkdir -p deploy-shared
+   chown "$(id -un)":1000 deploy-shared
+   chmod 775 deploy-shared
+   ```
+
+   `docker-compose.yml` already has the line that shares it, under `volumes:`, and sets `ALIFE_DEPLOY_DIR`; there's nothing to add to it or to `.env`:
+
+   ```yaml
+         - ./deploy-shared:/home/alife/a-life-deploy
+   ```
+
+   If the server started before you made the folder, Docker made it for root, and the app says the server can't write in it: run the `chown` and `chmod` above, and it can.
+
+3. **Install the systemd units.** They're written for root and a checkout in `/root/a-life`. If yours is elsewhere, or belongs to another user, change the path in `PathExists=` in `a-life-deploy.path`, and `User=`, `Group=`, `WorkingDirectory=`, `Environment=HOME=` and both paths in `ExecStart=` in `a-life-deploy.service`, after copying them; another user also has to be in the `docker` group (`sudo usermod -aG docker <user>`).
+
+   ```sh
+   sudo cp ~/a-life/a-life-server/deploy/a-life-deploy.path ~/a-life/a-life-server/deploy/a-life-deploy.service /etc/systemd/system/
+   sudo nano /etc/systemd/system/a-life-deploy.path       # only if the paths differ
+   sudo nano /etc/systemd/system/a-life-deploy.service    # only if the paths or the user differ
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now a-life-deploy.path
+   systemctl status a-life-deploy.path
+   ```
+
+   The last line should say `active (waiting)`. Only the path unit is enabled: it starts the service when it's wanted.
+
+4. **Build it once more by hand**, with the new script, so the server runs with the folder and knows its commit:
+
+   ```sh
+   cd ~/a-life
+   nohup sh -c './pull-and-build.sh; echo "FINISHED exit code $?"' > build.log 2>&1 &
+   ```
+
+5. **Check it in the app.** Once it's back, Settings has a Deploy section, with Running, the commit the server was built from, and **Deploy latest main**, which is on.
+
+From then on, press **Deploy latest main** in Settings, and **Deploy** to say yes. The app says it's waiting for the droplet, then that it's running, then, while the server is down for its restart, that it's restarting, and once it's back, how it went: "Deployed 30cc68f" and when, or, if it failed, why, with the last lines of its log. You can close Settings meanwhile: the deploy carries on without the app, and Settings shows how it went next time. Every character's session stops when the server restarts, as with any restart, so pick a moment when nobody is in the middle of something; those waiting for the usage limit carry on afterwards.
+
+On the droplet, the whole log of the last deploy from the app is in `~/a-life/a-life-server/deploy-shared/deploy.log`, how it went in `status` next to it, and what systemd saw in `journalctl -u a-life-deploy`. A deploy by hand still writes to the `build.log` you give it, and not to the shared folder, so the app's Last deploy is then still the last one from the app, while Running shows the commit the hand one built. The two never run at once.
+
+A server without the folder, such as one on your Mac or [without Docker](#without-docker), can't be deployed from the app, and its Settings says so.
+
+#### If a deploy fails
+
+- **"couldn't put your local changes back without conflicts"**: the new code changed a file you had changed too. It pulled, but built nothing, and the server runs as it was. Sort it out by hand: `cd ~/a-life`, `git status` shows the file with the conflict; fix it, then `git stash drop`, since your changes are in the file now (`git stash list` shows what is kept). Then deploy again.
+- **"on <branch>, not main"**: the checkout isn't on `main`, which is all the app deploys. `git switch main`, then deploy again.
+- **"The server can't write in …"**: the shared folder belongs to someone else; see step 2.
+- **It waits and never starts**: after a minute the app asks whether `a-life-deploy.path` is enabled. Check with `systemctl status a-life-deploy.path` and `journalctl -u a-life-deploy`. A request nobody takes for ten minutes is let go, and you can ask again.
+- **Anything else**: the app shows the last lines of the log, and `deploy.log` has all of it. A deploy that has said it is running for three hours counts as stuck, such as after the droplet rebooted halfway, and you can ask for another.
 
 **The characters' memories.** Claude Code keeps what the characters remember in its own folder, `CLAUDE_CONFIG_DIR` (the `claude` volume), by the directory each works in, so the characters who work in the same directory share theirs: the Builder, the Conservationist and the Team Lead, who all work on the lot, share one, and the a\*life Engineer shares the a\*life checkout's with any agent that works on a\*life. Each character now has a home of its own instead (`ALIFE_HOMES_DIR`, the `homes` volume), and when the server makes a character's home it brings that memory over into it: each memory, with what is Claude Code's own taken out of its front matter (the session it came from, and so on), and the index, `MEMORY.md`, as it is. A memory that was shared goes into the home of each character that shared it, with a heading at the top of the index naming the others, since nothing says which of them wrote what; each can delete those that aren't its own, and so can you. `HOME.md` says what was brought over (`brought_over`), and it is only ever brought into a home with no memories yet, so a memory deleted from a home doesn't come back. The folders no character on the lot works in, such as one of an agent taken away, are left alone, and listed once in the log. Nothing in `CLAUDE_CONFIG_DIR` is changed or deleted. From then on the characters remember in their homes, and Claude Code's own memory is off for them, so nothing new goes into its folders, which you can delete once the homes look right (see [A home of its own](#a-home-of-its-own)).
 
@@ -674,6 +750,7 @@ Copy the archives somewhere off the droplet. `claude` has the characters' conver
 - **There is no login, only [device tokens](#device-tokens).** Anyone with a device's token who can reach the server can tell the characters what to do and answer their approvals, so they can have it run commands on the droplet, with your Claude subscription, and your GitHub token if it has one. Give each device its own, and take a lost device's away with `remove-device`.
 - **Keep it on your tailnet.** `docker-compose.yml` publishes the server's port on the droplet's `127.0.0.1` only, so nothing outside the droplet reaches it but through `tailscale serve`. Don't change that to `8080:8080` or `0.0.0.0`: Docker opens a published port to the internet, past `ufw`. If others share your tailnet, Tailscale's access rules can keep them away from the droplet.
 - **Funnel only with care.** `tailscale funnel` publishes the server to the whole internet, for a device that can't join your tailnet, such as a Light Phone. Then the device tokens are the only guard, so read [Open it to the internet with Funnel](#open-it-to-the-internet-with-funnel), add only the devices you need, and check from off the tailnet that everything but `/health` answers `401` without a token.
+- **Deploying from the app shares one folder, and nothing more.** The container never gets the Docker socket or anything else of the droplet's but `deploy-shared`, and nothing written there is run: the droplet only looks for the request file, and always deploys `main` as it is on GitHub. The characters run as the same user as the server, so they could ask for a deploy too, but only of `main`, which they can't change unless your GitHub token lets them push to it. See [Deploying from the app](#deploying-from-the-app).
 - **Your token is yours alone.** The server runs on your Claude subscription, so don't share your instance or your token with anyone; let them run a server of their own. Keep `.env` readable only by you (`chmod 600 .env`), and if the token gets out, revoke it in your Claude account and make a new one.
 
 ### Without Docker
@@ -722,7 +799,7 @@ chmod 600 ~/.git-credentials
 git config --global url."https://github.com/".insteadOf git@github.com:
 ```
 
-To update, `git pull` in `~/a-life`, build it again, and `systemctl restart a-life-server`.
+To update, `git pull` in `~/a-life`, build it again, and `systemctl restart a-life-server`. Without Docker, the server can't be deployed from the app; its Settings says so.
 
 ## The API
 
@@ -760,6 +837,8 @@ A session's `{id}` is its character's, such as `builder` or `engineer`, and neve
 | `GET` | `/v1/usage` | | How much of Claude's 5-hour usage window is used, as the server last heard. See [below](#the-usage-and-its-stream). |
 | `GET` | `/v1/usage/events` | | The usage's stream (server-sent events): the usage as it is now, then again each time it changes. |
 | `GET` | `/v1/voice/{path}` | | The voice model's files, as they are in `ALIFE_VOICE_DIR`: `bundle.json`, then each file it lists. `404` for anything else, and for everything if there's no model. See [Voices](#voices). |
+| `GET` | `/v1/deploy` | | Whether the server can be deployed from the app, and how the last deploy went: `available`, `unavailable_reason` when it isn't, `built_from` (the commit the server was built from, if known), `requested_at` (seconds since 1970) while a deploy is waiting for the machine to start it, and `last`, the last deploy the machine wrote of, if any: `state` (`running`, `finished` or `failed`), `started_at`, `finished_at`, `commit`, `exit_code`, `message` and `log`, the last 40 lines of its log. See [Deploying from the app](#deploying-from-the-app). |
+| `POST` | `/v1/deploy` | | Asks the server's machine to deploy the latest `main`: pull it, build the server again and restart it. Answers `202` with the status, as `GET /v1/deploy` gives it, with `requested_at`. `409` while a deploy is waiting or running already, and `503` if the server can't be deployed from the app, each with the reason. Nothing from the request goes to the machine but when it was made. |
 | `PUT` | `/v1/devices/{token}` | `{"environment": "sandbox", "bundle_id": "dev.neoneon.alife", "name": "iPhone"}` | Registers a device for push notifications by its APNs token, in hex, or registers it again, which says it was seen: the app does it on every launch. `environment` is `sandbox` or `production`, the one its token belongs to, and `name` is only for the log. Answers `{"server_id": "…", "push_enabled": true}`: the server's own id, which its notifications carry, and whether it is set up to send. A device is taken while it isn't, so it hears once it is. `400` for a token that isn't hex, another environment, or a bundle id other than `ALIFE_APNS_TOPIC`. See [Push notifications](#push-notifications). |
 | `DELETE` | `/v1/devices/{token}` | | Forgets the device. `204`, also if it wasn't registered. |
 | `POST` | `/v1/devices/{token}/test` | | Sends the device a test notification, "a*life can reach you.", for the app's Send a test and for trying it with curl. `204` once Apple has taken it, `404` for a device that isn't registered, `410` if Apple says its token is gone (it is forgotten), `502` if Apple turned it away for another reason, and `503` if the server isn't set up to send. |
@@ -1401,6 +1480,7 @@ The lot has a hub of its own, `LotHub`, which keeps what stands on the lot, look
 | `ResetAgent.swift` | The `reset-agent` command, which takes the Team Lead's changes to a built-in agent or one of yours out of the overrides file again, some fields or all of them. See [The Team Lead and the added agents](#the-team-lead-and-the-added-agents). |
 | `RemoveAgent.swift` | The `remove-agent` command, which the Team Lead's recruiter runs, once you've said yes, to take an agent away from the added agents file, which never takes away a built-in agent or one in the agents file, and which says where the agent's home goes. See [The Team Lead and the added agents](#the-team-lead-and-the-added-agents). |
 | `RemoveFromLot.swift` | The `remove-from-lot` command, which the construction worker and the keeper run to take a building or a bed off the lot by deleting its file, only a Markdown file directly in their own character's folder, `buildings/` or `garden/`. See [The characters](#the-characters). |
+| `Deploys.swift` | `Deploys`: deploying the server from the app through the folder it shares with its machine (`ALIFE_DEPLOY_DIR`). Leaves the request there, refusing while one is waiting or running, and reads back the `status` file and the end of `deploy.log` that `pull-and-build.sh` writes, with the commit the server was built from (`ALIFE_COMMIT`). See [Deploying from the app](#deploying-from-the-app). |
 | `routes.swift` | The HTTP API, with every route but `/health` behind the device tokens, including the init call a front end takes everything on from, the event streams, the roster's, the lot's and the usage's, the models, the avatars and choosing one, the voice model's files, registering devices for notifications, and the files handed over: an upload streamed to disk and refused over 15 MB, and fetching one. |
 | `SessionHub.swift` | One session's event log, snapshot, and fan-out to its open streams, and `follow()`, its live events only, for the push notifier. |
 | `DeviceRegistry.swift` | The devices registered for push notifications, and the server's own id, kept in `devices.json`; devices not seen for 90 days are forgotten. See [Push notifications](#push-notifications). |
@@ -1426,10 +1506,12 @@ The lot has a hub of its own, `LotHub`, which keeps what stands on the lot, look
 | `DummyCharacter.swift` | The scripted stand-in, with a made-up context that fills and compacts, a model it takes from the picker but doesn't run on, and a home its configuration shows but its script doesn't use. |
 | `fetch-voice.sh` | Not in `Sources`: fetches the voice model into `ALIFE_VOICE_DIR`, on a Mac or on Linux. See [Voices](#voices). |
 | `Dockerfile` | Not in `Sources`: the server's image, built from the root of the checkout, with Swift, Node, Claude Code and git to run in. See [Run it on a server](#run-it-on-a-server). |
-| `docker-compose.yml` | Not in `Sources`: runs the image with its volumes, on `127.0.0.1:8080` only, with the settings in `.env`. |
+| `docker-compose.yml` | Not in `Sources`: runs the image with its volumes, on `127.0.0.1:8080` only, with the settings in `.env`, and the `deploy-shared` folder shared with the machine for deploying from the app. |
 | `.env.example` | Not in `Sources`: the settings `.env` has for `docker-compose.yml`, above all your Claude token. |
 | `deploy/docker-entrypoint.sh` | Not in `Sources`: starts the server in its container, or runs a command such as `add-device`, after setting git up with your GitHub token, cloning the a\*life Engineer's checkout and copying the agents file, the first time. |
 | `deploy/a-life-server.service` | Not in `Sources`: a systemd unit that runs the server as a user of its own, without Docker. See [Without Docker](#without-docker). |
+| `deploy/a-life-deploy.path` | Not in `Sources`: a systemd path unit for the machine the server runs on in Docker, which watches the shared `deploy-shared` folder for a deploy asked for in the app and starts `a-life-deploy.service`. See [Deploying from the app](#deploying-from-the-app). |
+| `deploy/a-life-deploy.service` | Not in `Sources`: the systemd unit that runs `../pull-and-build.sh --deploy-dir` as the user that owns the checkout, when `a-life-deploy.path` starts it. |
 
 ## Tests
 
@@ -1456,6 +1538,8 @@ The tests start the server on a free local port with the dummy characters and dr
 `PushTests` follow jobs to their notifications, without the network: `JobWatch` sending one for a finished job and one for an error, none for an interrupt, the usage limit, a question, a status said again, one with no run before it or starting over, one for each of two jobs, one for carrying on after the usage limit with the task from before it, and the job's record and its seeding from the session; `JobSummary`'s line, the task cut at a word and its Markdown taken out, "and 4 more", the durations, a job that stopped, the 178 characters with the files giving way first, and "Engineer finished their work."; the payload, with a reply's text nowhere in it, under Apple's 4 KB, and its keys; `DeviceRegistry` registering, updating and forgetting devices, keeping them and its id across a restart and forgetting old ones; the four settings; and the routes, with a fake sender, registering, refusing what isn't a device of this app, the test notification, no settings, and the dummies finishing a job with a notification to each device, a device Apple says is gone forgotten, and no notification for stopping one.
 
 `AvatarTests` check the avatars: eight robots and eight monsters, each a 12 by 12 grid of `#` and `.` with some ink and not all, ids that are unique and their names in lowercase, no two alike, the check finding what is wrong, the agents file's comment naming every one, `avatar` in the agents file, a choice kept in `avatars.json` until the agents file changes or the avatar is gone, and the front ends fetching them from `GET /v1/avatars`, seeing the agents file's (and none for one the server doesn't have), choosing one for every front end, keeping it across starting over, an unknown id refused with `400`, and going back to the agents file's.
+
+`DeployTests` check deploying from the app with a temporary shared folder: a server without the folder, or with one that isn't there, saying it can't be deployed and why, the settings from the environment, asking leaving a request with nothing in it but the time, a second request refused while the first waits or one runs, and let through once it has waited or run so long it has surely stopped, or the last has finished, the status file read as `pull-and-build.sh` writes it (what it leaves out, and states nobody knows, too), only the last lines of the log, from the end of a long one, with lines written over by carriage returns as they ended, and, over HTTP with the client package, asking, being refused with the reason, and following a deploy to its failure, and a `503` from a server that can't be deployed. `DeviceTokenTests` include both deploy routes.
 
 `VoiceModelTests` fetch a voice model's files from the address the client package gives, names with spaces in them included, and check that nothing outside it, and no hidden file, is served, and that a server without a model has nothing to fetch.
 

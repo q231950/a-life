@@ -255,6 +255,26 @@ public struct ALifeServerClient: Sendable {
         try await send("POST", devicePath(token, "test"))
     }
 
+    /// Whether the server can be deployed from the app, the commit it was
+    /// built from, and how the last deploy went. A 404 from servers from
+    /// before they offered it.
+    public func deployStatus() async throws -> DeployStatus {
+        var request = makeRequest("GET", "/v1/deploy")
+        // Asked over and over while the server restarts, so it gives up soon.
+        request.timeoutInterval = 10
+        return try JSONDecoder().decode(DeployStatus.self, from: await perform(request))
+    }
+
+    /// Asks the server's machine to deploy the latest `main`: to pull it,
+    /// build the server again and restart it, which takes the server away
+    /// for a while. Answers with the status, the request in it. A 409 while
+    /// one is waiting or running already, and a 503 from a server that
+    /// can't be deployed from the app, each with the reason.
+    @discardableResult
+    public func requestDeploy() async throws -> DeployStatus {
+        try JSONDecoder().decode(DeployStatus.self, from: await send("POST", "/v1/deploy"))
+    }
+
     /// Where the server offers the voice model the characters speak with:
     /// a Phonon model bundle, its `bundle.json` and every file it lists, at
     /// the same paths under this address. The server answers 404 for all of

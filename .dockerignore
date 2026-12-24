@@ -7,3 +7,4 @@
 **/.env
 **/.DS_Store
 **/*.p8
+**/deploy-shared

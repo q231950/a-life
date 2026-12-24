@@ -209,6 +209,10 @@ struct PushSetup: Sendable {
 /// before anything else happens, but those of the characters waiting for
 /// the usage limit, who carry on in their conversations.
 ///
+/// Whether the server can be deployed from the app is as `deploys` says: if
+/// `nil`, `ALIFE_DEPLOY_DIR` and `ALIFE_COMMIT` (see `Deploys`), unless
+/// `players` is given, when it can't be.
+///
 /// Each character's home, where it keeps what it wants to remember, is made
 /// with its session, in `homesDirectory`: if `nil`, `ALIFE_HOMES_DIR` (see
 /// `AgentHomes`), unless `players` is given, when no homes are made. The
@@ -237,6 +241,7 @@ func configure(
     claudeMemories claudeMemoriesGiven: ClaudeMemoryImport? = nil,
     push pushGiven: PushSetup? = nil,
     deviceTokens deviceTokensGiven: DeviceTokenGate? = nil,
+    deploys deploysGiven: Deploys? = nil,
     lotSurveyInterval: Duration = .seconds(1),
     teamWatchInterval: Duration = .seconds(1),
     deviceTokenWatchInterval: Duration = .seconds(1)
@@ -531,10 +536,24 @@ func configure(
         await team.watch(every: teamWatchInterval)
     }
 
+    // Deploying the server from the app, through the folder it shares with
+    // its machine, if it has one.
+    let deploys = deploysGiven ?? (playersGiven == nil ? Deploys.fromEnvironment() : Deploys(directory: nil, builtFrom: nil))
+    if let builtFrom = deploys.builtFrom {
+        app.logger.notice("Built from commit \(builtFrom)")
+    }
+    if let directory = deploys.directory {
+        if let problem = Deploys.problem(with: directory) {
+            app.logger.warning("It can't be deployed from the app: \(problem)")
+        } else {
+            app.logger.notice("It can be deployed from the app, through \(directory.path)")
+        }
+    }
+
     app.lifecycle.use(EndSessionsOnShutdown(team: team, lot: lot, usage: usage, push: push, deviceTokens: deviceTokens))
     routes(
         app, team: team, lot: lot, usage: usage, models: models, avatars: avatarChoices, voice: voiceDirectory, push: push, uploads: uploads,
-        deviceTokens: deviceTokens
+        deviceTokens: deviceTokens, deploys: deploys
     )
 }
 

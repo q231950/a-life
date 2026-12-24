@@ -151,6 +151,8 @@ final class DeviceTokenTests: XCTestCase {
         ("GET", "v1/usage", nil),
         ("GET", "v1/usage/events", nil),
         ("GET", "v1/voice/bundle.json", nil),
+        ("GET", "v1/deploy", nil),
+        ("POST", "v1/deploy", nil),
         ("DELETE", "v1/devices/abcdef0123456789", nil),
     ]
 

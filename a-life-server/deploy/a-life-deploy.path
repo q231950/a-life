@@ -1,0 +1,24 @@
+# Watches the folder a-life-server shares with this machine for a deploy asked
+# for in the app, and starts a-life-deploy.service when one is. For the server
+# in Docker, with docker-compose.yml's deploy-shared folder.
+#
+# The path below is for a checkout in root's home, as in "Run it on a server"
+# in a-life-server/README.md; change it if yours is elsewhere. Copy this and
+# a-life-deploy.service to /etc/systemd/system/, then:
+#
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now a-life-deploy.path
+#
+# See Updating in a-life-server/README.md.
+
+[Unit]
+Description=Watch for a deploy of a-life-server asked for in the app
+
+[Path]
+# The file the server leaves. The service takes it away as it starts, and this
+# doesn't start it again while it runs.
+PathExists=/root/a-life/a-life-server/deploy-shared/request
+Unit=a-life-deploy.service
+
+[Install]
+WantedBy=multi-user.target
