@@ -31,17 +31,22 @@ actor Team {
     private let make: @Sendable (Character) async -> HostedSession
     private let joined: @Sendable (HostedSession) async -> Void
     private let left: @Sendable (HostedSession) async -> Void
+    private let departed: @Sendable (HostedSession) async -> Void
     private let logger: Logger
 
     /// A team of `sessions`, made for `cast`, whose added agents are in
     /// `addedFile` (if there is one to watch). `make` makes the session of
     /// an agent that joins, and `joined` and `left` hear about each that
-    /// joins or leaves, once its session is there or is gone.
+    /// joins or leaves, once its session is there or is gone. `departed`
+    /// hears, after `left`, about each added agent that has left for good,
+    /// taken away by the Team Lead, rather than to be made again as it is
+    /// now; never about a built-in agent or one in the agents file.
     init(
         sessions: [HostedSession], cast: Cast.Layers, ownSource: String = "the agents file", addedFile: URL?,
         make: @escaping @Sendable (Character) async -> HostedSession,
         joined: @escaping @Sendable (HostedSession) async -> Void = { _ in },
         left: @escaping @Sendable (HostedSession) async -> Void = { _ in },
+        departed: @escaping @Sendable (HostedSession) async -> Void = { _ in },
         logger: Logger = Logger(label: "a-life.team")
     ) {
         self.sessions = sessions
@@ -54,6 +59,7 @@ actor Team {
         self.make = make
         self.joined = joined
         self.left = left
+        self.departed = departed
         self.logger = logger
         lastText = addedFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
     }
@@ -109,7 +115,8 @@ actor Team {
     /// has gone (or is there as another, so it is made again), and a session
     /// for each that isn't there yet. The clients are told, as soon as who is
     /// there has changed, before a leaving session's streams close, so that a
-    /// front end sees the roster change rather than a stream end.
+    /// front end sees the roster change rather than a stream end. Only an
+    /// added agent that has gone, not one made again, has departed.
     func reconcile(to cast: [Character]) async {
         let wanted = Dictionary(uniqueKeysWithValues: cast.map { ($0.id, $0) })
         let leaving = sessions.filter { wanted[$0.id] != characters[$0.id] }
@@ -122,6 +129,9 @@ actor Team {
                 await session.hub.closeStreams()
                 await session.backend.shutdown()
                 await left(session)
+                if wanted[session.id] == nil, origin(of: session.id) == .added {
+                    await departed(session)
+                }
             }
         }
         var next: [HostedSession] = []

@@ -152,6 +152,69 @@ final class AgentHomesTests: XCTestCase {
         XCTAssertEqual(homes.unclaimed(by: [.builder]), ["conservationist", "engineer", "old-engineer", "painter", "team-lead"])
     }
 
+    // MARK: Leaving
+
+    func testADepartedHomeGoesToDepartedWithEverythingInIt() throws {
+        let folder = try temporaryFolder()
+        let homes = AgentHomes(directory: folder)
+        let today = Date()
+        let home = try homes.home(for: .birdwatcher)
+        try write("- [Snails](snails.md): the person likes snails\n", to: home.index)
+        try write("Blackbirds by the barn.\n", to: home.notes.appendingPathComponent("sightings.md"))
+
+        let moved = try XCTUnwrap(try homes.depart("birdwatcher", today: today))
+        XCTAssertEqual(moved.deletingLastPathComponent().lastPathComponent, ".departed")
+        XCTAssertEqual(moved.deletingLastPathComponent().deletingLastPathComponent().path, folder.path)
+        XCTAssertEqual(moved.lastPathComponent, "birdwatcher-\(day(today))")
+        XCTAssertFalse(homes.hasHome(for: "birdwatcher"))
+        XCTAssertEqual(try read(moved.appendingPathComponent("memory/MEMORY.md")), "- [Snails](snails.md): the person likes snails\n")
+        XCTAssertEqual(try read(moved.appendingPathComponent("notes/sightings.md")), "Blackbirds by the barn.\n")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: moved.appendingPathComponent("HOME.md").path))
+        // The departed aren't homes anybody could claim.
+        XCTAssertEqual(homes.unclaimed(by: []), [])
+    }
+
+    func testASecondDepartureTheSameDayDoesntOverwriteTheFirst() throws {
+        let folder = try temporaryFolder()
+        let homes = AgentHomes(directory: folder)
+        let today = Date()
+        let first = try homes.home(for: .birdwatcher)
+        try write("The first one.\n", to: first.notes.appendingPathComponent("who.md"))
+        let firstMoved = try XCTUnwrap(try homes.depart("birdwatcher", today: today))
+
+        let second = try homes.home(for: .birdwatcher)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.notes.appendingPathComponent("who.md").path), "a new home starts empty")
+        try write("The second one.\n", to: second.notes.appendingPathComponent("who.md"))
+        let secondMoved = try XCTUnwrap(try homes.depart("birdwatcher", today: today))
+        try homes.home(for: .birdwatcher)
+        let thirdMoved = try XCTUnwrap(try homes.depart("birdwatcher", today: today))
+
+        XCTAssertEqual(firstMoved.lastPathComponent, "birdwatcher-\(day(today))")
+        XCTAssertEqual(secondMoved.lastPathComponent, "birdwatcher-\(day(today))-2")
+        XCTAssertEqual(thirdMoved.lastPathComponent, "birdwatcher-\(day(today))-3")
+        XCTAssertEqual(try read(firstMoved.appendingPathComponent("notes/who.md")), "The first one.\n")
+        XCTAssertEqual(try read(secondMoved.appendingPathComponent("notes/who.md")), "The second one.\n")
+    }
+
+    func testThereIsNothingToMoveWithoutAHome() throws {
+        let folder = try temporaryFolder()
+        let homes = AgentHomes(directory: folder)
+        XCTAssertNil(try homes.depart("painter"))
+        XCTAssertNil(try homes.depart(".departed"))
+        XCTAssertNil(try homes.depart(".."))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: homes.departed.path))
+    }
+
+    /// `date`'s day where the tests run, as the departed homes are named.
+    private func day(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
     // MARK: Inside or not
 
     func testOnlyPathsInTheHomeAreAllowedWithoutAsking() throws {
