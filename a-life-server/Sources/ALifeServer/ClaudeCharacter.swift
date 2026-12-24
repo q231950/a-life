@@ -24,6 +24,13 @@ import Vapor
 ///   look at, and a line saying where each file is. What it saves in the
 ///   folder's `for-you` is handed to you after each tool's result and at the
 ///   end of each turn. It is told how in its system prompt, with its role.
+/// - It has a home of its own (`AgentHome`), where it keeps its memories and
+///   notes, and Claude Code keeps none of its own. It is told about the home
+///   after its role, with the index of its memories, and its helper at the
+///   end of its prompt. The home is one of the session's directories
+///   (`--add-dir`), with settings that let it read and write there without
+///   asking; should Claude Code ask all the same, it is let through without
+///   asking you. A character in `plan` mode can only read it.
 ///
 /// The CLI runs where the character works: on the lot, in the a*life
 /// checkout for the Engineer, or in a project of its own
@@ -151,6 +158,9 @@ actor ClaudeCharacter: SessionBackend {
     /// such as a file it saved for you that was too big to hand over.
     private var notesForNextTurn: [String] = []
 
+    /// The character's home, where it keeps what it remembers, if it has one.
+    private let home: AgentHome?
+
     private struct HelperOut {
         /// The kind of subagent, such as `construction-worker`.
         var agentType: String?
@@ -171,7 +181,8 @@ actor ClaudeCharacter: SessionBackend {
         model: ClaudeModel? = nil,
         choices: ModelChoices? = nil,
         models: ModelCatalog? = nil,
-        uploads: UploadStore? = nil
+        uploads: UploadStore? = nil,
+        home: AgentHome? = nil
     ) {
         self.character = character
         self.hub = hub
@@ -184,12 +195,18 @@ actor ClaudeCharacter: SessionBackend {
         self.choices = choices
         self.models = models
         self.uploads = uploads
+        self.home = home
     }
 
-    /// The CLI's arguments.
+    /// The CLI's arguments. The home's index is read as they are made, so
+    /// the character is shown it as it is when its CLI starts.
     var arguments: [String] {
-        let agents: JSONValue = [character.helper.name: character.helper.definition]
+        let (homeSection, helperSection) = Self.homeSections(for: character, home: home)
+        let agents: JSONValue = [character.helper.name: character.helper.definition(adding: helperSection)]
         var role = character.role
+        if let homeSection {
+            role += "\n\n" + homeSection
+        }
         if let uploadsFolder {
             role += "\n\n" + Self.handingOver(in: uploadsFolder)
         }
@@ -209,6 +226,11 @@ actor ClaudeCharacter: SessionBackend {
             // it would in its own workspace.
             arguments += ["--add-dir", uploadsFolder.path]
         }
+        if let home {
+            // So it and its helper read and write there as in its workspace.
+            arguments += ["--add-dir", home.root.path]
+        }
+        arguments += ["--settings", Self.settings(for: home, canWrite: Self.writesHome(character))]
         if let model {
             arguments += ["--model", model.rawValue]
         }
@@ -223,6 +245,81 @@ actor ClaudeCharacter: SessionBackend {
     func configuration(origin: Cast.Origin) -> AgentConfiguration {
         AgentConfiguration(character, origin: origin, arguments: arguments, tools: sessionTools)
     }
+
+    // MARK: Its home
+
+    /// Whether `character` can write in its home: not in `plan` mode, where
+    /// Claude Code writes nothing, so it is only told it can read there.
+    static func writesHome(_ character: Character) -> Bool {
+        character.permissionMode != "plan"
+    }
+
+    /// Whether a helper with `tools` can write files with them.
+    static func writesFiles(_ tools: [String]) -> Bool {
+        tools.contains { homeWritingTools.contains($0) }
+    }
+
+    /// The tools that read a file, and those that write one, which are let
+    /// through without asking you inside the character's home.
+    static let homeReadingTools: Set<String> = ["Read"]
+    static let homeWritingTools: Set<String> = ["Write", "Edit", "MultiEdit"]
+
+    /// What `character` is told about its `home`, after its role, and what
+    /// its helper is told, at the end of its prompt; neither without a home.
+    static func homeSections(for character: Character, home: AgentHome?) -> (role: String?, helper: String?) {
+        guard let home else { return (nil, nil) }
+        let writes = writesHome(character)
+        return (
+            home.instructions(canWrite: writes),
+            home.helperInstructions(canWrite: writes && writesFiles(character.helper.tools))
+        )
+    }
+
+    /// The `--settings` the CLI starts with, as JSON: Claude Code's own
+    /// memory off, and, with a `home`, rules that let the character and its
+    /// helper read there, and write there if it `canWrite`, without asking.
+    /// Only its own home: never the folder of homes, or anyone else's. A
+    /// home reached through a link has a rule for where it really is, too.
+    static func settings(for home: AgentHome?, canWrite: Bool) -> String {
+        var settings: [String: JSONValue] = [
+            // Belt and braces, with CLAUDE_CODE_DISABLE_AUTO_MEMORY.
+            "autoMemoryEnabled": false,
+        ]
+        if let home {
+            var folders = [home.root.path]
+            if let resolved = AgentHome.resolved(home.root.path) {
+                folders.append("/" + resolved.joined(separator: "/"))
+            }
+            var allowed: [JSONValue] = []
+            for folder in folders where !allowed.contains(.string(rule("Read", folder))) {
+                // Claude Code's rules for an absolute path start with `//`,
+                // and `Edit` stands for every tool that writes a file.
+                allowed.append(.string(rule("Read", folder)))
+                if canWrite { allowed.append(.string(rule("Edit", folder))) }
+            }
+            settings["permissions"] = ["allow": .array(allowed)]
+        }
+        return String(decoding: (try? JSONValue.object(settings).encoded()) ?? Data("{}".utf8), as: UTF8.self)
+    }
+
+    /// Claude Code's permission rule for `tool` on everything in `folder`.
+    private static func rule(_ tool: String, _ folder: String) -> String {
+        var folder = folder
+        while folder.count > 1, folder.hasSuffix("/") { folder.removeLast() }
+        return "\(tool)(/\(folder)/**)"
+    }
+
+    /// Whether the tool call `request`, a `can_use_tool`, only reads or
+    /// writes a file in the character's home, and so goes ahead without
+    /// asking you. Writing only if it can write there.
+    private func isInHome(_ request: JSONValue) -> Bool {
+        guard let home, let tool = request["tool_name"]?.string,
+              Self.homeReadingTools.contains(tool) || (Self.writesHome(character) && Self.homeWritingTools.contains(tool)),
+              let path = request["input"]?["file_path"]?.string else { return false }
+        return home.allowsWithoutAsking(path: path)
+    }
+
+    // MARK: Its files
 
     /// What the character is told about handing files over, with its
     /// conversation's folder for them, `folder`.
@@ -460,7 +557,7 @@ actor ClaudeCharacter: SessionBackend {
         if let connection { return connection }
         let connection: any ClaudeCodeConnection
         do {
-            connection = try claudeCode.launch(arguments, in: character.workspace, for: character.id)
+            connection = try claudeCode.launch(arguments, in: character.workspace, for: character.id, home: home?.root)
         } catch {
             logger.error("Couldn't start Claude Code for \(character.name): \(error)")
             throw Abort(.serviceUnavailable, reason: "Couldn't start Claude Code for \(character.name): \(error)")
@@ -689,6 +786,12 @@ actor ClaudeCharacter: SessionBackend {
             // Hooks, MCP servers and the like, which this server doesn't host.
             let subtype = request["subtype"]?.string ?? "this request"
             try? connection.send(Self.controlError(to: requestID, "a*life doesn't handle \(subtype)"))
+            return
+        }
+        if isInHome(request) {
+            // Its memories and notes, which nobody is asked about, should
+            // Claude Code ask despite the settings.
+            try? connection.send(Self.controlResponse(to: requestID, ["behavior": "allow", "updatedInput": request["input"] ?? [:]]))
             return
         }
         let toolName = request["display_name"]?.string ?? request["tool_name"]?.string ?? "a tool"

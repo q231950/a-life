@@ -119,10 +119,14 @@ struct Helper: Equatable, Sendable {
     let model: ClaudeModel?
 
     /// The `--agents` entry for it.
-    var definition: JSONValue {
+    var definition: JSONValue { definition(adding: nil) }
+
+    /// The `--agents` entry for it, with `section`, such as what it is told
+    /// about its character's home, at the end of its prompt.
+    func definition(adding section: String?) -> JSONValue {
         [
             "description": .string(description),
-            "prompt": .string(prompt),
+            "prompt": .string(section.map { prompt + "\n\n" + $0 } ?? prompt),
             "tools": .array(tools.map(JSONValue.string)),
             "model": .string(model?.rawValue ?? "inherit"),
         ]

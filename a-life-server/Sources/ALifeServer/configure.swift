@@ -390,12 +390,14 @@ func configure(
         }
         let avatar = await avatarChoices.avatar(for: character.id, fileAvatar: fileAvatar)
         // Its home, made if it hasn't one yet. Without one it still plays,
-        // since it isn't told about it yet.
+        // with nowhere to keep what it remembers.
+        var home: AgentHome?
         if let homes {
             let folder = homes.folder(for: character.id).path
             let isNew = !homes.hasHome(for: character.id)
             do {
-                let home = try homes.home(for: character)
+                let made = try homes.home(for: character)
+                home = made
                 if isNew {
                     app.logger.notice("Made \(character.name)'s home, in \(folder)")
                     // What Claude Code remembered for it, once, into its
@@ -404,7 +406,7 @@ func configure(
                     if let memoriesToBring {
                         let sharers = cast.contains { $0.id == character.id } ? cast : cast + [character]
                         do {
-                            if let brought = try memoriesToBring.bringOverIfAny(for: character, among: sharers, into: home) {
+                            if let brought = try memoriesToBring.bringOverIfAny(for: character, among: sharers, into: made) {
                                 app.logger.notice("Brought \(ClaudeMemoryImport.describe(brought, of: character.name)) over into its home")
                             }
                         } catch {
@@ -435,10 +437,10 @@ func configure(
             }
             backend = ClaudeCharacter(
                 character, hub: hub, claudeCode: launcher, logger: app.logger, continues: continues, usage: usage,
-                model: model, choices: choices, models: models, uploads: uploads
+                model: model, choices: choices, models: models, uploads: uploads, home: home
             )
         case .dummies(let step):
-            backend = DummyCharacter(character, hub: hub, step: step, usage: usage, uploads: uploads)
+            backend = DummyCharacter(character, hub: hub, step: step, usage: usage, uploads: uploads, home: home)
         }
         await backend.reset() // starts the first conversation, and forgets what it waited for
         if !joining, let claude = backend as? ClaudeCharacter, let entry = waiting[character.id] {

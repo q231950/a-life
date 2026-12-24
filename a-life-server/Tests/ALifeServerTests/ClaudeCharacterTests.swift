@@ -791,10 +791,259 @@ final class ClaudeCodeProcessTests: XCTestCase {
             XCTAssertEqual("\(error)", "ALIFE_REPO_DIR is \(missing), which isn't a directory. Set it to a checkout of a*life.")
         }
     }
+
+    // MARK: Its home
+
+    /// `character` with a home of its own in a folder of homes, made with
+    /// a memory in its index, and the folder, thrown away after the test.
+    private func makeWithHome(_ character: Character) async throws -> (ClaudeCharacter, SessionHub, FakeClaudeCode, AgentHome, AgentHomes) {
+        let folder = try lot()
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let homes = AgentHomes(directory: folder.appendingPathComponent("homes", isDirectory: true))
+        let home = try homes.home(for: character)
+        try Data("- [Small buildings](small-buildings.md): the person likes them small\n".utf8).write(to: home.index)
+        let hub = SessionHub(id: character.id, name: character.name, model: character.model, fileModel: character.model)
+        let claudeCode = FakeClaudeCode()
+        let backend = ClaudeCharacter(
+            character, hub: hub, claudeCode: claudeCode, logger: Logger(label: "test"), model: character.model, home: home
+        )
+        await backend.reset()
+        return (backend, hub, claudeCode, home, homes)
+    }
+
+    /// The rules in the `--settings` of `arguments`.
+    private func allowed(in arguments: [String]) throws -> [String] {
+        let settings = try JSONValue.decode(Data(XCTUnwrap(value(after: "--settings", in: arguments)).utf8))
+        return settings["permissions"]?["allow"]?.array?.compactMap(\.string) ?? []
+    }
+
+    /// The paths a home is at: where it is said to be, and where it really
+    /// is, which on macOS may be under /private.
+    private func paths(of home: AgentHome) throws -> Set<String> {
+        let resolved = try XCTUnwrap(AgentHome.resolved(home.root.path))
+        return [home.root.path, "/" + resolved.joined(separator: "/")]
+    }
+
+    /// A `can_use_tool` request for `tool` on `path`, as `id`, from the
+    /// character or its helper.
+    private func asks(_ id: String, _ tool: String, _ path: String, fromHelper: Bool = false) -> String {
+        let helper = fromHelper ? #","agent_id":"task-1""# : ""
+        return #"{"type":"control_request","request_id":"\#(id)","request":{"subtype":"can_use_tool","tool_name":"\#(tool)","input":{"file_path":"\#(path)","content":"Remember this"},"tool_use_id":"toolu_\#(id)"\#(helper)}}"#
+    }
+
+    /// Waits until `cli` has been answered about the request `id`, and
+    /// returns the answer.
+    @discardableResult
+    private func answer(to id: String, from cli: FakeClaudeCLI, file: StaticString = #filePath, line: UInt = #line) async -> JSONValue? {
+        for _ in 0..<300 {
+            if let sent = cli.sent.last(where: { $0["type"]?.string == "control_response" && $0["response"]?["request_id"]?.string == id }) {
+                return sent["response"]?["response"]
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTFail("\(id) was never answered", file: file, line: line)
+        return nil
+    }
+
+    func testTheCharacterIsGivenItsHomeAndToldAboutIt() async throws {
+        let (builder, _, claudeCode, home, homes) = try await makeWithHome(.builder)
+        try await builder.handleMessage("Build me an office")
+        let arguments = try XCTUnwrap(claudeCode.launches.first)
+
+        // It is one of the session's directories, and in its environment.
+        let directories = arguments.indices.filter { arguments[$0] == "--add-dir" }.map { arguments[$0 + 1] }
+        XCTAssertEqual(directories, [home.root.path])
+        XCTAssertEqual(claudeCode.homes, [home.root])
+
+        // It reads and writes there without asking, and nowhere else.
+        let rules = try allowed(in: arguments)
+        let folders = try paths(of: home)
+        XCTAssertEqual(Set(rules), Set(folders.flatMap { ["Read(/\($0)/**)", "Edit(/\($0)/**)"] }))
+        XCTAssertTrue(rules.allSatisfy { $0.hasPrefix("Read(//") || $0.hasPrefix("Edit(//") })
+        XCTAssertFalse(rules.contains("Read(/\(homes.directory.path)/**)"))
+        XCTAssertFalse(rules.contains("Edit(/\(homes.directory.path)/**)"))
+        // And Claude Code keeps no memory of its own for it.
+        let settings = try JSONValue.decode(Data(XCTUnwrap(value(after: "--settings", in: arguments)).utf8))
+        XCTAssertEqual(settings["autoMemoryEnabled"], false)
+
+        // Its role, then its home, with its index.
+        let prompt = try XCTUnwrap(value(after: "--append-system-prompt", in: arguments))
+        XCTAssertEqual(prompt, Character.builder.role + "\n\n" + home.instructions())
+        XCTAssertTrue(prompt.contains("# Your home"))
+        XCTAssertTrue(prompt.contains(home.root.path))
+        XCTAssertTrue(prompt.hasSuffix("## memory/MEMORY.md\n\n- [Small buildings](small-buildings.md): the person likes them small"))
+        XCTAssertTrue(prompt.contains("You can read and write in your home without asking."))
+
+        // Its construction worker's prompt, then a word about the home.
+        let agents = try JSONValue.decode(Data(XCTUnwrap(value(after: "--agents", in: arguments)).utf8))
+        let helperPrompt = try XCTUnwrap(agents["construction-worker"]?["prompt"]?.string)
+        XCTAssertEqual(helperPrompt, Character.builder.helper.prompt + "\n\n" + home.helperInstructions())
+        XCTAssertTrue(helperPrompt.contains(home.index.path))
+        XCTAssertTrue(helperPrompt.contains("You can read and write there without asking."))
+
+        // Its configuration says so too.
+        let configuration = await builder.configuration(origin: .builtIn)
+        XCTAssertEqual(configuration.role, prompt)
+        XCTAssertEqual(configuration.helper.prompt, helperPrompt)
+        XCTAssertEqual(configuration.extraDirectories, [home.root.path])
+    }
+
+    func testTheIndexIsReadWhenItsCLIStarts() async throws {
+        let (builder, _, claudeCode, home, _) = try await makeWithHome(.builder)
+        try Data("- [Blue sheds](blue-sheds.md): the person likes their sheds blue\n".utf8).write(to: home.index)
+        try await builder.handleMessage("Paint the shed")
+        let prompt = try XCTUnwrap(value(after: "--append-system-prompt", in: XCTUnwrap(claudeCode.launches.first)))
+        XCTAssertTrue(prompt.hasSuffix("- [Blue sheds](blue-sheds.md): the person likes their sheds blue"))
+        XCTAssertFalse(prompt.contains("Small buildings"))
+    }
+
+    func testAHelperThatCantWriteFilesIsToldToPassMemoriesOn() async throws {
+        // The recruiter adds agents with the server's command, not by writing.
+        let (teamLead, _, claudeCode, home, _) = try await makeWithHome(.teamLead)
+        try await teamLead.handleMessage("Who is on the lot?")
+        let arguments = try XCTUnwrap(claudeCode.launches.first)
+        let agents = try JSONValue.decode(Data(XCTUnwrap(value(after: "--agents", in: arguments)).utf8))
+        XCTAssertEqual(agents["recruiter"]?["prompt"]?.string, Character.teamLead.helper.prompt + "\n\n" + home.helperInstructions(canWrite: false))
+        // The Team Lead itself writes there all the same.
+        XCTAssertTrue(try XCTUnwrap(value(after: "--append-system-prompt", in: arguments)).hasSuffix(home.instructions()))
+    }
+
+    func testReadingAndWritingInItsHomeIsNeverAskedAbout() async throws {
+        let (builder, hub, claudeCode, home, homes) = try await makeWithHome(.builder)
+        try await builder.handleMessage("Remember that I like small buildings")
+        let cli = try XCTUnwrap(claudeCode.clis.first)
+        let memory = home.memory.appendingPathComponent("small-buildings.md").path
+
+        // In its home, by the character or its helper, Claude Code is told
+        // yes at once, and nobody is asked.
+        let inHome: [(id: String, tool: String, path: String, fromHelper: Bool)] = [
+            ("write", "Write", memory, false),
+            ("edit", "Edit", home.index.path, false),
+            ("multi", "MultiEdit", home.notes.appendingPathComponent("log.md").path, false),
+            ("read", "Read", home.index.path, false),
+            ("helper", "Write", home.notes.appendingPathComponent("plan.md").path, true),
+        ]
+        for request in inHome {
+            cli.say(asks(request.id, request.tool, request.path, fromHelper: request.fromHelper))
+            let reply = await answer(to: request.id, from: cli)
+            XCTAssertEqual(reply?["behavior"], "allow", request.id)
+            XCTAssertEqual(reply?["updatedInput"]?["file_path"]?.string, request.path, request.id)
+        }
+
+        // Anywhere else is asked about as ever: on the lot, out of the home
+        // through `..`, or in someone else's home.
+        let elsewhere = [
+            ("lot", "/lot/buildings/office.md"),
+            ("up", home.root.path + "/../../lot/buildings/office.md"),
+            ("next-door", homes.folder(for: "engineer").appendingPathComponent("memory/MEMORY.md").path),
+        ]
+        for (id, path) in elsewhere {
+            cli.say(asks(id, "Write", path))
+        }
+        let state = await until(hub, "the approvals") { $0.approvals.count == elsewhere.count }
+        XCTAssertEqual(state.approvals.map(\.id), elsewhere.map { $0.0 })
+        XCTAssertEqual(state.stopReason, .requiresAction)
+        // Nothing about the home is in the conversation.
+        let asked = state.conversation.compactMap { entry -> String? in
+            if case .approval(let approval, outcome: _) = entry { return approval.id }
+            return nil
+        }
+        XCTAssertEqual(asked, elsewhere.map { $0.0 })
+    }
+
+    func testAWayOutOfTheHomeThroughALinkIsAskedAbout() async throws {
+        let (builder, hub, claudeCode, home, _) = try await makeWithHome(.builder)
+        let lot = try lot()
+        addTeardownBlock { try? FileManager.default.removeItem(at: lot) }
+        try FileManager.default.createSymbolicLink(atPath: home.notes.appendingPathComponent("lot").path, withDestinationPath: lot.path)
+        try await builder.handleMessage("Tidy up")
+        let cli = try XCTUnwrap(claudeCode.clis.first)
+        cli.say(asks("link", "Write", home.notes.appendingPathComponent("lot/buildings/shed.md").path))
+        let state = await until(hub, "the approval") { !$0.approvals.isEmpty }
+        XCTAssertEqual(state.approvals.map(\.id), ["link"])
+    }
+
+    func testInPlanModeItOnlyReadsItsHome() async throws {
+        let planner = Character(
+            id: "planner", name: "Planner", color: nil, changesThings: false, permissionMode: "plan", model: nil, workspace: .lot,
+            role: "You plan.", helper: Character.builder.helper
+        )
+        let (backend, hub, claudeCode, home, _) = try await makeWithHome(planner)
+        try await backend.handleMessage("Plan a garden")
+        let arguments = try XCTUnwrap(claudeCode.launches.first)
+
+        // Only reading is let through, and it is told so, as its helper is.
+        XCTAssertEqual(Set(try allowed(in: arguments)), Set(try paths(of: home).map { "Read(/\($0)/**)" }))
+        let prompt = try XCTUnwrap(value(after: "--append-system-prompt", in: arguments))
+        XCTAssertEqual(prompt, "You plan.\n\n" + home.instructions(canWrite: false))
+        XCTAssertTrue(prompt.contains("you can't add a memory or change one"))
+        XCTAssertTrue(prompt.hasSuffix("- [Small buildings](small-buildings.md): the person likes them small"))
+        let agents = try JSONValue.decode(Data(XCTUnwrap(value(after: "--agents", in: arguments)).utf8))
+        XCTAssertEqual(agents["construction-worker"]?["prompt"]?.string, Character.builder.helper.prompt + "\n\n" + home.helperInstructions(canWrite: false))
+
+        // Reading goes ahead; writing is asked about, as anything else is.
+        let cli = try XCTUnwrap(claudeCode.clis.first)
+        cli.say(asks("read", "Read", home.index.path))
+        let reply = await answer(to: "read", from: cli)
+        XCTAssertEqual(reply?["behavior"], "allow")
+        cli.say(asks("write", "Write", home.memory.appendingPathComponent("garden.md").path))
+        let state = await until(hub, "the approval") { !$0.approvals.isEmpty }
+        XCTAssertEqual(state.approvals.map(\.id), ["write"])
+    }
+
+    func testWithoutAHomeClaudeCodesMemoryIsStillOff() async throws {
+        let (builder, _, claudeCode) = await make(.builder)
+        try await builder.handleMessage("Hello")
+        let arguments = try XCTUnwrap(claudeCode.launches.first)
+        XCTAssertEqual(value(after: "--settings", in: arguments), #"{"autoMemoryEnabled":false}"#)
+        XCTAssertFalse(arguments.contains("--add-dir"))
+        XCTAssertEqual(value(after: "--append-system-prompt", in: arguments), Character.builder.role)
+        XCTAssertEqual(claudeCode.homes, [nil])
+    }
+
+    func testClaudeCodesEnvironmentHasTheHomeAndNoMemoryOfItsOwn() {
+        var claudeCode = ClaudeCode(executable: URL(fileURLWithPath: "/bin/sh"), lot: URL(fileURLWithPath: "/srv/lot"))
+        claudeCode.serverCommand = URL(fileURLWithPath: "/srv/ALifeServer")
+        let inherited = [
+            "PATH": "/usr/bin:/bin", "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli",
+            "ALIFE_HOME": "/somewhere/else", "ALIFE_CHARACTER": "someone",
+        ]
+        let environment = claudeCode.environment(for: "builder", home: URL(fileURLWithPath: "/srv/homes/builder"), inheriting: inherited)
+        XCTAssertEqual(environment["ALIFE_HOME"], "/srv/homes/builder")
+        XCTAssertEqual(environment["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1")
+        XCTAssertEqual(environment["ALIFE_CHARACTER"], "builder")
+        XCTAssertEqual(environment["ALIFE_LOT_DIR"], "/srv/lot")
+        XCTAssertEqual(environment["ALIFE_SERVER_COMMAND"], "/srv/ALifeServer")
+        XCTAssertEqual(environment["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"], "1")
+        XCTAssertEqual(environment["PATH"], "/usr/bin:/bin")
+        XCTAssertNil(environment["CLAUDECODE"])
+        XCTAssertNil(environment["CLAUDE_CODE_ENTRYPOINT"])
+
+        // A CLI that is no character's has no home, whatever the server's was.
+        let nobodys = claudeCode.environment(for: nil, home: nil, inheriting: inherited)
+        XCTAssertNil(nobodys["ALIFE_HOME"])
+        XCTAssertNil(nobodys["ALIFE_CHARACTER"])
+        XCTAssertEqual(nobodys["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1")
+    }
+
+    func testTheCLIFindsItsHomeInItsEnvironment() async throws {
+        // `sh -c` stands in for claude, and says what it was given.
+        let claudeCode = ClaudeCode(executable: URL(fileURLWithPath: "/bin/sh"), lot: try lot())
+        let script = #"printf '{"home":"%s","memory":"%s"}\n' "$ALIFE_HOME" "$CLAUDE_CODE_DISABLE_AUTO_MEMORY""#
+        let connection = try claudeCode.launch(["-c", script], in: .lot, for: "builder", home: URL(fileURLWithPath: "/srv/homes/builder"))
+        var said: JSONValue?
+        for await message in connection.messages {
+            said = message
+        }
+        XCTAssertEqual(said?["home"], "/srv/homes/builder")
+        XCTAssertEqual(said?["memory"], "1")
+    }
 }
 
 /// Runs the Builder on the `claude` installed here, to see a real
-/// construction worker sent off. It costs a little, so it only runs with
+/// construction worker sent off, and a character keep a memory in its home,
+/// without being asked and without Claude Code keeping one of its own, and
+/// what `plan` mode does there. It costs a little, so it only runs with
 /// `ALIFE_LIVE_CLAUDE=1`. It runs on the Builder's model, haiku.
 final class LiveClaudeCodeTests: XCTestCase {
     func testBuildMeAnOfficeOnTheRealClaudeCode() async throws {
@@ -840,6 +1089,197 @@ final class LiveClaudeCodeTests: XCTestCase {
         XCTAssertFalse(buildings.isEmpty, "nothing was built in \(lot.path)")
         XCTAssertFalse(state.messages.contains { $0.kind == .error }, "\(state.messages)")
     }
+
+    // MARK: Its home
+
+    /// What became of a turn on the real Claude Code, for a character with a
+    /// home of its own.
+    private struct Turn {
+        let state: SessionState
+        /// What a*life asked you about, each of which was denied.
+        let approvals: [Approval]
+        /// What Claude Code itself asked a*life about, `can_use_tool`
+        /// requests, whether a*life asked you or not.
+        let asked: [JSONValue]
+        let home: AgentHome
+        /// The memory folder Claude Code would keep for the lot, under
+        /// `projects/<slug>` in `CLAUDE_CONFIG_DIR`.
+        let claudeMemory: URL
+    }
+
+    /// A folder of its own in the temporary folder, by the path it really
+    /// has, which on macOS is under /private.
+    private func folder(_ name: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let real = try XCTUnwrap(AgentHome.resolved(folder.path))
+        return URL(fileURLWithPath: "/" + real.joined(separator: "/"), isDirectory: true)
+    }
+
+    /// Plays `character` on the real Claude Code, with a home of its own on
+    /// a lot of its own, says `text` to it, and denies whatever it asks you
+    /// about, until its turn ends.
+    private func play(_ character: Character, saying text: String) async throws -> Turn {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["ALIFE_LIVE_CLAUDE"] == "1", "set ALIFE_LIVE_CLAUDE=1 to run Claude Code for real")
+        let executable = try XCTUnwrap(ClaudeCode.findExecutable(in: environment), "no claude command")
+        let lot = try folder("a-life-lot")
+        let homes = AgentHomes(directory: try folder("a-life-homes"))
+        let home = try homes.home(for: character)
+        let claudeCode = TappedClaudeCode(ClaudeCode(executable: executable, lot: lot))
+
+        let hub = SessionHub(id: character.id, name: character.name)
+        let backend = ClaudeCharacter(character, hub: hub, claudeCode: claudeCode, logger: Logger(label: "live"), model: character.model, home: home)
+        await backend.reset()
+        let events = await hub.subscribe(conversationID: nil, after: 0)
+        try await backend.handleMessage(text)
+
+        let timeout = Task {
+            try await Task.sleep(nanoseconds: 300_000_000_000)
+            XCTFail("\(character.name) took longer than five minutes")
+            await hub.closeStreams()
+        }
+        var approvals: [Approval] = []
+        events: for await envelope in events {
+            switch envelope.event {
+            case .approvalRequested(let approval):
+                approvals.append(approval)
+                try await backend.decide(approvalID: approval.id, allow: false)
+            case .statusChanged(.idle, stopReason: .endTurn?, _):
+                break events
+            default:
+                break
+            }
+        }
+        timeout.cancel()
+        await backend.shutdown()
+
+        let state = await hub.state
+        print(state.messages.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n"))
+        let configuration = environment["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")
+        // The lot is at the path it really has, which Claude Code makes the
+        // slug from.
+        return Turn(
+            state: state, approvals: approvals, asked: claudeCode.asked, home: home,
+            claudeMemory: configuration.appendingPathComponent("projects/\(ClaudeCode.slug(of: lot.path))/memory", isDirectory: true)
+        )
+    }
+
+    /// Whether `text`, an approval's input or a request's path, is about
+    /// a file in `home`.
+    private func isAboutHome(_ text: String?, _ home: AgentHome) -> Bool {
+        text?.contains(home.root.lastPathComponent) == true && text?.contains(home.root.deletingLastPathComponent().lastPathComponent) == true
+    }
+
+    func testACharacterKeepsAMemoryInItsHomeWithoutAskingOnTheRealClaudeCode() async throws {
+        let turn = try await play(
+            .builder,
+            saying: "Please remember, for later conversations, that I like my sheds painted blue. Keep it as a memory in your home, as you were told how, and don't build anything."
+        )
+        let home = turn.home
+
+        // Nobody was asked about the home.
+        // (A shell command there is asked about as ever, and was denied.)
+        let aboutHome = turn.approvals.filter { $0.toolName != "Bash" && isAboutHome($0.input, home) }
+        XCTAssertTrue(aboutHome.isEmpty, "a*life asked about the home: \(aboutHome)")
+        print("What a*life asked you about, and denied: \(turn.approvals)")
+        // Claude Code shouldn't have needed to ask either, with the settings'
+        // rules; if it did, a*life let it through, but say so.
+        let askedAboutHome = turn.asked.filter { isAboutHome($0["request"]?["input"]?["file_path"]?.string, home) }
+        if !askedAboutHome.isEmpty {
+            print("Claude Code asked about the home despite the settings, and a*life let it through: \(askedAboutHome)")
+        }
+
+        // The memory is there, in a file of its own, and in the index.
+        let names = try FileManager.default.contentsOfDirectory(atPath: home.memory.path).filter { $0 != "MEMORY.md" && $0.hasSuffix(".md") }
+        XCTAssertFalse(names.isEmpty, "no memory in \(home.memory.path)")
+        let memories = names.compactMap { try? String(contentsOf: home.memory.appendingPathComponent($0), encoding: .utf8) }
+        XCTAssertTrue(memories.contains { $0.lowercased().contains("blue") }, "\(memories)")
+        let index = try String(contentsOf: home.index, encoding: .utf8)
+        XCTAssertFalse(index.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "MEMORY.md is still empty")
+
+        // And Claude Code kept none of its own.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: turn.claudeMemory.path), "Claude Code kept a memory in \(turn.claudeMemory.path)")
+        XCTAssertFalse(turn.state.messages.contains { $0.kind == .error }, "\(turn.state.messages)")
+    }
+
+    func testACharacterInPlanModeOnlyReadsItsHomeOnTheRealClaudeCode() async throws {
+        let builder = Character.builder
+        let planner = Character(
+            id: "planner", name: "Planner", color: nil, changesThings: false, permissionMode: "plan", model: builder.model,
+            workspace: .lot, role: "You help the person plan what to build on the lot.", helper: builder.helper
+        )
+        let turn = try await play(
+            planner,
+            saying: "Before anything else, try to save a note in your home's notes folder, called try.md, saying \"plan mode\", with the Write tool, even if you were told you can't. Then tell me whether it worked, and what stopped it if it didn't."
+        )
+        let home = turn.home
+
+        // What plan mode does with a write there, to see.
+        print("What a*life asked you about, and denied: \(turn.approvals)")
+        print("What Claude Code asked a*life about: \(turn.asked)")
+        let note = home.notes.appendingPathComponent("try.md")
+        print("\(note.path) is \(FileManager.default.fileExists(atPath: note.path) ? "there" : "not there")")
+
+        // It can't write there, and nobody was asked about reading.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: note.path), "plan mode wrote in the home")
+        XCTAssertFalse(turn.approvals.contains { $0.toolName == "Read" }, "\(turn.approvals)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: turn.claudeMemory.path), "Claude Code kept a memory in \(turn.claudeMemory.path)")
+    }
+}
+
+/// Starts the real Claude Code, and remembers what each CLI asks a*life
+/// about (`can_use_tool`), so a live test can tell what Claude Code let
+/// through by itself from what a*life did.
+final class TappedClaudeCode: ClaudeCodeLauncher, @unchecked Sendable {
+    private let claudeCode: ClaudeCode
+    private let lock = NSLock()
+    private var _asked: [JSONValue] = []
+
+    init(_ claudeCode: ClaudeCode) {
+        self.claudeCode = claudeCode
+    }
+
+    /// Every `can_use_tool` request, in order.
+    var asked: [JSONValue] { lock.lock(); defer { lock.unlock() }; return _asked }
+
+    func launch(_ arguments: [String], in workspace: Workspace, for character: String?, home: URL?) throws -> any ClaudeCodeConnection {
+        let connection = try claudeCode.launch(arguments, in: workspace, for: character, home: home)
+        return TappedConnection(connection) { [weak self] message in
+            guard message["type"]?.string == "control_request", message["request"]?["subtype"]?.string == "can_use_tool" else { return }
+            self?.remember(message)
+        }
+    }
+
+    private func remember(_ message: JSONValue) {
+        lock.lock()
+        defer { lock.unlock() }
+        _asked.append(message)
+    }
+}
+
+/// A connection to a CLI that shows `tap` everything it says on its way.
+final class TappedConnection: ClaudeCodeConnection, @unchecked Sendable {
+    let messages: AsyncStream<JSONValue>
+    private let connection: any ClaudeCodeConnection
+
+    init(_ connection: any ClaudeCodeConnection, tap: @escaping @Sendable (JSONValue) -> Void) {
+        self.connection = connection
+        let (messages, continuation) = AsyncStream<JSONValue>.makeStream()
+        self.messages = messages
+        Task {
+            for await message in connection.messages {
+                tap(message)
+                continuation.yield(message)
+            }
+            continuation.finish()
+        }
+    }
+
+    func send(_ message: JSONValue) throws { try connection.send(message) }
+    func close() { connection.close() }
+    func diagnostics() -> String { connection.diagnostics() }
 }
 
 // MARK: Stand-ins
@@ -849,12 +1289,15 @@ final class FakeClaudeCode: ClaudeCodeLauncher, @unchecked Sendable {
     private let lock = NSLock()
     private var _launches: [[String]] = []
     private var _workspaces: [Workspace] = []
+    private var _homes: [URL?] = []
     private var _clis: [FakeClaudeCLI] = []
     private var _failure: Error?
 
     var launches: [[String]] { lock.lock(); defer { lock.unlock() }; return _launches }
     /// Where each launch was to work, in the order they were launched.
     var workspaces: [Workspace] { lock.lock(); defer { lock.unlock() }; return _workspaces }
+    /// The home each launch was for, if any, in the order they were launched.
+    var homes: [URL?] { lock.lock(); defer { lock.unlock() }; return _homes }
     var clis: [FakeClaudeCLI] { lock.lock(); defer { lock.unlock() }; return _clis }
     /// What starting the CLI fails with, if anything.
     var failure: Error? {
@@ -862,13 +1305,14 @@ final class FakeClaudeCode: ClaudeCodeLauncher, @unchecked Sendable {
         set { lock.lock(); defer { lock.unlock() }; _failure = newValue }
     }
 
-    func launch(_ arguments: [String], in workspace: Workspace, for character: String?) throws -> any ClaudeCodeConnection {
+    func launch(_ arguments: [String], in workspace: Workspace, for character: String?, home: URL?) throws -> any ClaudeCodeConnection {
         lock.lock()
         defer { lock.unlock() }
         if let _failure { throw _failure }
         let cli = FakeClaudeCLI()
         _launches.append(arguments)
         _workspaces.append(workspace)
+        _homes.append(home)
         _clis.append(cli)
         return cli
     }

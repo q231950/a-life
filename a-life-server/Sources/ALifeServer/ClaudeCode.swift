@@ -8,14 +8,20 @@ import Glibc // signal and kill, which Foundation brings along on macOS
 protocol ClaudeCodeLauncher: Sendable {
     /// Starts a Claude Code CLI with these arguments, talking stream-json,
     /// working in `workspace`, for the character with the id `character`,
-    /// if it is one's.
-    func launch(_ arguments: [String], in workspace: Workspace, for character: String?) throws -> any ClaudeCodeConnection
+    /// if it is one's, whose home is `home`, if it has one.
+    func launch(_ arguments: [String], in workspace: Workspace, for character: String?, home: URL?) throws -> any ClaudeCodeConnection
 }
 
 extension ClaudeCodeLauncher {
     /// Starts a Claude Code CLI that is no character's.
     func launch(_ arguments: [String], in workspace: Workspace) throws -> any ClaudeCodeConnection {
-        try launch(arguments, in: workspace, for: nil)
+        try launch(arguments, in: workspace, for: nil, home: nil)
+    }
+
+    /// Starts a Claude Code CLI for the character with the id `character`,
+    /// without a home.
+    func launch(_ arguments: [String], in workspace: Workspace, for character: String?) throws -> any ClaudeCodeConnection {
+        try launch(arguments, in: workspace, for: character, home: nil)
     }
 }
 
@@ -65,7 +71,7 @@ struct ClaudeCode: ClaudeCodeLauncher {
     /// `ALIFE_SERVER_COMMAND`.
     var serverCommand: URL?
 
-    func launch(_ arguments: [String], in workspace: Workspace, for character: String?) throws -> any ClaudeCodeConnection {
+    func launch(_ arguments: [String], in workspace: Workspace, for character: String?, home: URL?) throws -> any ClaudeCodeConnection {
         let directory: URL
         switch workspace {
         case .lot:
@@ -96,7 +102,22 @@ struct ClaudeCode: ClaudeCodeLauncher {
             }
         }
 
-        var environment = ProcessInfo.processInfo.environment
+        return try ClaudeCodeProcess(
+            executable: executable,
+            arguments: arguments,
+            workingDirectory: directory,
+            environment: environment(for: character, home: home)
+        )
+    }
+
+    /// The environment of a CLI `launch` starts for the character with the
+    /// id `character`, whose home is `home`: the server's own, `inherited`,
+    /// with what the session needs to know, and without what would confuse
+    /// it.
+    func environment(
+        for character: String?, home: URL?, inheriting inherited: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String: String] {
+        var environment = inherited
         // A server started from inside a Claude Code session inherits these;
         // they'd make the character think it runs inside that session.
         environment["CLAUDECODE"] = nil
@@ -104,6 +125,12 @@ struct ClaudeCode: ClaudeCodeLauncher {
         // Helpers run in the foreground: the character waits for each one to
         // report back before it carries on, the way the lot shows it.
         environment["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
+        // The character keeps its memories in its home, which is a*life's,
+        // so Claude Code keeps none of its own for the working directory,
+        // and the character isn't told about two. The person's own sessions
+        // aren't started here, and keep theirs. `ClaudeCharacter` says so in
+        // the settings too.
+        environment["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
         // For the Team Lead's recruiter, to see who is on the lot, add an agent
         // or take one away.
         if let agentsFile { environment["ALIFE_AGENTS_FILE"] = agentsFile.path }
@@ -113,13 +140,9 @@ struct ClaudeCode: ClaudeCodeLauncher {
         // a bed off the lot, and only from their own character's folder.
         environment["ALIFE_LOT_DIR"] = lot.path
         environment["ALIFE_CHARACTER"] = character
-
-        return try ClaudeCodeProcess(
-            executable: executable,
-            arguments: arguments,
-            workingDirectory: directory,
-            environment: environment
-        )
+        // The character's home, for whatever it runs, such as a script.
+        environment["ALIFE_HOME"] = home?.path
+        return environment
     }
 
     /// The directory `launch` starts the CLI of a character with `workspace`

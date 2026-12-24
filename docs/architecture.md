@@ -205,6 +205,8 @@ What each module holds:
 
 [`a-life-server/`](../a-life-server) is a separate Swift package (Vapor), which builds and runs on macOS and Linux. Its README covers running it, on your Mac or a server of your own, Tailscale, the API, and how each character's Claude Code session and its helper are set up. Its [Architecture](../a-life-server/README.md#architecture) section has diagrams of how the apps reach Claude through the server, one message's round trip through the events, and the setups on a DigitalOcean droplet with Docker and on your own Mac, with your tailnet as the only way in.
 
+Each character has a home of its own on the server, a folder where it keeps its memories and notes from one conversation to the next. The home is a\*life's, not the model provider's: it is plain Markdown in a folder a\*life keeps (`AgentHomes.swift`, which says nothing about Claude), and whatever plays a character is handed its home when it is made, as `ClaudeCharacter` and `DummyCharacter` are, and tells the character about it in its own way. Claude Code's own memory is turned off for the characters, so there is one place they remember things, and it would stay as it is with another provider.
+
 ## Tests
 
 ```sh
