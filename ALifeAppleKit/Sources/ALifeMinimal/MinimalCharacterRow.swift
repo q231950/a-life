@@ -2,9 +2,10 @@ import ALifeClient
 import ALifeSharedUI
 import SwiftUI
 
-/// A character in the list, by its session id: its name by a dot in its
-/// shirt's colour, what it is up to under it, and marks for what you'd want
-/// to know at a glance, all in place, so the row never moves for them.
+/// A character in the list, by its session id: its name by its avatar, in
+/// its shirt's colour, or by a dot in that colour if it wears none, what it
+/// is up to under it, and marks for what you'd want to know at a glance,
+/// all in place, so the row never moves for them.
 ///
 /// It finds its own character, and reads only what it shows, so it is drawn
 /// again when that character's name, status or helpers change, and not for
@@ -44,7 +45,11 @@ struct MinimalCharacterRowContent: View {
                             .lineLimit(1)
                     }
                 } icon: {
-                    ShirtDot(hex: session.color, slot: slot)
+                    CharacterAvatar(session.avatar) {
+                        ShirtDot(hex: session.color, slot: slot)
+                    }
+                    .foregroundStyle(Color.shirt(hex: session.color, slot: slot))
+                    .frame(width: 22, height: 22)
                 }
                 Spacer(minLength: 0)
                 marker

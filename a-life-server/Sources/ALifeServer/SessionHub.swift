@@ -15,17 +15,23 @@ actor SessionHub {
     private var streams: [UUID: AsyncStream<EventEnvelope>.Continuation] = [:]
 
     /// `model` is the one the character runs on to begin with, and
-    /// `fileModel` the one the agents file gives it.
-    init(id: String, name: String, color: String? = nil, about: String? = nil, model: ClaudeModel? = nil, fileModel: ClaudeModel? = nil) {
+    /// `fileModel` the one the agents file gives it; `avatar` and
+    /// `fileAvatar` are the same for the avatar it wears.
+    init(
+        id: String, name: String, color: String? = nil, about: String? = nil, model: ClaudeModel? = nil, fileModel: ClaudeModel? = nil,
+        avatar: String? = nil, fileAvatar: String? = nil
+    ) {
         state = SessionState(id: id, name: name, color: color, about: about)
         state.model = model
         state.fileModel = fileModel
+        state.avatar = avatar
+        state.fileAvatar = fileAvatar
     }
 
-    /// Ends the current conversation and begins an empty one. Auto approve
-    /// and the model stay as they were: they are the session's, not the
-    /// conversation's, so they are said again, for the new conversation's
-    /// events to say all there is.
+    /// Ends the current conversation and begins an empty one. Auto approve,
+    /// the model and the avatar stay as they were: they are the session's,
+    /// not the conversation's, so they are said again, for the new
+    /// conversation's events to say all there is.
     func startConversation() {
         let autoApprove = state.autoApprove
         log = [] // older events belong to a conversation nobody can ask for any more
@@ -35,6 +41,9 @@ actor SessionHub {
         }
         if state.model != nil || state.fileModel != nil {
             emit(.modelChanged(state.model, fileModel: state.fileModel))
+        }
+        if state.avatar != nil || state.fileAvatar != nil {
+            emit(.avatarChanged(state.avatar, fileAvatar: state.fileAvatar))
         }
     }
 
@@ -49,6 +58,13 @@ actor SessionHub {
     func setModel(_ model: ClaudeModel?) {
         guard state.model != model else { return }
         emit(.modelChanged(model, fileModel: state.fileModel))
+    }
+
+    /// Says which avatar the character wears now, only if that changes it.
+    /// It stays when the conversation starts over.
+    func setAvatar(_ avatar: String?) {
+        guard state.avatar != avatar else { return }
+        emit(.avatarChanged(avatar, fileAvatar: state.fileAvatar))
     }
 
     func emit(_ event: SessionEvent) {

@@ -26,6 +26,14 @@
 #                    whatever their case.
 #   color            Optional. Its shirt on the lot, which its helper's sheep
 #                    wear too, as "#RRGGBB". Quote it: # starts a comment.
+#   avatar           Optional. The little pixel picture the front ends show it
+#                    by, by its id: the robots bolt, gearhead, sentry, blinky,
+#                    rivet, tin, sparky and chip, or the monsters fang, grub,
+#                    peeper, inky, gloop, grumble, spike and boo. The apps'
+#                    avatar picker can change it; the agents file's wins again
+#                    once it is changed here. One the server doesn't have is
+#                    ignored, with a warning in its log. Unless set: none, and
+#                    the front ends show its colour and name.
 #   permission_mode  Optional. Claude Code's permission mode, which decides what
 #                    it asks you before doing: default (every change),
 #                    acceptEdits (anything but edits), plan, auto, dontAsk or
@@ -84,6 +92,7 @@ agents:
   # - id: app-engineer
   #   name: App Engineer
   #   color: "#3F8FD2"
+  #   avatar: gearhead
   #   permission_mode: default
   #   model: opus
   #   project:

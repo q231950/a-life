@@ -61,6 +61,10 @@ public final class ServerConnection {
     /// model picker. Empty until the server says, and for servers from before
     /// characters had models.
     public private(set) var models: [ModelOption] = []
+    /// Every avatar a character can wear, as the server keeps them, the
+    /// robots and then the monsters, to draw and to pick from. Empty until
+    /// the server says, and for servers from before characters had avatars.
+    public private(set) var avatars: [Avatar] = []
     /// What the characters have been up to, to look back on, including what
     /// they did while you were away.
     public let log: EventLog
@@ -101,6 +105,14 @@ public final class ServerConnection {
     /// if there is a server. See `ALifeServerClient.voiceModelURL`.
     public var voiceModelURL: URL? {
         serverURL.map { ALifeServerClient(baseURL: $0).voiceModelURL }
+    }
+
+    /// The avatar with `id`, such as a character's `avatar`, if the server
+    /// has sent it; `nil` for none, or one it hasn't, when a front end shows
+    /// what it would without one.
+    public func avatar(_ id: String?) -> Avatar? {
+        guard let id else { return nil }
+        return avatars.first { $0.id == id }
     }
 
     /// The session with this id, if the server has one.
@@ -184,6 +196,7 @@ public final class ServerConnection {
         lotIsNews = false
         usage = Usage()
         models = []
+        avatars = []
         log.clear()
         connect()
         return true
@@ -257,6 +270,11 @@ public final class ServerConnection {
                 Task { [weak self] in
                     guard let models = try? await client.models(), !models.isEmpty else { return }
                     if self?.models != models { self?.models = models }
+                }
+                // The avatars, which don't hold up the rest either.
+                Task { [weak self] in
+                    guard let avatars = try? await client.avatars(), !avatars.isEmpty else { return }
+                    if self?.avatars != avatars { self?.avatars = avatars }
                 }
                 // Each session is followed from where this front end had
                 // got to before: what it missed, which the snapshot has
@@ -405,9 +423,11 @@ extension ServerConnection {
     /// Takes on `sessions` as if a server had sent them, with no server and
     /// no network, and says it is live. For `ALifeFakes`, whose sample
     /// characters fill a connection for previews and tests.
+    /// `avatars` are the ones the server would have sent.
     @_spi(Fakes)
-    public func show(_ sessions: [SessionState], usage: Usage = Usage()) {
+    public func show(_ sessions: [SessionState], usage: Usage = Usage(), avatars: [Avatar]? = nil) {
         adopt(InitialState(sessions: sessions, lot: lot, usage: usage))
+        if let avatars, avatars != self.avatars { self.avatars = avatars }
         phase = .live
     }
 }

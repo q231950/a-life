@@ -647,6 +647,66 @@ final class ServerConnectionTests: XCTestCase {
         server.disconnect()
     }
 
+    func testFollowsEachCharactersAvatarAndChangesIt() async throws {
+        let (server, _) = makeConnection()
+        var builderState = SessionState(id: "builder", name: "Builder")
+        builderState.avatar = "bolt"
+        builderState.fileAvatar = "bolt"
+        StubServer.roster = [SessionState(id: "gardener", name: "Gardener"), builderState]
+        // One of a kind this version doesn't know is left out.
+        StubServer.avatars = #"[{"id":"bolt","name":"Bolt","kind":"robot","rows":["#."]},{"id":"wisp","name":"Wisp","kind":"ghost","rows":["#."]},{"id":"fang","name":"Fang","kind":"monster","rows":[".#"]}]"#
+        server.connect()
+        await wait(for: "live, with the avatars") { server.phase == .live && !server.avatars.isEmpty }
+        XCTAssertEqual(server.avatars.map(\.id), ["bolt", "fang"])
+        let builder = try XCTUnwrap(server.session("builder"))
+        let gardener = try XCTUnwrap(server.session("gardener"))
+        XCTAssertEqual(builder.avatar, "bolt")
+        XCTAssertEqual(server.avatar(builder.avatar)?.name, "Bolt")
+        XCTAssertNil(gardener.avatar)
+        XCTAssertNil(server.avatar(gardener.avatar))
+        XCTAssertNil(server.avatar("nobody")) // as good as none
+
+        await builder.setAvatar("fang")
+        XCTAssertEqual(builder.avatar, "fang")
+        let put = try XCTUnwrap(StubServer.requests.last)
+        XCTAssertEqual(put.method, "PUT")
+        XCTAssertEqual(put.url.path, "/v1/sessions/builder/avatar")
+        XCTAssertEqual(try JSONDecoder().decode(AvatarChoiceRequest.self, from: XCTUnwrap(put.body)).avatar, "fang")
+
+        // The event brings it to every front end, and starting over keeps it.
+        StubServer.push(EventEnvelope(seq: 1, event: .conversationStarted(conversationID: "b1")), to: "builder")
+        StubServer.push(EventEnvelope(seq: 2, event: .avatarChanged("wisp", fileAvatar: "bolt")), to: "builder")
+        await wait(for: "the avatar from another front end") { builder.avatar == "wisp" }
+        StubServer.push(EventEnvelope(seq: 3, event: .conversationStarted(conversationID: "b2")), to: "builder")
+        await wait(for: "the new conversation") { builder.state.conversationID == "b2" }
+        XCTAssertEqual(builder.avatar, "wisp")
+        XCTAssertEqual(builder.fileAvatar, "bolt")
+
+        // Back to the agents file's, which is said as null.
+        await builder.setAvatar(nil)
+        XCTAssertEqual(builder.avatar, "bolt")
+        let back = try XCTUnwrap(StubServer.requests.last?.body)
+        XCTAssertEqual(String(decoding: back, as: UTF8.self), #"{"avatar":null}"#)
+
+        // Refused, it goes back to what it was.
+        StubServer.failPosts = (400, "\"nobody\" isn't one of the avatars a character can wear")
+        await builder.setAvatar("nobody")
+        XCTAssertEqual(builder.avatar, "bolt")
+        XCTAssertNotNil(builder.lastError)
+        server.disconnect()
+    }
+
+    func testAServerWithoutAvatarsOffersNone() async throws {
+        let (server, _) = makeConnection()
+        server.connect()
+        await wait(for: "live") { server.phase == .live }
+        await wait(for: "the avatars asked for") { StubServer.requests.contains { $0.url.path == "/v1/avatars" } }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(server.avatars.isEmpty) // so every character shows what it did before
+        XCTAssertNil(server.session("builder")?.avatar)
+        server.disconnect()
+    }
+
     func testAFailedSendIsReportedOnThatSession() async throws {
         let (server, _) = makeConnection()
         server.connect()
@@ -749,6 +809,7 @@ final class StubServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var _hasUsage = true
     nonisolated(unsafe) private static var _hasRoster = true
     nonisolated(unsafe) private static var _models: String?
+    nonisolated(unsafe) private static var _avatars: String?
     nonisolated(unsafe) private static var _pushEnabled = true
     nonisolated(unsafe) private static var _hasInit = true
     nonisolated(unsafe) private static var _lot = Lot()
@@ -782,6 +843,13 @@ final class StubServer: URLProtocol, @unchecked Sendable {
     static var models: String? {
         get { lock.withLock { _models } }
         set { lock.withLock { _models = newValue } }
+    }
+
+    /// What `GET /v1/avatars` answers, or `nil` for a 404, as servers from
+    /// before characters had avatars give.
+    static var avatars: String? {
+        get { lock.withLock { _avatars } }
+        set { lock.withLock { _avatars = newValue } }
     }
 
     /// Whether it tells who is on the lot, as servers from before agents
@@ -855,6 +923,7 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             _hasUsage = true
             _hasRoster = true
             _models = nil
+            _avatars = nil
             _hasInit = true
             _lot = Lot()
             _usage = Usage()
@@ -960,6 +1029,12 @@ final class StubServer: URLProtocol, @unchecked Sendable {
         } else if method == "GET", url.path == "/v1/models" {
             if let models = Self.models {
                 respond(200, body: models)
+            } else {
+                respond(404, body: #"{"error":true,"reason":"Not Found"}"#)
+            }
+        } else if method == "GET", url.path == "/v1/avatars" {
+            if let avatars = Self.avatars {
+                respond(200, body: avatars)
             } else {
                 respond(404, body: #"{"error":true,"reason":"Not Found"}"#)
             }

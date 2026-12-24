@@ -39,6 +39,21 @@ private func noServer(connected: Bool) -> ServerConnection {
     minimal(FakeServer.connection())
 }
 
+/// The sample characters, the first two wearing avatars, and the third one
+/// the server hasn't sent, so it shows its shirt's dot.
+private var wearingAvatars: [SessionState] {
+    let avatars = ["bolt", "fang", "nobody"]
+    return SampleCharacters.all.enumerated().map { index, state in
+        var state = state
+        state.avatar = avatars.indices.contains(index) ? avatars[index] : nil
+        return state
+    }
+}
+
+#Preview("Everyone, some wearing avatars") {
+    minimal(FakeServer.connection(with: wearingAvatars), picking: SampleCharacters.running.id)
+}
+
 #Preview("Someone picked") {
     minimal(FakeServer.connection(), picking: SampleCharacters.waitingForYou.id)
 }
