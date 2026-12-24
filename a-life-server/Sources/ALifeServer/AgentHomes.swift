@@ -265,6 +265,77 @@ struct AgentHome: Equatable, Sendable {
         "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
+    // MARK: What the character is told
+
+    /// How many lines of the index the character is shown when its session
+    /// starts. The rest are left out, saying so.
+    static let shownIndexLines = 200
+
+    /// What the character is told about its home, after its role, whichever
+    /// model plays it: where it is, what to keep there and how, and the
+    /// index of its memories as it is now, unless `includingIndex` is
+    /// `false`. One that can't write, such as a character that only looks
+    /// and plans, is told it can read its home but not change it.
+    func instructions(includingIndex: Bool = true, canWrite: Bool = true) -> String {
+        var parts = [
+            """
+            # Your home
+
+            You have a home of your own at \(root.path), which nobody else uses, and which is kept when the server restarts or is updated, and whichever conversation you're in. \(canWrite ? "Keep what you want to remember there. Start over and the next conversation starts from what's in it." : "It holds what you remembered in earlier conversations.")
+            """,
+        ]
+        if canWrite {
+            parts.append(
+                """
+                Your memories are in \(memory.path), one Markdown file each, starting with a few lines of YAML (`name`, `description`, `type`: user, feedback, project or reference, and `updated`, the day it was last changed), and listed in \(index.path), a line each, such as `- [Small buildings](small-buildings.md): the person likes them small`. \(includingIndex ? "The index is below, as it was when this conversation started. " : "")Remember what will help in a later conversation: what the person told you about themselves and how they like the work done, and what you learnt that isn't in your workspace. Don't remember what the workspace says already, or what only matters now. Change or delete a memory that has turned out wrong, and keep MEMORY.md up to date with them, and short.
+
+                Keep anything else you'd like to have later in \(notes.path). You can read and write in your home without asking.
+                """
+            )
+        } else {
+            parts.append(
+                """
+                Your memories are in \(memory.path), one Markdown file each, and listed in \(index.path), a line each.\(includingIndex ? " The index is below, as it was when this conversation started." : "") You can read your home without asking, but you only look and plan, so you can't write in it: you can't add a memory or change one. If you learn something worth remembering, tell the person you work for.
+                """
+            )
+        }
+        if includingIndex {
+            parts.append("## memory/MEMORY.md\n\n" + shownIndex)
+        }
+        return parts.joined(separator: "\n\n")
+    }
+
+    /// What the character's helper is told about its character's home, at
+    /// the end of its own prompt: shorter, as it is sent off on an errand.
+    /// One that can't write is told to pass on what is worth remembering.
+    func helperInstructions(canWrite: Bool = true) -> String {
+        let reading = """
+            # Your character's home
+
+            The character you work for has a home of its own at \(root.path), where it keeps what it remembers from one conversation to the next. Before you start, read \(index.path), which lists its memories in \(memory.path), a line each, and read the ones that bear on what you were sent to do.
+            """
+        guard canWrite else {
+            return reading + " You can read there without asking, but can't write there: if you learn something worth remembering, say so when you report back."
+        }
+        return reading + """
+             If you learn something that will help in a later conversation, such as how the person likes the work done, remember it there as your character would: a Markdown file in \(memory.path), starting with a few lines of YAML (`name`, `description`, `type`: user, feedback, project or reference, and `updated`), and a line for it in MEMORY.md. Change or delete a memory that has turned out wrong. Anything else worth keeping goes in \(notes.path). You can read and write there without asking.
+            """
+    }
+
+    /// The index as the character is shown it: as it is, but cut off after
+    /// `shownIndexLines` lines, saying so, or a line saying there's nothing
+    /// in it yet.
+    var shownIndex: String {
+        let text = ((try? String(contentsOf: index, encoding: .utf8)) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "(Nothing yet.)" }
+        let lines = text.components(separatedBy: "\n")
+        guard lines.count > Self.shownIndexLines else { return text }
+        let left = lines.count - Self.shownIndexLines
+        return lines.prefix(Self.shownIndexLines).joined(separator: "\n")
+            + "\n\n(MEMORY.md goes on for \(left) more line\(left == 1 ? "" : "s"), which aren't shown here: it is too long. Read the file for the rest, and make it shorter.)"
+    }
+
     /// Whether the character may read and write `path` without being asked,
     /// because it is in its home. A relative path is taken from `directory`,
     /// and never allowed without one. Both are made absolute, with `..` and

@@ -216,6 +216,80 @@ final class AgentHomesTests: XCTestCase {
         XCTAssertFalse(home.allowsWithoutAsking(path: loop + "/x"))
     }
 
+    // MARK: What it is told
+
+    func testTheCharacterIsToldWhereItsHomeIsAndShownItsIndex() throws {
+        let home = try AgentHomes(directory: try temporaryFolder()).home(for: .builder)
+        try write("- [Small buildings](small-buildings.md): the person likes them small\n", to: home.index)
+
+        let told = home.instructions()
+        XCTAssertTrue(told.hasPrefix("# Your home\n\nYou have a home of your own at \(home.root.path), which nobody else uses"))
+        XCTAssertTrue(told.contains(home.memory.path))
+        XCTAssertTrue(told.contains(home.index.path))
+        XCTAssertTrue(told.contains(home.notes.path))
+        XCTAssertTrue(told.contains("`type`: user, feedback, project or reference"))
+        XCTAssertTrue(told.contains("You can read and write in your home without asking."))
+        XCTAssertTrue(told.hasSuffix("\n\n## memory/MEMORY.md\n\n- [Small buildings](small-buildings.md): the person likes them small"))
+        // Whichever model plays it.
+        XCTAssertFalse(told.contains("Claude"))
+
+        // Without the index, there's nothing after what it is told to do.
+        let withoutIndex = home.instructions(includingIndex: false)
+        XCTAssertFalse(withoutIndex.contains("## memory/MEMORY.md"))
+        XCTAssertFalse(withoutIndex.contains("Small buildings"))
+        XCTAssertFalse(withoutIndex.contains("is below"))
+        XCTAssertTrue(withoutIndex.hasSuffix("You can read and write in your home without asking."))
+    }
+
+    func testAnEmptyIndexSaysSo() throws {
+        let home = try AgentHomes(directory: try temporaryFolder()).home(for: .builder)
+        XCTAssertTrue(home.instructions().hasSuffix("## memory/MEMORY.md\n\n(Nothing yet.)"))
+        try FileManager.default.removeItem(at: home.index)
+        XCTAssertEqual(home.shownIndex, "(Nothing yet.)")
+    }
+
+    func testAnIndexOver200LinesIsCutOffSayingSo() throws {
+        let home = try AgentHomes(directory: try temporaryFolder()).home(for: .builder)
+        let lines = (1...250).map { "- [Memory \($0)](memory-\($0).md): number \($0)" }
+        try write(lines.joined(separator: "\n") + "\n", to: home.index)
+
+        let shown = home.shownIndex
+        XCTAssertTrue(shown.hasPrefix(lines.prefix(200).joined(separator: "\n") + "\n\n("))
+        XCTAssertFalse(shown.contains("Memory 201]"))
+        XCTAssertTrue(shown.hasSuffix("(MEMORY.md goes on for 50 more lines, which aren't shown here: it is too long. Read the file for the rest, and make it shorter.)"))
+        XCTAssertTrue(home.instructions().hasSuffix(shown))
+
+        // Exactly 200 is shown whole.
+        try write(lines.prefix(200).joined(separator: "\n") + "\n", to: home.index)
+        XCTAssertEqual(home.shownIndex, lines.prefix(200).joined(separator: "\n"))
+    }
+
+    func testOneThatCantWriteIsToldItCanOnlyRead() throws {
+        let home = try AgentHomes(directory: try temporaryFolder()).home(for: .builder)
+        try write("- [Small buildings](small-buildings.md): the person likes them small\n", to: home.index)
+        let told = home.instructions(canWrite: false)
+        XCTAssertTrue(told.contains(home.root.path))
+        XCTAssertTrue(told.contains("You can read your home without asking, but you only look and plan, so you can't write in it"))
+        XCTAssertFalse(told.contains("read and write"))
+        XCTAssertFalse(told.contains("Keep what you want to remember there."))
+        XCTAssertTrue(told.hasSuffix("- [Small buildings](small-buildings.md): the person likes them small"))
+    }
+
+    func testTheHelperIsToldAboutItsCharactersHome() throws {
+        let home = try AgentHomes(directory: try temporaryFolder()).home(for: .builder)
+        let told = home.helperInstructions()
+        XCTAssertTrue(told.hasPrefix("# Your character's home\n\nThe character you work for has a home of its own at \(home.root.path)"))
+        XCTAssertTrue(told.contains("Before you start, read \(home.index.path)"))
+        XCTAssertTrue(told.contains(home.notes.path))
+        XCTAssertTrue(told.hasSuffix("You can read and write there without asking."))
+        XCTAssertFalse(told.contains("Claude"))
+        XCTAssertFalse(told.contains("## memory/MEMORY.md"))
+
+        let readOnly = home.helperInstructions(canWrite: false)
+        XCTAssertTrue(readOnly.hasSuffix("You can read there without asking, but can't write there: if you learn something worth remembering, say so when you report back."))
+        XCTAssertFalse(readOnly.contains(home.notes.path))
+    }
+
     // MARK: The setting
 
     func testTheHomesAreInALIFE_HOMES_DIR() {

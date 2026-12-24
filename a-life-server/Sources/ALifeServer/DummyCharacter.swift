@@ -30,6 +30,9 @@ import Vapor
 /// It takes a model from the model picker as a Claude Code session would,
 /// so the picker can be tried, but runs on none, and its choice isn't kept
 /// across a restart of the server.
+///
+/// It has a home, as every character has, which its configuration shows as
+/// a Claude Code session's would, but its script never uses it.
 actor DummyCharacter: SessionBackend {
     /// The made-up context's window, where it compacts, what it holds when
     /// it starts and after it compacts, and what a step and a reply add.
@@ -64,13 +67,19 @@ actor DummyCharacter: SessionBackend {
 
     /// Where the files handed to it are kept, if anywhere.
     private let uploads: UploadStore?
+    /// Its home, if it has one, which the script doesn't use.
+    private let home: AgentHome?
 
-    init(_ profile: Character, hub: SessionHub, step: Duration, usage: UsageHub? = nil, uploads: UploadStore? = nil) {
+    init(
+        _ profile: Character, hub: SessionHub, step: Duration, usage: UsageHub? = nil, uploads: UploadStore? = nil,
+        home: AgentHome? = nil
+    ) {
         self.profile = profile
         self.hub = hub
         self.step = step
         self.usage = usage
         self.uploads = uploads
+        self.home = home
     }
 
     // MARK: SessionBackend
@@ -128,12 +137,14 @@ actor DummyCharacter: SessionBackend {
     }
 
     func configuration(origin: Cast.Origin) async -> AgentConfiguration {
-        let agents: JSONValue = [profile.helper.name: profile.helper.definition]
+        let (homeSection, helperSection) = ClaudeCharacter.homeSections(for: profile, home: home)
+        let agents: JSONValue = [profile.helper.name: profile.helper.definition(adding: helperSection)]
         var arguments = [
             "--permission-mode", profile.permissionMode,
-            "--append-system-prompt", profile.role,
+            "--append-system-prompt", homeSection.map { profile.role + "\n\n" + $0 } ?? profile.role,
             "--agents", String(decoding: (try? agents.encoded()) ?? Data("{}".utf8), as: UTF8.self),
         ]
+        if let home { arguments += ["--add-dir", home.root.path] }
         if let model = await hub.state.model { arguments += ["--model", model.rawValue] }
         return AgentConfiguration(profile, origin: origin, arguments: arguments)
     }
