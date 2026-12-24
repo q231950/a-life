@@ -15,6 +15,7 @@ final class TeamTests: XCTestCase {
     private var app: Application!
     private var baseURL: URL!
     private var addedFile: URL!
+    private var overridesFile: URL!
     /// The characters' homes.
     private var homes: AgentHomes!
     /// What the commands see: the files, and no agents file of the person's.
@@ -38,10 +39,12 @@ final class TeamTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         addedFile = directory.appendingPathComponent("added-agents.yaml")
+        overridesFile = directory.appendingPathComponent("agent-overrides.yaml")
         homes = AgentHomes(directory: directory.appendingPathComponent("homes", isDirectory: true))
         environment = [
             "ALIFE_AGENTS_FILE": directory.appendingPathComponent("agents.yaml").path,
             "ALIFE_ADDED_AGENTS_FILE": addedFile.path,
+            "ALIFE_AGENT_OVERRIDES_FILE": overridesFile.path,
             "ALIFE_HOMES_DIR": homes.directory.path,
         ]
         // Arguments of its own, rather than `.testing`'s, which some test
@@ -49,7 +52,7 @@ final class TeamTests: XCTestCase {
         app = try await Application.make(Environment(name: "testing", arguments: ["vapor"]))
         try await configure(
             app, players: .dummies(step: .milliseconds(20)), cast: [.birdwatcher, .builder],
-            addedAgentsFile: addedFile, homesDirectory: homes.directory, teamWatchInterval: .milliseconds(25)
+            addedAgentsFile: addedFile, agentOverridesFile: overridesFile, homesDirectory: homes.directory, teamWatchInterval: .milliseconds(25)
         )
         app.http.server.configuration.hostname = "127.0.0.1"
         app.http.server.configuration.port = 0 // any free port
@@ -191,6 +194,43 @@ final class TeamTests: XCTestCase {
         }
         XCTAssertEqual(try String(contentsOf: note, encoding: .utf8), "The kitchen sink drips.\n")
         XCTAssertEqual(departedHomes(), [])
+    }
+
+    func testAnAgentTheTeamLeadChangesComesBackAsItIsNowAndNobodyElseIsMadeAgain() async throws {
+        let client = makeClient()
+        await wait(for: "everyone to start") {
+            let birdwatcher = try? await client.state(of: "birdwatcher")
+            let builder = try? await client.state(of: "builder")
+            return birdwatcher?.conversationID != nil && builder?.conversationID != nil
+        }
+        let birdwatcher = try await client.state(of: "birdwatcher").conversationID
+        let builder = try await client.state(of: "builder").conversationID
+        let note = homes.folder(for: "builder").appendingPathComponent("notes/bricks.md")
+        try "Red bricks.\n".write(to: note, atomically: true, encoding: .utf8)
+
+        // The recruiter's command only writes the overrides file, never
+        // the built-in agents.
+        let changed = EditAgent.run(id: "builder", entry: "color: \"#123456\"\n", confirmed: true, environment: environment)
+        XCTAssertTrue(changed.succeeded, changed.said)
+        await wait(for: "the Builder in its new colour") {
+            ((try? await client.initialState())?.sessions.first(where: { $0.id == "builder" })?.color) == "#123456"
+        }
+        // Its conversation starts over and its home stays, and nobody
+        // else's session is made again.
+        let newBuilder = try await client.state(of: "builder").conversationID
+        XCTAssertNotEqual(newBuilder, builder)
+        let sameBirdwatcher = try await client.state(of: "birdwatcher").conversationID
+        XCTAssertEqual(sameBirdwatcher, birdwatcher)
+        let sessions = try await client.sessions()
+        XCTAssertEqual(sessions.map(\.id), ["birdwatcher", "builder"])
+        XCTAssertEqual(try String(contentsOf: note, encoding: .utf8), "Red bricks.\n")
+        XCTAssertEqual(departedHomes(), [])
+
+        // Put back, it is as the server has it again.
+        XCTAssertTrue(ResetAgent.run(id: "builder", fields: [], confirmed: true, environment: environment).succeeded)
+        await wait(for: "the Builder in its own colour") {
+            ((try? await client.initialState())?.sessions.first(where: { $0.id == "builder" })?.color) == Character.builder.color
+        }
     }
 
     func testOnlyAnAddedAgentIsSeenLeavingForGood() async throws {

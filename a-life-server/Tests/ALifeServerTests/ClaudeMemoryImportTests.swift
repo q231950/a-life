@@ -322,6 +322,7 @@ final class ClaudeMemoryImportTests: XCTestCase {
         [
             "ALIFE_AGENTS_FILE": places.lot.appendingPathComponent("none.yaml").path,
             "ALIFE_ADDED_AGENTS_FILE": places.lot.appendingPathComponent("none-added.yaml").path,
+            "ALIFE_AGENT_OVERRIDES_FILE": places.lot.appendingPathComponent("no-overrides.yaml").path,
             "ALIFE_LOT_DIR": places.lot.path,
             "ALIFE_REPO_DIR": places.checkout.path,
             "ALIFE_PROJECTS_DIR": places.projects.path,

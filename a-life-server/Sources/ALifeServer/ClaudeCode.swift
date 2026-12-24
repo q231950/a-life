@@ -64,8 +64,14 @@ struct ClaudeCode: ClaudeCodeLauncher {
     /// them away from, with the commands below. Its sessions find it in
     /// `ALIFE_ADDED_AGENTS_FILE`.
     var addedAgentsFile: URL?
+    /// The overrides file, which the recruiter changes the built-in agents
+    /// and the person's own with, through the commands below. Its sessions
+    /// find it in `ALIFE_AGENT_OVERRIDES_FILE`.
+    var agentOverridesFile: URL?
     /// This server's own command, which the Team Lead's recruiter runs as
-    /// `add-agent` to add an agent, or `remove-agent` to take one away, and
+    /// `add-agent` to add an agent, `show-agent` to read one, `edit-agent`
+    /// and `reset-agent` to change one or put it back, or `remove-agent` to
+    /// take one away, and
     /// the construction worker and the keeper as `remove-from-lot` to take
     /// a building or a bed off the lot. Its sessions find it in
     /// `ALIFE_SERVER_COMMAND`.
@@ -131,10 +137,11 @@ struct ClaudeCode: ClaudeCodeLauncher {
         // aren't started here, and keep theirs. `ClaudeCharacter` says so in
         // the settings too.
         environment["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
-        // For the Team Lead's recruiter, to see who is on the lot, add an agent
-        // or take one away.
+        // For the Team Lead's recruiter, to see who is on the lot, add an
+        // agent, change one or take one away.
         if let agentsFile { environment["ALIFE_AGENTS_FILE"] = agentsFile.path }
         if let addedAgentsFile { environment["ALIFE_ADDED_AGENTS_FILE"] = addedAgentsFile.path }
+        if let agentOverridesFile { environment["ALIFE_AGENT_OVERRIDES_FILE"] = agentOverridesFile.path }
         if let serverCommand { environment["ALIFE_SERVER_COMMAND"] = serverCommand.path }
         // For the construction worker and the keeper, to take a building or
         // a bed off the lot, and only from their own character's folder.

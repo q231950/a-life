@@ -17,7 +17,7 @@ a*life is *agentic life* and the *A\** path-finding algorithm the characters wal
 
 ## What it is
 
-- **One character per agent.** The **Team Lead**, the **Builder**, the **Conservationist** and the **a\*life Engineer** are built in; you can add your own.
+- **One character per agent.** The **Team Lead**, the **Builder**, the **Conservationist** and the **a\*life Engineer** are built in; you can add your own, and have the Team Lead add, change or take away agents for you.
 - **A glass office.** A character walks in while it works, takes the lift, and sits at its desk in a room in its shirt's colour, with a "!" over its head while it waits for you. When it's done it goes to a restaurant or a cafe.
 - **Helpers are sheep.** Each helper (subagent) a character sends off is a little sheep in its room, which pops like a balloon when the helper reports back.
 - **A lot that grows.** Ask the Builder for a restaurant or a barn, or the Conservationist for roses, bears or dinosaurs, and they appear.

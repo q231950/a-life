@@ -40,10 +40,11 @@ enum Players: Sendable {
             let repository = try ClaudeCode.findRepository(in: environment)
             logger.notice("The characters are Claude Code sessions (\(executable.path))")
             var claudeCode = ClaudeCode(executable: executable, lot: lot, repository: repository)
-            // So the Team Lead can see who is on the lot, and add agents to it
-            // and take them away.
+            // So the Team Lead can see who is on the lot, and add agents to it,
+            // change them and take them away.
             claudeCode.agentsFile = Cast.file(in: environment)
             claudeCode.addedAgentsFile = Cast.addedFile(in: environment)
+            claudeCode.agentOverridesFile = Cast.overridesFile(in: environment)
             claudeCode.serverCommand = Bundle.main.executableURL
             for character in cast {
                 prepare(character, for: &claudeCode, logger: logger)
@@ -220,12 +221,14 @@ struct PushSetup: Sendable {
 ///
 /// A `cast` that is given is everyone there is, and nobody joins or leaves
 /// the lot unless `addedAgentsFile` names a file to watch, every
-/// `teamWatchInterval`, for agents the Team Lead adds.
+/// `teamWatchInterval`, for agents the Team Lead adds, and nobody changes
+/// unless `agentOverridesFile` names a file of overrides to watch too.
 func configure(
     _ app: Application,
     players playersGiven: Players? = nil,
     cast: [Character]? = nil,
     addedAgentsFile: URL? = nil,
+    agentOverridesFile: URL? = nil,
     lotDirectory: URL? = nil,
     voiceDirectory: URL? = nil,
     stateDirectory: URL? = nil,
@@ -243,11 +246,13 @@ func configure(
     }
     let layers: Cast.Layers
     var addedFile = addedAgentsFile
+    var overridesFile = agentOverridesFile
     if let cast {
         layers = Cast.Layers(builtIn: cast, own: [], added: [])
     } else {
         layers = try loadCast(logger: app.logger)
         addedFile = Cast.addedFile(in: ProcessInfo.processInfo.environment)
+        overridesFile = Cast.overridesFile(in: ProcessInfo.processInfo.environment)
     }
     let cast = layers.all
     var lotDirectory = lotDirectory
@@ -489,9 +494,11 @@ func configure(
     }
 
     // Who is on the lot from here on: agents the Team Lead adds join it,
-    // and ones it takes away leave it, as the added agents file says.
+    // and ones it takes away leave it, as the added agents file says, and
+    // ones it changes come back as they are now, as the overrides say.
     let team = Team(
         sessions: sessions, cast: layers, ownSource: Cast.file(in: ProcessInfo.processInfo.environment).path, addedFile: addedFile,
+        overridesFile: overridesFile,
         make: { await makeSession($0, joining: true) },
         joined: { await push.follow([$0]) },
         left: { session in
@@ -516,6 +523,11 @@ func configure(
     )
     if let addedFile {
         app.logger.notice("The agents the Team Lead adds are in \(addedFile.path); they join and leave the lot as it changes")
+    }
+    if let overridesFile {
+        app.logger.notice("The Team Lead's changes to the built-in agents and yours are in \(overridesFile.path); a changed agent comes back as it is now")
+    }
+    if addedFile != nil || overridesFile != nil {
         await team.watch(every: teamWatchInterval)
     }
 
@@ -527,8 +539,9 @@ func configure(
 }
 
 /// The cast: the built-in agents, the agents file's (see `Cast.file(in:)`)
-/// and the added agents file's (see `Cast.addedFile(in:)`), each of which
-/// may not be there. Says in the log who is on the lot, and warns about each
+/// and the added agents file's (see `Cast.addedFile(in:)`), with the
+/// overrides (see `Cast.overridesFile(in:)`), each of which may not be
+/// there. Says in the log who is on the lot, and warns about each
 /// entry in either file that is a built-in agent, which is left out.
 private func loadCast(logger: Logger) throws -> Cast.Layers {
     let environment = ProcessInfo.processInfo.environment
@@ -543,6 +556,10 @@ private func loadCast(logger: Logger) throws -> Cast.Layers {
         logger.notice("From the agents file \(agentsFile.path): \(layers.own.isEmpty ? "no agents" : layers.own.map(\.name).joined(separator: ", "))")
     }
     logger.notice("From the added agents file \(addedFile.path): \(layers.added.isEmpty ? "no agents" : layers.added.map(\.name).joined(separator: ", "))")
+    if !layers.originals.isEmpty {
+        let changed = layers.all.filter { layers.originals[$0.id] != nil }.map(\.name)
+        logger.notice("Changed by the Team Lead, in \(Cast.overridesFile(in: environment).path): \(changed.joined(separator: ", "))")
+    }
     return layers
 }
 

@@ -38,8 +38,9 @@ fi
 # Your own agents: the agents file, copied from the one the server ships with
 # (a template with no agents in it) the first time, and yours from then on.
 # The built-in agents are part of the server, and the agents the Team Lead
-# adds are in ALIFE_ADDED_AGENTS_FILE, which the server makes itself, in the
-# same volume.
+# adds are in ALIFE_ADDED_AGENTS_FILE, and its changes to any agent in
+# ALIFE_AGENT_OVERRIDES_FILE, which the server makes itself, in the same
+# volume.
 if [ -n "${ALIFE_AGENTS_FILE:-}" ] && [ ! -e "$ALIFE_AGENTS_FILE" ]; then
     mkdir -p "$(dirname "$ALIFE_AGENTS_FILE")"
     cp /app/agents.yaml "$ALIFE_AGENTS_FILE"

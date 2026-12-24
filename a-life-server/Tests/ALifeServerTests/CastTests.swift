@@ -57,7 +57,7 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(cast.map(\.about), [
             "Builds, changes and pulls down buildings on the lot",
             "Changes a*life itself, the app, the client package and the server, with tests",
-            "Puts the team together by adding new agents to the lot and taking away the ones it added",
+            "Puts the team together by adding new agents to the lot, changing any agent and taking away the ones it added",
             "Plants trees, flowers and beds, puts out animals and digs them up again",
         ])
         // Each runs on a model fit for its work, and the helpers on their
@@ -148,7 +148,7 @@ final class CastTests: XCTestCase {
         XCTAssertTrue(teamLead.role.contains("Only once they've clearly said yes"))
         XCTAssertTrue(teamLead.role.contains("You never take away the built-in agents, yourself, the Builder, the Conservationist and the a*life Engineer"))
         XCTAssertTrue(teamLead.role.contains("tell them to take it out of agents.yaml themselves"))
-        XCTAssertTrue(teamLead.role.contains("the person edits agents.yaml themselves"))
+        XCTAssertFalse(teamLead.role.contains("You can't change an agent that is there."))
         XCTAssertTrue(teamLead.helper.description.contains("taken away once the person has said yes"))
         for part in ["the person said yes", "\"$ALIFE_SERVER_COMMAND\" remove-agent painter\n", "\"$ALIFE_SERVER_COMMAND\" remove-agent painter --confirmed\n"] {
             XCTAssertTrue(recruiter.contains(part), "the recruiter doesn't know \(part)")
@@ -302,10 +302,10 @@ final class CastTests: XCTestCase {
     // MARK: Files to try with
 
     /// A directory that is gone when the test ends, with the environment that
-    /// points the server at an agents file and an added agents file in it,
-    /// neither there until a test writes it.
+    /// points the server at an agents file, an added agents file and an
+    /// overrides file in it, none there until a test writes it.
     private func files(
-        agents: String? = nil, added: String? = nil
+        agents: String? = nil, added: String? = nil, overrides: String? = nil
     ) throws -> (agentsFile: URL, addedFile: URL, environment: [String: String]) {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -317,7 +317,14 @@ final class CastTests: XCTestCase {
             try FileManager.default.createDirectory(at: addedFile.deletingLastPathComponent(), withIntermediateDirectories: true)
             try added.write(to: addedFile, atomically: true, encoding: .utf8)
         }
-        return (agentsFile, addedFile, ["ALIFE_AGENTS_FILE": agentsFile.path, "ALIFE_ADDED_AGENTS_FILE": addedFile.path])
+        let overridesFile = directory.appendingPathComponent("state").appendingPathComponent("agent-overrides.yaml")
+        if let overrides {
+            try FileManager.default.createDirectory(at: overridesFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try overrides.write(to: overridesFile, atomically: true, encoding: .utf8)
+        }
+        return (agentsFile, addedFile, [
+            "ALIFE_AGENTS_FILE": agentsFile.path, "ALIFE_ADDED_AGENTS_FILE": addedFile.path, "ALIFE_AGENT_OVERRIDES_FILE": overridesFile.path,
+        ])
     }
 
     // MARK: Adding to the added agents
@@ -663,12 +670,13 @@ final class CastTests: XCTestCase {
         let script = directory.appendingPathComponent("claude")
         try """
             #!/bin/sh
-            printf '{"agents":"%s","added":"%s","command":"%s"}\\n' "$ALIFE_AGENTS_FILE" "$ALIFE_ADDED_AGENTS_FILE" "$ALIFE_SERVER_COMMAND"
+            printf '{"agents":"%s","added":"%s","overrides":"%s","command":"%s"}\\n' "$ALIFE_AGENTS_FILE" "$ALIFE_ADDED_AGENTS_FILE" "$ALIFE_AGENT_OVERRIDES_FILE" "$ALIFE_SERVER_COMMAND"
             """.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         var launcher = ClaudeCode(executable: script, lot: directory)
         launcher.agentsFile = URL(fileURLWithPath: "/srv/agents.yaml")
         launcher.addedAgentsFile = URL(fileURLWithPath: "/srv/added-agents.yaml")
+        launcher.agentOverridesFile = URL(fileURLWithPath: "/srv/agent-overrides.yaml")
         launcher.serverCommand = URL(fileURLWithPath: "/srv/ALifeServer")
 
         let connection = try launcher.launch([], in: .lot)
@@ -676,9 +684,10 @@ final class CastTests: XCTestCase {
         for await message in connection.messages { said = message; break }
         XCTAssertEqual(said?["agents"]?.string, "/srv/agents.yaml")
         XCTAssertEqual(said?["added"]?.string, "/srv/added-agents.yaml")
+        XCTAssertEqual(said?["overrides"]?.string, "/srv/agent-overrides.yaml")
         XCTAssertEqual(said?["command"]?.string, "/srv/ALifeServer")
         // The recruiter's prompt names each of them.
-        for variable in ["ALIFE_AGENTS_FILE", "ALIFE_ADDED_AGENTS_FILE", "ALIFE_SERVER_COMMAND"] {
+        for variable in ["ALIFE_AGENTS_FILE", "ALIFE_ADDED_AGENTS_FILE", "ALIFE_AGENT_OVERRIDES_FILE", "ALIFE_SERVER_COMMAND"] {
             XCTAssertTrue(Character.teamLead.helper.prompt.contains(variable), variable)
         }
     }
