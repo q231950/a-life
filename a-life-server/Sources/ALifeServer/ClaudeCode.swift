@@ -122,6 +122,44 @@ struct ClaudeCode: ClaudeCodeLauncher {
         )
     }
 
+    /// The directory `launch` starts the CLI of a character with `workspace`
+    /// in, with the lot at `lot`, the a*life checkout at `repository` and the
+    /// projects' clones in `projects`, whether it is there yet or not; or
+    /// `nil` for a character who works on a*life when there's no checkout.
+    /// A project that is a repository, or several, is in the directory named
+    /// after its character's id in `projects`, where `checkOut` clones it.
+    static func workingDirectory(for workspace: Workspace, lot: URL, repository: URL?, projects: URL) -> URL? {
+        switch workspace {
+        case .lot:
+            return lot
+        case .aLife:
+            return repository
+        case .project(let project):
+            switch project.source {
+            case .directory(let path):
+                return path
+            case .repository, .repositories:
+                return projects.appendingPathComponent(project.id, isDirectory: true)
+            }
+        }
+    }
+
+    /// The name Claude Code gives the folder it keeps a working directory's
+    /// sessions and memories in, under `projects/` in `CLAUDE_CONFIG_DIR`:
+    /// the directory's path with everything that isn't a letter or a digit
+    /// (of the plain Latin alphabet), a dash, so `/home/alife/a-life-lot` is
+    /// `-home-alife-a-life-lot`. As Claude Code is written in JavaScript, a
+    /// character that takes two UTF-16 units becomes two dashes.
+    static func slug(of directory: String) -> String {
+        let bytes = directory.utf16.map { unit -> UInt8 in
+            switch unit {
+            case 0x30...0x39, 0x41...0x5A, 0x61...0x7A: return UInt8(unit)
+            default: return UInt8(ascii: "-")
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
     /// The a*life checkout the characters who work on a*life work in:
     /// `ALIFE_REPO_DIR` if it is set, otherwise the checkout this server was
     /// built from, if it is still there. Throws if `ALIFE_REPO_DIR` isn't a
