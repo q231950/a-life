@@ -79,7 +79,8 @@ RUN existing="$(getent passwd 1000 | cut -d: -f1)" \
         && useradd --uid 1000 --gid alife --home-dir /home/alife --create-home --shell /bin/bash alife; \
     fi \
     && mkdir -p /home/alife/a-life-lot /home/alife/a-life-state /home/alife/a-life-voice \
-        /home/alife/a-life-projects /home/alife/a-life /home/alife/a-life-cast /home/alife/.claude \
+        /home/alife/a-life-projects /home/alife/a-life /home/alife/a-life-cast /home/alife/a-life-homes \
+        /home/alife/.claude \
     && chown -R alife:alife /home/alife
 
 COPY --from=build /staging /app
@@ -94,16 +95,18 @@ WORKDIR /home/alife
 # a new image updates them. Your own agents are in ALIFE_AGENTS_FILE, which the
 # entrypoint copies from the shipped agents file (a template) the first time,
 # so that your edits outlast a new image. The agents the Team Lead adds are in
-# ALIFE_ADDED_AGENTS_FILE, next to it in the cast volume, so they do too. The
-# lot, the state, the voice model and the projects are where the server keeps
-# them anyway, in its home.
+# ALIFE_ADDED_AGENTS_FILE, next to it in the cast volume, so they do too. Each
+# character's home, with its memories and notes, is in ALIFE_HOMES_DIR, on the
+# homes volume. The lot, the state, the voice model and the projects are where
+# the server keeps them anyway, in its home.
 ENV HOME=/home/alife \
     CLAUDE_CONFIG_DIR=/home/alife/.claude \
     DISABLE_AUTOUPDATER=1 \
     ALIFE_REPO_DIR=/home/alife/a-life \
     ALIFE_REPO_URL=https://github.com/q231950/a-life.git \
     ALIFE_AGENTS_FILE=/home/alife/a-life-cast/agents.yaml \
-    ALIFE_ADDED_AGENTS_FILE=/home/alife/a-life-cast/added-agents.yaml
+    ALIFE_ADDED_AGENTS_FILE=/home/alife/a-life-cast/added-agents.yaml \
+    ALIFE_HOMES_DIR=/home/alife/a-life-homes
 
 EXPOSE 8080
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

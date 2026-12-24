@@ -1,0 +1,225 @@
+import Foundation
+
+/// The characters' homes: a folder of its own for each character, named
+/// after its id, where it keeps what it wants to remember from one
+/// conversation to the next. They're a*life's, not the model provider's, in
+/// plain Markdown any model could read and write, so they stay as they are
+/// whichever model plays the character.
+///
+/// ```
+/// a-life-homes/<id>/HOME.md               what the home is, for whoever opens it
+/// a-life-homes/<id>/memory/MEMORY.md      the index of its memories, a line each
+/// a-life-homes/<id>/memory/<memory>.md    a memory each
+/// a-life-homes/<id>/notes/                anything else it keeps
+/// ```
+///
+/// A home is made when its character's session is, and kept when the
+/// server restarts or is updated, and when the character starts over. The
+/// server only ever writes `HOME.md`'s front matter: the rest of the home
+/// is the character's.
+struct AgentHomes: Sendable {
+    /// The format of the homes this server makes, as `HOME.md` says, so a
+    /// later server can tell an old home and bring it up to date.
+    static let format = 1
+
+    /// The folder every character's home is in.
+    let directory: URL
+
+    /// Where the homes are: `ALIFE_HOMES_DIR`, or `~/a-life-homes` unless it
+    /// is set. It is made when the first home is.
+    static func directory(in environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if let path = environment["ALIFE_HOMES_DIR"], !path.isEmpty {
+            return URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("a-life-homes", isDirectory: true)
+    }
+
+    /// The folder of the home of the character `id`, whether it is there or not.
+    func folder(for id: String) -> URL {
+        directory.appendingPathComponent(id, isDirectory: true)
+    }
+
+    /// Whether the character `id` has a home yet.
+    func hasHome(for id: String) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: folder(for: id).path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    /// The home of `character`, made if it isn't there yet, with its
+    /// `HOME.md`, an empty `memory/MEMORY.md` and `notes/`, as of `today`.
+    /// One that is there already is left as it is, but for the name in
+    /// `HOME.md`, which is brought up to date if the character was renamed,
+    /// and anything of the three that is missing, which is made again.
+    @discardableResult
+    func home(for character: Character, today: Date = Date()) throws -> AgentHome {
+        guard Self.isFolderName(character.id) else {
+            throw ConfigurationError("\"\(character.id)\" can't be the name of \(character.name)'s home's folder.")
+        }
+        let home = AgentHome(id: character.id, root: folder(for: character.id))
+        let manager = FileManager.default
+        try manager.createDirectory(at: home.memory, withIntermediateDirectories: true)
+        try manager.createDirectory(at: home.notes, withIntermediateDirectories: true)
+        if !manager.fileExists(atPath: home.index.path) {
+            try Data().write(to: home.index)
+        }
+        if !manager.fileExists(atPath: home.about.path) {
+            try Self.about(character, made: today).write(to: home.about, atomically: true, encoding: .utf8)
+        } else if let text = try? String(contentsOf: home.about, encoding: .utf8),
+                  let renamed = Self.naming(text, character.name), renamed != text {
+            try renamed.write(to: home.about, atomically: true, encoding: .utf8)
+        }
+        return home
+    }
+
+    /// The ids of the homes no character in `cast` has, such as those of
+    /// agents taken out of the agents file by hand, or given a new id, in
+    /// order. Folders starting with a dot, and files, aren't homes.
+    func unclaimed(by cast: [Character]) -> [String] {
+        let ids = Set(cast.map(\.id))
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
+        return names.filter { !$0.hasPrefix(".") && !ids.contains($0) && hasHome(for: $0) }.sorted()
+    }
+
+    // MARK: HOME.md
+
+    /// Whether `id` names a folder of its own in the homes' folder, rather
+    /// than the folder itself, its parent, a hidden one or one further down.
+    /// The agents file only allows ids that do, but the homes don't rely on it.
+    static func isFolderName(_ id: String) -> Bool {
+        !id.isEmpty && !id.hasPrefix(".") && !id.contains("/") && !id.contains("\\") && !id.contains("\0")
+    }
+
+    /// `HOME.md` for a new home of `character`, made on `made`'s day.
+    static func about(_ character: Character, made: Date) -> String {
+        let name = character.name
+        return """
+            ---
+            id: \(character.id)
+            \(nameLine(name))
+            format: \(format)
+            made: \(day(made))
+            ---
+            # The \(name)'s home
+
+            What the \(name) keeps from one conversation to the next: its memories in
+            memory/, with MEMORY.md as their index, and anything else in notes/.
+            a*life gives it to the \(name) whichever model plays it.
+
+            """
+    }
+
+    /// `text`, a `HOME.md`, with the `name:` line in its front matter saying
+    /// `name`, and everything else as it was; or `nil` if it doesn't start
+    /// with front matter, which leaves it as someone wrote it.
+    static func naming(_ text: String, _ name: String) -> String? {
+        var lines = text.components(separatedBy: "\n")
+        guard lines.first?.trimmingCharacters(in: .whitespacesAndNewlines) == "---",
+              let end = lines.indices.dropFirst().first(where: { lines[$0].trimmingCharacters(in: .whitespacesAndNewlines) == "---" }) else { return nil }
+        let wanted = nameLine(name)
+        let key: (String) -> String = { line in line.split(separator: ":", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? "" }
+        if let index = (1..<end).first(where: { !lines[$0].hasPrefix(" ") && !lines[$0].hasPrefix("\t") && lines[$0].contains(":") && key(lines[$0]) == "name" }) {
+            let ending = lines[index].hasSuffix("\r") ? "\r" : ""
+            guard lines[index] != wanted + ending else { return text }
+            lines[index] = wanted + ending
+        } else {
+            // After its id, or else at the top.
+            let id = (1..<end).first(where: { key(lines[$0]) == "id" })
+            let ending = lines[0].hasSuffix("\r") ? "\r" : ""
+            lines.insert(wanted + ending, at: (id ?? 0) + 1)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The `name:` line for `name`, in quotes if YAML would read it as
+    /// something else without them.
+    private static func nameLine(_ name: String) -> String {
+        let plain = name.first.map { $0.isLetter || $0.isNumber } == true
+            && name.last != " "
+            && name.allSatisfy { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" || $0 == "." || $0 == "'" }
+        if plain { return "name: \(name)" }
+        let escaped = name
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+        return "name: \"\(escaped)\""
+    }
+
+    /// `date`'s day where the server is, such as `2026-12-24`.
+    private static func day(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+}
+
+/// One character's home: where it is, and what is where in it. See
+/// `AgentHomes`.
+struct AgentHome: Equatable, Sendable {
+    /// The character's id, which the home is named after.
+    let id: String
+    /// The home's folder.
+    let root: URL
+
+    /// `HOME.md`, which says what the home is and whose.
+    var about: URL { root.appendingPathComponent("HOME.md") }
+    /// The character's memories, a Markdown file each.
+    var memory: URL { root.appendingPathComponent("memory", isDirectory: true) }
+    /// `memory/MEMORY.md`, the index of the memories, a line each.
+    var index: URL { memory.appendingPathComponent("MEMORY.md") }
+    /// Anything else the character keeps, in an order of its own.
+    var notes: URL { root.appendingPathComponent("notes", isDirectory: true) }
+
+    /// Whether the character may read and write `path` without being asked,
+    /// because it is in its home. A relative path is taken from `directory`,
+    /// and never allowed without one. Both are made absolute, with `..` and
+    /// links followed, so a way out of the home, such as `home/../lot` or a
+    /// link in the home to somewhere else, isn't in it; and neither is the
+    /// folder of homes, or another character's.
+    func allowsWithoutAsking(path: String, from directory: URL? = nil) -> Bool {
+        let absolute: String
+        if path.hasPrefix("/") {
+            absolute = path
+        } else if let directory {
+            absolute = directory.path + "/" + path
+        } else {
+            return false
+        }
+        guard !absolute.contains("\0"),
+              let wanted = Self.resolved(absolute),
+              let home = Self.resolved(root.path) else { return false }
+        return wanted.count >= home.count && Array(wanted.prefix(home.count)) == home
+    }
+
+    /// The parts of the absolute `path` where it really leads, with `.` and
+    /// `..` taken away and every link followed, whether what it leads to is
+    /// there or not; or `nil` if it isn't absolute, or goes round in links.
+    static func resolved(_ path: String) -> [String]? {
+        guard path.hasPrefix("/") else { return nil }
+        var resolved: [String] = []
+        var pending: [String] = Array(path.split(separator: "/").map(String.init).reversed())
+        var links = 0
+        while let part = pending.popLast() {
+            switch part {
+            case ".":
+                continue
+            case "..":
+                if !resolved.isEmpty { resolved.removeLast() }
+            default:
+                let candidate = "/" + (resolved + [part]).joined(separator: "/")
+                if let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: candidate) {
+                    links += 1
+                    guard links <= 40 else { return nil }
+                    if destination.hasPrefix("/") { resolved = [] }
+                    pending.append(contentsOf: destination.split(separator: "/").map(String.init).reversed())
+                } else {
+                    resolved.append(part)
+                }
+            }
+        }
+        return resolved
+    }
+}
