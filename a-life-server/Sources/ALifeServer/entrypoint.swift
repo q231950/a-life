@@ -4,10 +4,11 @@ import Vapor
 @main
 enum Entrypoint {
     static func main() async throws {
-        // Adding an agent to the cast, taking one away, taking something
-        // off the lot, adding, listing or taking away the devices that may
-        // use the server, or bringing the characters' old memories into
-        // their homes needs nothing else of the server.
+        // Adding an agent to the cast, showing one, changing it or putting
+        // it back, taking one away, taking something off the lot, adding,
+        // listing or taking away the devices that may use the server, or
+        // bringing the characters' old memories into their homes needs
+        // nothing else of the server.
         let arguments = CommandLine.arguments.dropFirst()
         if arguments.first == AddDevice.command {
             exit(AddDevice.main(Array(arguments.dropFirst())))
@@ -20,6 +21,15 @@ enum Entrypoint {
         }
         if arguments.first == AddAgent.command {
             exit(AddAgent.main(Array(arguments.dropFirst())))
+        }
+        if arguments.first == ShowAgent.command {
+            exit(ShowAgent.main(Array(arguments.dropFirst())))
+        }
+        if arguments.first == EditAgent.command {
+            exit(EditAgent.main(Array(arguments.dropFirst())))
+        }
+        if arguments.first == ResetAgent.command {
+            exit(ResetAgent.main(Array(arguments.dropFirst())))
         }
         if arguments.first == RemoveAgent.command {
             exit(RemoveAgent.main(Array(arguments.dropFirst())))

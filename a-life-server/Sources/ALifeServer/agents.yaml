@@ -15,6 +15,12 @@
 # out, with a warning in the server's log saying so. The agents the Team
 # Lead adds are kept in a file of their own, ALIFE_ADDED_AGENTS_FILE.
 #
+# The Team Lead can change any agent, these included, once you say yes, in
+# every field but its id. It doesn't write here to do so: its changes to
+# these and to the built-in agents are kept in the overrides file,
+# ALIFE_AGENT_OVERRIDES_FILE, which the server lays over them, so a field
+# it has changed wins over what this file says. It can put them back too.
+#
 # To keep this file outside the checkout, such as in
 # ~/.config/a-life/agents.yaml, set ALIFE_AGENTS_FILE to its path. The
 # server's README describes every field under "The agents file".

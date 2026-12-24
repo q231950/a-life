@@ -137,8 +137,8 @@ struct Helper: Equatable, Sendable {
 ///
 /// 1. The built-in agents, which the server itself defines (see
 ///    `builtIn`): the Team Lead, the Builder, the Conservationist and the
-///    a*life Engineer. They are always there, nothing can change or take
-///    them away, and their roles and helpers update when the server does.
+///    a*life Engineer. They are always there, nothing can take them away,
+///    and whatever of them isn't overridden updates when the server does.
 /// 2. The person's own agents, in the agents file: the `agents.yaml` next to
 ///    this file, or the file `ALIFE_AGENTS_FILE` names. Only the person edits
 ///    it. Every agent in it is always there, and the Team Lead can't take
@@ -149,10 +149,18 @@ struct Helper: Equatable, Sendable {
 ///    file: `ALIFE_ADDED_AGENTS_FILE`, or `added-agents.yaml` in the
 ///    server's state directory. It is written as the agents file is.
 ///
+/// Over the first two lie the overrides the Team Lead makes when it changes
+/// a built-in agent or one of the person's own (see `AgentOverrides`), in
+/// the overrides file: `ALIFE_AGENT_OVERRIDES_FILE`, or
+/// `agent-overrides.yaml` in the state directory. That way neither the
+/// server's own agents nor the person's file are ever written. An added
+/// agent is changed in the added agents file itself.
+///
 /// The files are read, and checked, when the server starts; anything wrong
 /// with them stops the server with a message that says where. The added
-/// agents file is watched while the server runs, so agents the Team Lead
-/// adds or takes away join and leave the lot at once (see `Team`).
+/// agents file and the overrides file are watched while the server runs, so
+/// agents the Team Lead adds, changes or takes away join, come back as they
+/// are now, and leave the lot at once (see `Team`).
 enum Cast {
     /// The agents file the server ships with: a template, with no agents,
     /// whose comment describes every field. `Package.swift` copies it into
@@ -231,13 +239,59 @@ enum Cast {
     /// may be none. `source` names the file in errors.
     static func decode(_ yaml: String, from source: String) throws -> [Character] {
         // Nothing but comments, or nothing at all, lists no agents.
-        let hasContent = yaml.split(separator: "\n").contains { line in
+        if !hasContent(yaml) { return [] }
+        return try reading(source) { try YAMLDecoder().decode(AgentsFile.self, from: yaml).agents }
+    }
+
+    /// The agent the text of a single entry describes, its fields as an
+    /// agent in the file has them (without the `- `), once checked as the
+    /// server checks the files. `source` says what it is in errors.
+    static func decodeAgent(_ yaml: String, from source: String) throws -> Character {
+        try reading(source) { try YAMLDecoder().decode(AgentEntry.self, from: yaml).character }
+    }
+
+    /// The overrides the text of an overrides file has, which may be none.
+    /// `source` names the file in errors. Only the fields are checked here:
+    /// whether they make a good agent is checked as they are laid over one
+    /// (see `Layers.apply(_:warn:)`).
+    static func decodeOverrides(_ yaml: String, from source: String) throws -> AgentOverrides {
+        guard hasContent(yaml) else { return AgentOverrides(source: source) }
+        let file = try reading(source) { try YAMLDecoder().decode(OverridesFile.self, from: yaml) }
+        return AgentOverrides(source: source, entries: file.overrides)
+    }
+
+    /// The fields to change of an agent, as `edit-agent` is given them: an
+    /// agent's fields as the file has them (with or without the `- ` in
+    /// front), any of which may be left out. Checked only as fields here.
+    static func changes(in entry: String) throws -> AgentFields {
+        var lines = entry.replacingOccurrences(of: "\t", with: "    ").components(separatedBy: "\n")
+        guard hasContent(entry), let first = lines.firstIndex(where: { !isAside($0) }) else {
+            throw CastError("There's nothing to change. Give the fields to change as an agent in the file has them, such as model: opus.")
+        }
+        // A list item, "- name: Painter", stands for its fields.
+        let spaces = indent(of: lines[first])
+        if lines[first].dropFirst(spaces).hasPrefix("- ") {
+            lines[first] = String(repeating: " ", count: spaces + 2) + lines[first].dropFirst(spaces + 2)
+        }
+        let text = lines.joined(separator: "\n")
+        return try reading("The changes") { try YAMLDecoder().decode(AgentFields.self, from: text) }
+    }
+
+    /// Whether `yaml` has anything but comments and blank lines.
+    private static func hasContent(_ yaml: String) -> Bool {
+        yaml.split(separator: "\n").contains { line in
             let text = line.trimmingCharacters(in: .whitespaces)
             return !text.isEmpty && !text.hasPrefix("#")
         }
-        if !hasContent { return [] }
+    }
+
+    /// What `read` reads, or else what's wrong with it and where, in words,
+    /// as a `CastError` that starts with `source`.
+    private static func reading<Value>(_ source: String, _ read: () throws -> Value) throws -> Value {
         do {
-            return try YAMLDecoder().decode(AgentsFile.self, from: yaml).agents
+            return try read()
+        } catch let error as CastError {
+            throw error
         } catch let error as DecodingError {
             // Yams hands on its own DecodingErrors, and wraps anything else,
             // whether the YAML didn't parse or a check here refused a field.
@@ -281,9 +335,19 @@ enum Cast {
         var own: [Character]
         /// The agents the Team Lead added.
         var added: [Character]
+        /// The built-in agents and the agents file's that overrides have
+        /// changed, by id, as they are without them.
+        var originals: [String: Character] = [:]
 
         /// Everyone on the lot, in the order they are on it.
         var all: [Character] { builtIn + own + added }
+
+        /// The built-in agents as the server defines them, without any
+        /// overrides.
+        var originalBuiltIn: [Character] { builtIn.map { originals[$0.id] ?? $0 } }
+
+        /// The agents file's agents as it has them, without any overrides.
+        var originalOwn: [Character] { own.map { originals[$0.id] ?? $0 } }
 
         /// The agent `idOrName` names, by its id or its name (in any case),
         /// and where it comes from.
@@ -301,22 +365,28 @@ enum Cast {
     }
 
     /// The layers, from the agents file at `agentsFile` and the added agents
-    /// file at `addedFile`, either of which may not be there. Throws if one
-    /// is wrong, or if the two share an id or a name; an entry in either
-    /// that is a built-in agent is left out, and `warn` says so.
+    /// file at `addedFile`, with the overrides in `overridesFile` laid over
+    /// them, any of which may not be there. Throws if one is wrong, if the
+    /// two share an id or a name, or if an override doesn't make a good
+    /// agent; an entry in either that is a built-in agent is left out, and
+    /// `warn` says so.
     static func layers(
-        agentsFile: URL, addedFile: URL, builtIn: [Character] = Cast.builtIn, warn: (String) -> Void = { _ in }
+        agentsFile: URL, addedFile: URL, overridesFile: URL? = nil, builtIn: [Character] = Cast.builtIn, warn: (String) -> Void = { _ in }
     ) throws -> Layers {
         let own = try loadIfThere(contentsOf: agentsFile)
         let added = try loadIfThere(contentsOf: addedFile)
-        return try layers(builtIn: builtIn, own: own, from: agentsFile.path, added: added, from: addedFile.path, warn: warn)
+        let overrides = try overridesFile.map { try loadOverrides(contentsOf: $0) }
+        return try layers(
+            builtIn: builtIn, own: own, from: agentsFile.path, added: added, from: addedFile.path, overrides: overrides, warn: warn
+        )
     }
 
-    /// As `layers(agentsFile:addedFile:builtIn:warn:)`, for the agents
-    /// already read, `own` from `ownSource` and `added` from `addedSource`.
+    /// As `layers(agentsFile:addedFile:overridesFile:builtIn:warn:)`, for
+    /// the agents already read, `own` from `ownSource` and `added` from
+    /// `addedSource`, and the `overrides`, if any.
     static func layers(
         builtIn: [Character], own: [Character], from ownSource: String, added: [Character], from addedSource: String,
-        warn: (String) -> Void = { _ in }
+        overrides: AgentOverrides? = nil, warn: (String) -> Void = { _ in }
     ) throws -> Layers {
         /// The built-in agent that has this character's id or name.
         func builtInClash(_ character: Character) -> Character? {
@@ -342,13 +412,20 @@ enum Cast {
             }
             keptAdded.append(character)
         }
-        return Layers(builtIn: builtIn, own: keptOwn, added: keptAdded)
+        var layers = Layers(builtIn: builtIn, own: keptOwn, added: keptAdded)
+        if let overrides {
+            try layers.apply(overrides, warn: warn)
+        }
+        return layers
     }
 
     /// The layers the environment says: the agents file (see `file(in:)`)
-    /// and the added agents file (see `addedFile(in:)`).
+    /// and the added agents file (see `addedFile(in:)`), with the overrides
+    /// file (see `overridesFile(in:)`) laid over them.
     static func layers(in environment: [String: String], warn: (String) -> Void = { _ in }) throws -> Layers {
-        try layers(agentsFile: file(in: environment), addedFile: addedFile(in: environment), warn: warn)
+        try layers(
+            agentsFile: file(in: environment), addedFile: addedFile(in: environment), overridesFile: overridesFile(in: environment), warn: warn
+        )
     }
 
     // MARK: Adding an agent
@@ -376,7 +453,7 @@ enum Cast {
         let agentsFile = Self.file(in: environment)
         let file = Self.addedFile(in: environment)
         // Everyone already on the lot, as the server reads the files.
-        let layers = try Self.layers(agentsFile: agentsFile, addedFile: file)
+        let layers = try Self.layers(agentsFile: agentsFile, addedFile: file, overridesFile: overridesFile(in: environment))
         let yaml: String
         if FileManager.default.fileExists(atPath: file.path) {
             do {
@@ -544,7 +621,7 @@ enum Cast {
     static func removable(_ id: String, in environment: [String: String]) throws -> (agent: Character, file: URL) {
         let agentsFile = Self.file(in: environment)
         let file = Self.addedFile(in: environment)
-        let layers = try Self.layers(agentsFile: agentsFile, addedFile: file)
+        let layers = try Self.layers(agentsFile: agentsFile, addedFile: file, overridesFile: overridesFile(in: environment))
         let wanted = id.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let (agent, origin) = layers.agent(wanted) else {
             let ids = layers.added.map(\.id).joined(separator: ", ")
@@ -578,21 +655,7 @@ enum Cast {
         let byHand = CastError("\(source): the \(agent.name) (\(agent.id)) couldn't be taken away without changing the others. Take it out of the file by hand.")
 
         var lines = yaml.components(separatedBy: "\n")
-        /// How far a line is indented.
-        func indent(of line: String) -> Int { line.prefix { $0 == " " }.count }
-        /// Whether a line is blank or a comment.
-        func isAside(_ line: String) -> Bool {
-            let text = line.trimmingCharacters(in: .whitespaces)
-            return text.isEmpty || text.hasPrefix("#")
-        }
-        // Each agent starts with a "- " as far in as the first one, such as
-        // "  - id: builder"; lines in a role or a prompt are further in.
-        guard let first = lines.firstIndex(where: { !isAside($0) && $0.dropFirst(indent(of: $0)).hasPrefix("- ") }) else { throw byHand }
-        let margin = indent(of: lines[first])
-        let starts = lines.indices.filter { place in
-            place >= first && indent(of: lines[place]) == margin && lines[place].dropFirst(margin).hasPrefix("- ")
-        }
-        guard starts.count == cast.count else { throw byHand }
+        guard let (first, margin, starts) = agentStarts(in: lines), starts.count == cast.count else { throw byHand }
 
         // From its "- ", with the comments right above it, which are about
         // it, to the next agent's, less the blank lines and the comments at
@@ -602,10 +665,7 @@ enum Cast {
               indent(of: lines[start - 1]) <= margin {
             start -= 1
         }
-        var end = index + 1 < starts.count ? starts[index + 1] : lines.count
-        while end > starts[index] + 1, isAside(lines[end - 1]), indent(of: lines[end - 1]) <= margin || lines[end - 1].trimmingCharacters(in: .whitespaces).isEmpty {
-            end -= 1
-        }
+        let end = entryEnd(index, starts: starts, margin: margin, in: lines)
         lines.removeSubrange(start..<end)
         // One blank line between what came before and after it, not two.
         while start > 0, start < lines.count, lines[start - 1].trimmingCharacters(in: .whitespaces).isEmpty,
@@ -625,6 +685,77 @@ enum Cast {
         others.remove(at: index)
         guard after == others else { throw byHand }
         return (text, agent)
+    }
+
+    // MARK: Changing an added agent
+
+    /// The text of the agents file `yaml` with the entry of the agent `id`
+    /// written afresh from `fields`, every field of it, where it was. The
+    /// comments above it, the other agents and the other comments stay as
+    /// they are, word for word.
+    ///
+    /// Throws, saying why, if the agent isn't there, if `fields` don't make
+    /// a good agent, or if it can't be rewritten without changing the
+    /// others; and if the file is wrong already. It doesn't check the agent
+    /// against those in other files.
+    static func replacing(_ id: String, in yaml: String, with fields: AgentFields, source: String) throws -> String {
+        let cast = try decode(yaml, from: source)
+        guard let index = cast.firstIndex(where: { $0.id == id }) else {
+            throw CastError("\(source) has no agent \"\(id)\". The agents there are \(cast.map(\.id).joined(separator: ", ")).")
+        }
+        let wanted = try decodeAgent(fields.yaml, from: "The \(cast[index].name) (\(id)), changed")
+        let byHand = CastError("\(source): the \(cast[index].name) (\(id)) couldn't be changed without changing the others. Change it in the file by hand.")
+
+        var lines = yaml.components(separatedBy: "\n")
+        guard let (_, margin, starts) = agentStarts(in: lines), starts.count == cast.count else { throw byHand }
+        let end = entryEnd(index, starts: starts, margin: margin, in: lines)
+        let pad = String(repeating: " ", count: margin)
+        let item = fields.lines.enumerated().map { place, line in
+            line.isEmpty ? "" : pad + (place == 0 ? "- " : "  ") + line
+        }
+        lines.replaceSubrange(starts[index]..<end, with: item)
+
+        let text = lines.joined(separator: "\n")
+        guard let after = try? decode(text, from: source) else { throw byHand }
+        // Only if it is as wanted, and everyone else just as they were.
+        var expected = cast
+        expected[index] = wanted
+        guard after == expected else { throw byHand }
+        return text
+    }
+
+    /// How far a line is indented.
+    private static func indent(of line: String) -> Int { line.prefix { $0 == " " }.count }
+
+    /// Whether a line is blank or a comment.
+    private static func isAside(_ line: String) -> Bool {
+        let text = line.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty || text.hasPrefix("#")
+    }
+
+    /// Where the agents start in the `lines` of an agents file: the first
+    /// one's line, how far it is indented, and each one's line. Each agent
+    /// starts with a "- " as far in as the first one, such as
+    /// "  - id: builder"; lines in a role or a prompt are further in. `nil`
+    /// if there are none.
+    private static func agentStarts(in lines: [String]) -> (first: Int, margin: Int, starts: [Int])? {
+        guard let first = lines.firstIndex(where: { !isAside($0) && $0.dropFirst(indent(of: $0)).hasPrefix("- ") }) else { return nil }
+        let margin = indent(of: lines[first])
+        let starts = lines.indices.filter { place in
+            place >= first && indent(of: lines[place]) == margin && lines[place].dropFirst(margin).hasPrefix("- ")
+        }
+        return (first, margin, starts)
+    }
+
+    /// The line after the last of the agent at `index`, less the blank lines
+    /// and the comments at its end, which belong to what comes after it.
+    private static func entryEnd(_ index: Int, starts: [Int], margin: Int, in lines: [String]) -> Int {
+        var end = index + 1 < starts.count ? starts[index + 1] : lines.count
+        while end > starts[index] + 1, isAside(lines[end - 1]),
+              indent(of: lines[end - 1]) <= margin || lines[end - 1].trimmingCharacters(in: .whitespaces).isEmpty {
+            end -= 1
+        }
+        return end
     }
 
     // MARK: Explaining what's wrong
@@ -1023,6 +1154,110 @@ private struct HelperEntry: Decodable {
             tools: tools,
             model: model
         )
+    }
+}
+
+// MARK: Fields that may be left out
+
+/// An overrides file: the fields changed of each agent, by its id.
+private struct OverridesFile: Decodable {
+    let overrides: [String: AgentFields]
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case overrides
+    }
+
+    init(from decoder: any Decoder) throws {
+        try rejectUnknownFields(in: decoder, CodingKeys.self, of: "the overrides file")
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        overrides = try container.decodeIfPresent([String: AgentFields].self, forKey: .overrides) ?? [:]
+    }
+}
+
+// Read as the agents file's fields are, but any of them may be left out;
+// whether they make a good agent is checked once they are laid over one.
+extension AgentFields: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, name, color, avatar
+        case permissionMode = "permission_mode"
+        case model
+        case worksIn = "works_in"
+        case project
+        case changesThings = "changes_things"
+        case about
+        case role, helper
+    }
+
+    init(from decoder: any Decoder) throws {
+        try rejectUnknownFields(in: decoder, CodingKeys.self, of: "an agent")
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.optional(String.self, .id),
+            name: try container.optional(String.self, .name),
+            color: try container.optional(String.self, .color),
+            avatar: try container.optional(String.self, .avatar),
+            permissionMode: try container.optional(String.self, .permissionMode),
+            model: try container.optional(String.self, .model),
+            worksIn: try container.optional(String.self, .worksIn),
+            project: try container.optional(ProjectFields.self, .project),
+            changesThings: try container.optional(Bool.self, .changesThings),
+            about: try container.optional(String.self, .about),
+            role: try container.optional(String.self, .role),
+            helper: try container.optional(HelperFields.self, .helper)
+        )
+        if worksIn != nil, project != nil {
+            throw FieldError(
+                container.codingPath + [CodingKeys.project],
+                "can't go with works_in. A character works on the lot, on a*life or on a project of its own, so leave one of them out."
+            )
+        }
+    }
+}
+
+extension HelperFields: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case name, tools, model, description, prompt
+    }
+
+    init(from decoder: any Decoder) throws {
+        try rejectUnknownFields(in: decoder, CodingKeys.self, of: "a helper")
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            name: try container.optional(String.self, .name),
+            tools: try container.optional([String].self, .tools),
+            model: try container.optional(String.self, .model),
+            description: try container.optional(String.self, .description),
+            prompt: try container.optional(String.self, .prompt)
+        )
+    }
+}
+
+extension ProjectFields: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case path, repo, repos, branch
+    }
+
+    init(from decoder: any Decoder) throws {
+        try rejectUnknownFields(in: decoder, CodingKeys.self, of: "a project")
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            path: try container.optional(String.self, .path),
+            repo: try container.optional(String.self, .repo),
+            branch: try container.optional(String.self, .branch),
+            repos: try container.optional([RepoFields].self, .repos)
+        )
+    }
+}
+
+extension RepoFields: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case repo, branch
+    }
+
+    init(from decoder: any Decoder) throws {
+        try rejectUnknownFields(in: decoder, CodingKeys.self, of: "a repo")
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(repo: try container.optional(String.self, .repo), branch: try container.optional(String.self, .branch))
     }
 }
 

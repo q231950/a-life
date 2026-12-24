@@ -95,7 +95,8 @@ WORKDIR /home/alife
 # a new image updates them. Your own agents are in ALIFE_AGENTS_FILE, which the
 # entrypoint copies from the shipped agents file (a template) the first time,
 # so that your edits outlast a new image. The agents the Team Lead adds are in
-# ALIFE_ADDED_AGENTS_FILE, next to it in the cast volume, so they do too. Each
+# ALIFE_ADDED_AGENTS_FILE, and its changes to the built-in agents and yours in
+# ALIFE_AGENT_OVERRIDES_FILE, next to it in the cast volume, so they do too. Each
 # character's home, with its memories and notes, is in ALIFE_HOMES_DIR, on the
 # homes volume. The lot, the state, the voice model and the projects are where
 # the server keeps them anyway, in its home.
@@ -106,6 +107,7 @@ ENV HOME=/home/alife \
     ALIFE_REPO_URL=https://github.com/q231950/a-life.git \
     ALIFE_AGENTS_FILE=/home/alife/a-life-cast/agents.yaml \
     ALIFE_ADDED_AGENTS_FILE=/home/alife/a-life-cast/added-agents.yaml \
+    ALIFE_AGENT_OVERRIDES_FILE=/home/alife/a-life-cast/agent-overrides.yaml \
     ALIFE_HOMES_DIR=/home/alife/a-life-homes
 
 EXPOSE 8080

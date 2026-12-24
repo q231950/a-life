@@ -6,12 +6,14 @@ import Vapor
 /// changes as agents join and leave, and the clients following who is there.
 ///
 /// The built-in agents and the person's own, from the agents file, are
-/// there from the start and stay. The added agents file (see `Cast`) is
-/// watched, since `add-agent` and `remove-agent` run as processes of their
-/// own and only write to it: when it changes, the team makes a session for
-/// each agent that has joined, ends the session of each that has left, and
-/// sends the new `Roster` to the clients following it. A file that is wrong
-/// is reported and ignored, and the team stays as it was.
+/// there from the start and stay. The added agents file and the overrides
+/// file (see `Cast`) are watched, since `add-agent`, `edit-agent`,
+/// `reset-agent` and `remove-agent` run as processes of their own and only
+/// write to them: when one changes, the team makes a session for each agent
+/// that has joined, ends the session of each that has left, makes the
+/// session of each that has changed again, as it is now, and sends the new
+/// `Roster` to the clients following it. A file that is wrong is reported
+/// and ignored, and the team stays as it was.
 actor Team {
     /// The sessions, in the order the characters are on the lot.
     private(set) var sessions: [HostedSession]
@@ -23,11 +25,16 @@ actor Team {
     private var streams: [UUID: AsyncStream<Roster>.Continuation] = [:]
     private var watching: Task<Void, Never>?
     private var lastText: String?
+    private var lastOverridesText: String?
 
+    /// The built-in agents and the agents file's, without overrides.
     private let builtIn: [Character]
     private let own: [Character]
     private let ownSource: String
     private let addedFile: URL?
+    /// The added agents, if there's no added agents file to watch.
+    private let added: [Character]
+    private let overridesFile: URL?
     private let make: @Sendable (Character) async -> HostedSession
     private let joined: @Sendable (HostedSession) async -> Void
     private let left: @Sendable (HostedSession) async -> Void
@@ -35,7 +42,8 @@ actor Team {
     private let logger: Logger
 
     /// A team of `sessions`, made for `cast`, whose added agents are in
-    /// `addedFile` (if there is one to watch). `make` makes the session of
+    /// `addedFile`, and whose overrides are in `overridesFile` (if there are
+    /// such files to watch). `make` makes the session of
     /// an agent that joins, and `joined` and `left` hear about each that
     /// joins or leaves, once its session is there or is gone. `departed`
     /// hears, after `left`, about each added agent that has left for good,
@@ -43,6 +51,7 @@ actor Team {
     /// now; never about a built-in agent or one in the agents file.
     init(
         sessions: [HostedSession], cast: Cast.Layers, ownSource: String = "the agents file", addedFile: URL?,
+        overridesFile: URL? = nil,
         make: @escaping @Sendable (Character) async -> HostedSession,
         joined: @escaping @Sendable (HostedSession) async -> Void = { _ in },
         left: @escaping @Sendable (HostedSession) async -> Void = { _ in },
@@ -52,16 +61,19 @@ actor Team {
         self.sessions = sessions
         characters = Dictionary(uniqueKeysWithValues: cast.all.map { ($0.id, $0) })
         roster = Roster(revision: 1, sessions: sessions.map(\.id))
-        builtIn = cast.builtIn
-        own = cast.own
+        builtIn = cast.originalBuiltIn
+        own = cast.originalOwn
         self.ownSource = ownSource
         self.addedFile = addedFile
+        added = cast.added
+        self.overridesFile = overridesFile
         self.make = make
         self.joined = joined
         self.left = left
         self.departed = departed
         self.logger = logger
         lastText = addedFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        lastOverridesText = overridesFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
     }
 
     /// The session with this id, if the character is on the lot.
@@ -77,9 +89,10 @@ actor Team {
         return .added
     }
 
-    // MARK: Following the added agents
+    // MARK: Following the added agents and the overrides
 
-    /// Looks at the added agents file every `interval` until `stop()`.
+    /// Looks at the added agents file and the overrides file every
+    /// `interval` until `stop()`.
     func watch(every interval: Duration) {
         watching?.cancel()
         watching = Task { [weak self] in
@@ -90,19 +103,30 @@ actor Team {
         }
     }
 
-    /// Reads the added agents file again, and lets the agents that have
-    /// joined join, and the ones that have left leave, if it changed. A file
-    /// that is wrong, or that clashes with the agents file, is reported, and
-    /// nobody joins or leaves until it is put right.
+    /// Reads the added agents file and the overrides file again, and lets
+    /// the agents that have joined join, the ones that have left leave, and
+    /// the ones that have changed come back as they are now, if either
+    /// changed. A file that is wrong, or that clashes with the agents file,
+    /// is reported, and nobody joins, leaves or changes until it is put
+    /// right.
     func refresh() async {
-        guard let addedFile else { return }
-        let text = try? String(contentsOf: addedFile, encoding: .utf8)
-        guard text != lastText else { return }
+        guard addedFile != nil || overridesFile != nil else { return }
+        let text = addedFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        let overridesText = overridesFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        guard text != lastText || overridesText != lastOverridesText else { return }
         lastText = text
+        lastOverridesText = overridesText
         do {
-            let added = try text.map { try Cast.decode($0, from: addedFile.path) } ?? []
+            let addedSource = addedFile?.path ?? "the added agents"
+            var added = self.added
+            if addedFile != nil {
+                added = try text.map { try Cast.decode($0, from: addedSource) } ?? []
+            }
+            let overrides = try overridesFile.map { file in
+                try overridesText.map { try Cast.decodeOverrides($0, from: file.path) } ?? AgentOverrides(source: file.path)
+            }
             let layers = try Cast.layers(
-                builtIn: builtIn, own: own, from: ownSource, added: added, from: addedFile.path,
+                builtIn: builtIn, own: own, from: ownSource, added: added, from: addedSource, overrides: overrides,
                 warn: { logger.warning("\($0)") }
             )
             await reconcile(to: layers.all)
