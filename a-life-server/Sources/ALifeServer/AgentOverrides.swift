@@ -697,13 +697,14 @@ extension Cast {
         let files = try Files(environment)
         let agents: [(character: Character, origin: Origin)]
         if let id {
-            agents = [try files.agent(id)]
+            agents = try [files.agent(id)]
         } else {
             agents = files.layers.builtIn.map { (character: $0, origin: Origin.builtIn) }
                 + files.layers.own.map { (character: $0, origin: Origin.agentsFile) }
                 + files.layers.added.map { (character: $0, origin: Origin.added) }
         }
-        return agents.map { agent, origin -> String in
+        return agents.map { entry -> String in
+            let agent = entry.character, origin = entry.origin
             let fields = AgentFields(agent)
             var lines: [String] = []
             let overridden = files.overrides.entries[agent.id]?.fieldNames ?? []

@@ -213,7 +213,7 @@ final class TeamTests: XCTestCase {
         let changed = EditAgent.run(id: "builder", entry: "color: \"#123456\"\n", confirmed: true, environment: environment)
         XCTAssertTrue(changed.succeeded, changed.said)
         await wait(for: "the Builder in its new colour") {
-            ((try? await client.initialState())?.sessions.first { $0.id == "builder" }?.color) == "#123456"
+            ((try? await client.initialState())?.sessions.first(where: { $0.id == "builder" })?.color) == "#123456"
         }
         // Its conversation starts over and its home stays, and nobody
         // else's session is made again.
@@ -229,7 +229,7 @@ final class TeamTests: XCTestCase {
         // Put back, it is as the server has it again.
         XCTAssertTrue(ResetAgent.run(id: "builder", fields: [], confirmed: true, environment: environment).succeeded)
         await wait(for: "the Builder in its own colour") {
-            ((try? await client.initialState())?.sessions.first { $0.id == "builder" }?.color) == Character.builder.color
+            ((try? await client.initialState())?.sessions.first(where: { $0.id == "builder" })?.color) == Character.builder.color
         }
     }
 

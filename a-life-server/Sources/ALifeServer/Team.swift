@@ -122,8 +122,13 @@ actor Team {
             if addedFile != nil {
                 added = try text.map { try Cast.decode($0, from: addedSource) } ?? []
             }
-            let overrides = try overridesFile.map { file in
-                try overridesText.map { try Cast.decodeOverrides($0, from: file.path) } ?? AgentOverrides(source: file.path)
+            var overrides: AgentOverrides?
+            if let overridesFile {
+                if let overridesText {
+                    overrides = try Cast.decodeOverrides(overridesText, from: overridesFile.path)
+                } else {
+                    overrides = AgentOverrides(source: overridesFile.path)
+                }
             }
             let layers = try Cast.layers(
                 builtIn: builtIn, own: own, from: ownSource, added: added, from: addedSource, overrides: overrides,

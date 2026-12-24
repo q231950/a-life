@@ -59,7 +59,9 @@ final class AgentOverridesTests: XCTestCase {
 
         /// Each file's text, or `nil` if it isn't there.
         var texts: [String?] {
-            [agentsFile, addedFile, overridesFile, Cast.builtInFile, Cast.shippedFile].map { try? String(contentsOf: $0, encoding: .utf8) }
+            [agentsFile, addedFile, overridesFile, Cast.builtInFile, Cast.shippedFile].map { (file: URL) -> String? in
+                try? String(contentsOf: file, encoding: .utf8)
+            }
         }
     }
 
@@ -102,7 +104,8 @@ final class AgentOverridesTests: XCTestCase {
         let painters = try texts.map { try Cast.decode($0, from: "agents.yaml")[0] }
         // Roles with blank lines, quotes, colons, # and backticks, names
         // with a *, colours that start with a #, and tools with brackets.
-        for character in Cast.builtIn + painters + [.birdwatcher] {
+        let everyone: [Character] = Cast.builtIn + painters + [Character.birdwatcher]
+        for character in everyone {
             let fields = AgentFields(character)
             XCTAssertEqual(try Cast.decodeAgent(fields.yaml, from: character.id), character, character.id)
         }
@@ -159,11 +162,11 @@ final class AgentOverridesTests: XCTestCase {
         XCTAssertEqual(builder.helper.prompt, Character.builder.helper.prompt)
         XCTAssertEqual(builder.color, Character.builder.color)
 
-        let painter = try XCTUnwrap(layers.agent("Decorator"))
-        XCTAssertEqual(painter.origin, .agentsFile)
-        XCTAssertEqual(painter.character.id, "painter")
-        XCTAssertEqual(painter.character.workspace, .lot)
-        XCTAssertEqual(painter.character.helper.tools, ["Read", "Edit"])
+        let decorator = try XCTUnwrap(layers.agent("Decorator"))
+        XCTAssertEqual(decorator.origin, Cast.Origin.agentsFile)
+        XCTAssertEqual(decorator.character.id, "painter")
+        XCTAssertEqual(decorator.character.workspace, .lot)
+        XCTAssertEqual(decorator.character.helper.tools, ["Read", "Edit"])
 
         // What they were is kept, for the team to lay changes over again.
         XCTAssertEqual(Set(layers.originals.keys), ["builder", "painter"])
@@ -302,7 +305,7 @@ final class AgentOverridesTests: XCTestCase {
         """
 
     func testAnAddedAgentIsWrittenAfreshWhereItIsLeavingTheOthersAndTheCommentsAsTheyAre() throws {
-        let plumber = try XCTUnwrap(Cast.decode(crew, from: "added-agents.yaml").first { $0.id == "plumber" })
+        let plumber = try XCTUnwrap(Cast.decode(crew, from: "added-agents.yaml").first(where: { $0.id == "plumber" }))
         let fields = AgentFields(model: "opus").laid(over: AgentFields(plumber))
         let text = try Cast.replacing("plumber", in: crew, with: fields, source: "added-agents.yaml")
         XCTAssertEqual(text, """
@@ -346,7 +349,8 @@ final class AgentOverridesTests: XCTestCase {
         let reroofed = try Cast.replacing("roofer", in: crew, with: AgentFields(name: "Thatcher").laid(over: AgentFields(roofer)), source: "added-agents.yaml")
         XCTAssertEqual(try Cast.decode(reroofed, from: "added-agents.yaml").map(\.name), ["Painter", "Plumber", "Thatcher"])
         XCTAssertTrue(reroofed.hasSuffix("\n\n  # An example:\n  # - id: glazier\n"), reroofed)
-        XCTAssertTrue(reroofed.hasPrefix(String(crew.prefix(upTo: try XCTUnwrap(crew.range(of: "  - id: roofer")).lowerBound))))
+        let rooferStarts = try XCTUnwrap(crew.range(of: "  - id: roofer")).lowerBound
+        XCTAssertTrue(reroofed.hasPrefix(String(crew[..<rooferStarts])))
     }
 
     func testAnAddedAgentIsChangedInTheAddedFileAndNotByOverrides() throws {
