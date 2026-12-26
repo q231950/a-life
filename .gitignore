@@ -11,3 +11,5 @@ Config/iOS.xcconfig
 Config/macOS.xcconfig
 # Apple push notification keys, such as a-life-server/AuthKey.p8.
 *.p8
+# The folder the server shares with its machine for deploying from the app.
+a-life-server/deploy-shared/

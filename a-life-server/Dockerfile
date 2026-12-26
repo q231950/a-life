@@ -110,6 +110,11 @@ ENV HOME=/home/alife \
     ALIFE_AGENT_OVERRIDES_FILE=/home/alife/a-life-cast/agent-overrides.yaml \
     ALIFE_HOMES_DIR=/home/alife/a-life-homes
 
+# The commit the image was built from, which pull-and-build.sh passes in, for
+# the server to tell the app. Last, so a new commit only changes this layer.
+ARG ALIFE_COMMIT=
+ENV ALIFE_COMMIT=${ALIFE_COMMIT}
+
 EXPOSE 8080
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
 # 0.0.0.0 inside the container only: docker-compose.yml publishes the port on

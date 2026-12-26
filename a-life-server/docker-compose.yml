@@ -17,12 +17,20 @@ services:
         # container, from SWIFT_VERSION in .env; 6.2, as in the Dockerfile,
         # unless you set it.
         SWIFT_VERSION: ${SWIFT_VERSION:-6.2}
+        # The commit it is built from, which pull-and-build.sh sets, for the
+        # server to tell the app; empty when built some other way.
+        ALIFE_COMMIT: ${ALIFE_COMMIT:-}
     image: a-life-server
     restart: unless-stopped
     # Reaps the processes the characters' Claude Code sessions leave behind.
     init: true
     # Your Claude token, and the other settings, from .env next to this file.
     env_file: .env
+    environment:
+      # The folder this server shares with the machine it runs on, for
+      # deploying it from the app: it leaves a request there, and the
+      # machine's a-life-deploy units do the rest. See Updating in README.md.
+      ALIFE_DEPLOY_DIR: /home/alife/a-life-deploy
     ports:
       # Only this server can reach it, at 127.0.0.1:8080, and tailscale serve
       # shares it with your tailnet from there. Never publish it on 0.0.0.0:
@@ -37,6 +45,11 @@ services:
       - cast:/home/alife/a-life-cast
       - homes:/home/alife/a-life-homes
       - claude:/home/alife/.claude
+      # The folder shared with this machine for deploying from the app, next
+      # to this file. Nothing else of the machine's is shared. Make it first,
+      # as Updating in README.md says, or Docker makes it for root, and the
+      # app says the server can't be deployed from it.
+      - ./deploy-shared:/home/alife/a-life-deploy
       # Your Apple push notification key, read-only, for ALIFE_APNS_KEY_FILE.
       # See "Push notifications" in README.md.
       #- ./AuthKey.p8:/home/alife/a-life-apns/AuthKey.p8:ro

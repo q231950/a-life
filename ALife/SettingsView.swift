@@ -115,6 +115,11 @@ struct SettingsView: View {
                     Text("Each character has a session of its own on the server, shared by every front end connected to it. Starting one over clears its conversation for all of them. To start just one over, use the … button next to its name.")
                 }
 
+                if server.serverURL != nil {
+                    DeploySection(server: server)
+                        .id(server.serverURL)
+                }
+
                 Section {
                     LabeledContent("Voices", value: voicesStatus)
                     if voices.status == .ready {
@@ -212,6 +217,136 @@ struct SettingsView: View {
 
     private func saveToken() {
         server.setAccessToken(token)
+    }
+}
+
+/// Deploying the server from the app: the commit it runs, how the last
+/// deploy went (with the end of its log if it failed), and Deploy latest
+/// main, after asking. It looks every few seconds while a deploy is under
+/// way, and copes with the server being gone for a while as it restarts.
+/// Only a server that shares a folder with its machine can be deployed this
+/// way; see Updating in a-life-server/README.md.
+private struct DeploySection: View {
+    @State private var deploy: ServerDeploy
+    @State private var isConfirming = false
+
+    init(server: ServerConnection) {
+        _deploy = State(initialValue: ServerDeploy(server: server))
+    }
+
+    var body: some View {
+        Section {
+            LabeledContent("Running", value: deploy.status?.builtFrom.map(Self.short) ?? "Not known")
+            if let last = deploy.status?.last {
+                LabeledContent("Last deploy", value: Self.describe(last))
+                if let message = last.message {
+                    Text(message)
+                        .scaledFont(.footnote)
+                        .foregroundStyle(last.state == .failed ? .red : .secondary)
+                }
+                if last.state == .failed, !last.log.isEmpty {
+                    ScrollView(.horizontal) {
+                        Text(last.log.joined(separator: "\n"))
+                            .scaledFont(.caption, design: .monospaced)
+                            .textSelection(.enabled)
+                            .fixedSize()
+                    }
+                    .frame(maxHeight: 240)
+                }
+            }
+            if let note {
+                Text(note)
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if let refusal = deploy.refusal {
+                Text(refusal)
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.red)
+            }
+            Button {
+                isConfirming = true
+            } label: {
+                HStack {
+                    Text("Deploy latest main")
+                    if deploy.isAsking || deploy.isUnderWay {
+                        Spacer()
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+            }
+            .disabled(!deploy.canDeploy)
+            .confirmationDialog("Deploy the latest main?", isPresented: $isConfirming, titleVisibility: .visible) {
+                Button("Deploy") {
+                    Task { await deploy.deploy() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The server's machine pulls the latest main, builds the server again and restarts it. That takes a while, and every character's session stops when the server restarts, so pick a moment when nobody is in the middle of something.")
+            }
+        } header: {
+            Text("Deploy")
+        } footer: {
+            Text("Running is the commit the server was built from. Deploying goes through a folder the server shares with its machine, which does the work and writes how it went; the log is in deploy.log there. See Updating in a-life-server/README.md for setting it up.")
+        }
+        .task {
+            await deploy.follow()
+        }
+    }
+
+    /// What to say under the last deploy, if anything: why it can't be
+    /// deployed, a deploy waiting or running, or the server out of reach.
+    private var note: String? {
+        switch deploy.phase {
+        case .noServer:
+            return "Connect to a server first."
+        case .looking:
+            return "Asking the server…"
+        case .notOffered:
+            return "This server is from before it could be deployed from the app. Update it by hand once, as Updating in a-life-server/README.md says."
+        case .unreachable(let reason):
+            if deploy.isRestarting {
+                return "The server is restarting, most likely to run what was just deployed. Waiting for it to come back…"
+            }
+            return "Can't reach the server just now: \(reason)"
+        case .known:
+            guard let status = deploy.status else { return nil }
+            if !status.isAvailable {
+                return status.unavailableReason ?? "This server can't be deployed from the app."
+            }
+            if let requestedAt = status.requestedAt, status.isWaitingForTheMachine() {
+                if Date().timeIntervalSince(requestedAt) > 60 {
+                    return "Asked for at \(requestedAt.formatted(date: .omitted, time: .shortened)), and the server's machine hasn't started it yet. Is the a-life-deploy.path unit enabled there? See Updating in a-life-server/README.md."
+                }
+                return "Asked for. Waiting for the server's machine to start it…"
+            }
+            return nil
+        }
+    }
+
+    /// A commit's first seven characters, as git shows it.
+    private static func short(_ commit: String) -> String {
+        String(commit.prefix(7))
+    }
+
+    /// How a deploy went, in a line.
+    private static func describe(_ run: DeployRun) -> String {
+        let commit = run.commit.map { " \(short($0))" } ?? ""
+        switch run.state {
+        case .running:
+            let since = run.startedAt.map { " since \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+            return "Running\(since)"
+        case .finished:
+            let at = run.finishedAt.map { ", \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
+            return "Deployed\(commit)\(at)"
+        case .failed:
+            let at = run.finishedAt.map { " \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
+            let code = run.exitCode.map { " (exit code \($0))" } ?? ""
+            return "Failed\(at)\(code)"
+        case .unknown:
+            return "Not known"
+        }
     }
 }
 

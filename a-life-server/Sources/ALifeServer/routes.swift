@@ -13,6 +13,7 @@ extension AgentSummary: @retroactive Content {}
 extension AgentConfiguration: @retroactive Content {}
 extension Blueprint: @retroactive Content {}
 extension Avatar: @retroactive Content {}
+extension DeployStatus: @retroactive Content {}
 
 /// What `GET /health` says: that the server is up, and that its routes need a
 /// device token, which they always do; `token_required` is kept for the front
@@ -37,7 +38,8 @@ func routes(
     voice: URL? = nil,
     push: PushNotifier = PushNotifier(registry: DeviceRegistry(file: nil), sender: nil, topic: nil),
     uploads: UploadStore? = nil,
-    deviceTokens: DeviceTokenGate? = nil
+    deviceTokens: DeviceTokenGate? = nil,
+    deploys: Deploys = Deploys(directory: nil, builtFrom: nil)
 ) {
     /// The session a request names in its path.
     @Sendable func session(_ request: Request) async throws -> HostedSession {
@@ -351,6 +353,32 @@ func routes(
         eventStream(await usage.subscribe(), until: await revocation(of: request)) { usage in
             try serverSentEvent(id: usage.revision, type: "usage", data: usage)
         }
+    }
+
+    // Whether the server can be deployed from the app, the commit it was
+    // built from, and how the last deploy went, as its machine says.
+    api.get("v1", "deploy") { _ -> DeployStatus in
+        await deploys.status()
+    }
+
+    // Asks the server's machine to deploy the latest main: to pull it, build
+    // the server again and restart it. Nothing in the request but when. A
+    // 409 while one is waiting or running already, and a 503 if this server
+    // can't be deployed from the app.
+    api.post("v1", "deploy") { request -> Response in
+        let status: DeployStatus
+        do {
+            status = try await deploys.request()
+        } catch let refusal as Deploys.Refusal {
+            switch refusal {
+            case .unavailable(let reason): throw Abort(.serviceUnavailable, reason: reason)
+            case .underWay(let reason): throw Abort(.conflict, reason: reason)
+            }
+        }
+        request.logger.notice("A deploy of the latest main was asked for from the app")
+        let response = Response(status: .accepted)
+        try response.content.encode(status)
+        return response
     }
 
     // A device that wants to hear when a character finishes its work, by
