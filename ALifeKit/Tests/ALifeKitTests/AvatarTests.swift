@@ -15,7 +15,7 @@ final class AvatarTests: XCTestCase {
         XCTAssertEqual(json?["rows"] as? [String], ["#..", "..#", "..."])
         XCTAssertEqual(try JSONDecoder().decode(Avatar.self, from: JSONEncoder().encode(bolt)), bolt)
 
-        let fang = #"{"id":"fang","name":"Fang","kind":"monster","rows":["##"]}"#
+        let fang = ###"{"id":"fang","name":"Fang","kind":"monster","rows":["##"]}"###
         XCTAssertEqual(try JSONDecoder().decode(Avatar.self, from: Data(fang.utf8)).kind, .monster)
         XCTAssertEqual(Avatar.Kind.allCases.map(\.title), ["Robots", "Monsters"])
     }
