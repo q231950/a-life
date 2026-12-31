@@ -654,7 +654,7 @@ final class ServerConnectionTests: XCTestCase {
         builderState.fileAvatar = "bolt"
         StubServer.roster = [SessionState(id: "gardener", name: "Gardener"), builderState]
         // One of a kind this version doesn't know is left out.
-        StubServer.avatars = #"[{"id":"bolt","name":"Bolt","kind":"robot","rows":["#."]},{"id":"wisp","name":"Wisp","kind":"ghost","rows":["#."]},{"id":"fang","name":"Fang","kind":"monster","rows":[".#"]}]"#
+        StubServer.avatars = ##"[{"id":"bolt","name":"Bolt","kind":"robot","rows":["#."]},{"id":"wisp","name":"Wisp","kind":"ghost","rows":["#."]},{"id":"fang","name":"Fang","kind":"monster","rows":[".#"]}]"##
         server.connect()
         await wait(for: "live, with the avatars") { server.phase == .live && !server.avatars.isEmpty }
         XCTAssertEqual(server.avatars.map(\.id), ["bolt", "fang"])
